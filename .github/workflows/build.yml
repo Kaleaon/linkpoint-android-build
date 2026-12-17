@@ -92,6 +92,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      - name: Generate standard debug keystore
+        run: |
+          # debug.keystore is gitignored upstream (not in the tree) and
+          # AGP does not reliably create ~/.android/debug.keystore on
+          # CI runners. Generate the standard debug keystore up front
+          # so debug and release APKs share one debug signing key.
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore"               -storepass android -keypass android               -alias androiddebugkey -keyalg RSA -keysize 2048               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          test -f "$HOME/.android/debug.keystore"
+
       # Debug and release assemble in SEPARATE Gradle invocations:
       # running both in one invocation compiles both variants' Kotlin
       # in parallel and OOMs the compiler heap (first build run,
