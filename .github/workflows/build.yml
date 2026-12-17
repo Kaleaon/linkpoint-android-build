@@ -109,10 +109,20 @@ jobs:
           "-PlinkpointVersionCode=${VERSION_CODE}"
           "-PlinkpointVersionName=${VERSION_NAME}"
 
-      - name: Assemble release APK (no tests, no lint)
+      # Release signing: Linkpoint-Android's Publish workflow signs
+      # with a repo-secret keystore that does not exist in this mirror.
+      # Sign with the in-tree debug.keystore instead (standard debug
+      # credentials) so the release APK is installable; it will NOT
+      # install over release-signed Publish builds (different key),
+      # only over debug-signed builds / fresh installs.
+      - name: Assemble release APK (no tests, no lint, debug-signed)
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
+          RELEASE_KEYSTORE_PATH: debug.keystore
+          RELEASE_STORE_PASSWORD: android
+          RELEASE_KEY_ALIAS: androiddebugkey
+          RELEASE_KEY_PASSWORD: android
         run: >-
           ./gradlew
           :app:assembleRelease
@@ -121,6 +131,7 @@ jobs:
           --stacktrace
           "-PlinkpointVersionCode=${VERSION_CODE}"
           "-PlinkpointVersionName=${VERSION_NAME}"
+          "-PrequireReleaseSigning=true"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v6
