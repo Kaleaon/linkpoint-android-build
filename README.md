@@ -24,7 +24,7 @@ workflows.
   `versionCode = 10000 + workflow run number` and
   `versionName = 2.0.0.build.<run number>` (via
   `-PlinkpointVersionCode` / `-PlinkpointVersionName`). Both APKs are
-  signed with the in-tree `debug.keystore`: Linkpoint-Android's Publish
+  signed with the standard Android debug keystore: Linkpoint-Android's Publish
   workflow signs shipped builds with a repo-secret release keystore
   that does not exist in this mirror, so build-repo APKs install over
   debug-signed builds and fresh installs, but **not** over
