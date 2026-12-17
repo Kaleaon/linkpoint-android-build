@@ -1,0 +1,123 @@
+name: Build APKs (build-only, no tests)
+
+# linkpoint-android-build is a build-only mirror of Linkpoint-Android
+# with every test stripped out by design. This is its only workflow: it
+# assembles the debug and release APKs and runs NO test or lint tasks.
+# Tests live in Kaleaon/Linkpoint-Android and run in that repo's CI.
+# No GitHub Release is published from here; APKs are workflow artifacts.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Assemble debug + release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Locate Android SDK
+        id: android-sdk
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if command -v sudo >/dev/null 2>&1; then
+            sudo mkdir -p "$SDK_DIR/platforms" "$SDK_DIR/build-tools" 2>/dev/null || true
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_DIR/platforms" "$SDK_DIR/build-tools" 2>/dev/null || true
+          fi
+          echo "dir=$SDK_DIR" >> "$GITHUB_OUTPUT"
+
+      # No setup-android action: GitHub's ubuntu runners ship the Android
+      # SDK preinstalled, and android-actions/setup-android@v3 breaks on
+      # current runners (asks sdkmanager for the removed legacy "tools"
+      # package). Same approach as Linkpoint-Android's publish.yml:
+      # cache the SDK 37 packages, drive sdkmanager directly.
+      - name: Cache Android SDK platform 37.0 and build-tools 37.0.0
+        id: cache-android-sdk
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ steps.android-sdk.outputs.dir }}/platforms/android-37.0
+            ${{ steps.android-sdk.outputs.dir }}/build-tools/37.0.0
+          key: android-sdk-linux-37.0-37.0.0
+
+      - name: Accept Android SDK licenses and install SDK 37 packages
+        env:
+          SDK_CACHE_HIT: ${{ steps.cache-android-sdk.outputs.cache-hit }}
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -1)
+          echo "sdkmanager: $SDKMANAGER"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          if [ "$SDK_CACHE_HIT" != "true" ] || [ ! -d "$SDK_DIR/platforms/android-37.0" ] || [ ! -d "$SDK_DIR/build-tools/37.0.0" ]; then
+            "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
+          else
+            echo "Using cached Android SDK platform 37.0 and build-tools 37.0.0"
+          fi
+
+      - name: Compute version for this build
+        id: version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          # versionCode 10000+run_number installs over every APK shipped
+          # from Linkpoint-Android so far (latest shipped code 1594) and
+          # strictly increases per run of this workflow.
+          CODE=$((10000 + RUN_NUMBER))
+          NAME="2.0.0.build.${RUN_NUMBER}"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building Linkpoint ${NAME} (versionCode ${CODE})"
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Assemble debug and release APKs (no tests, no lint)
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: >-
+          ./gradlew
+          :app:assembleDebug
+          :app:assembleRelease
+          --build-cache
+          --no-daemon
+          --stacktrace
+          "-PlinkpointVersionCode=${VERSION_CODE}"
+          "-PlinkpointVersionName=${VERSION_NAME}"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: linkpoint-build-debug-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: linkpoint-build-release-${{ github.run_number }}
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
