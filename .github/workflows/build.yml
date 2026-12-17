@@ -119,7 +119,7 @@ jobs:
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
-          RELEASE_KEYSTORE_PATH: debug.keystore
+          RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/debug.keystore
           RELEASE_STORE_PASSWORD: android
           RELEASE_KEY_ALIAS: androiddebugkey
           RELEASE_KEY_PASSWORD: android
