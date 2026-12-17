@@ -22,7 +22,7 @@ jobs:
   build:
     name: Assemble debug + release APKs
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Check out main
         uses: actions/checkout@v5
@@ -92,13 +92,29 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Assemble debug and release APKs (no tests, no lint)
+      # Debug and release assemble in SEPARATE Gradle invocations:
+      # running both in one invocation compiles both variants' Kotlin
+      # in parallel and OOMs the compiler heap (first build run,
+      # Dec 17, 2026: OutOfMemoryError in :app:compileDebugKotlin).
+      - name: Assemble debug APK (no tests, no lint)
         env:
           VERSION_CODE: ${{ steps.version.outputs.code }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: >-
           ./gradlew
           :app:assembleDebug
+          --build-cache
+          --no-daemon
+          --stacktrace
+          "-PlinkpointVersionCode=${VERSION_CODE}"
+          "-PlinkpointVersionName=${VERSION_NAME}"
+
+      - name: Assemble release APK (no tests, no lint)
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: >-
+          ./gradlew
           :app:assembleRelease
           --build-cache
           --no-daemon
