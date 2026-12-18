@@ -12,7 +12,7 @@ workflows.
   fixes here; this mirror is refreshed from Linkpoint-Android main by a
   sync script and would overwrite them.
 - **Provenance:** this tree was synced from Linkpoint-Android main at
-  commit `33059635ce36d440a70e898e89be50f5e745e7bd`.
+  commit `dce03e55030c3c38b25c456ac2a0068cfd7c30e1`.
 - **Builds:** the only workflow, `.github/workflows/build.yml`, runs on
   every push to `main` (and on manual dispatch). It sets up JDK 17 and
   Android SDK 37 the same way Linkpoint-Android's publish workflow
