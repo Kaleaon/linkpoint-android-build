@@ -168,8 +168,10 @@
     <string name="group_action_unban">Sperre aufheben</string>
     <string name="group_active_role_label">Aktive Rolle</string>
     <string name="group_assign_roles_empty">Gruppenrollen werden geladen…</string>
+    <string name="group_assign_roles_failed">Mitgliederrollen konnten nicht aktualisiert werden.</string>
     <string name="group_assign_roles_locked_everyone">Standardrolle für alle Mitglieder</string>
     <string name="group_assign_roles_locked_owner">Die Rolle Eigentümer kann hier nicht entfernt werden</string>
+    <string name="group_assign_roles_rejected">Rollenänderungen konnten nicht angewendet werden.</string>
     <string name="group_assign_roles_save">Rollen speichern</string>
     <string name="group_assign_roles_subtitle">Aktiviere oder deaktiviere die diesem Mitglied zugewiesenen Rollen.</string>
     <string name="group_assign_roles_title">Rollen zuweisen · %1$s</string>
@@ -215,6 +217,7 @@
     <string name="group_create_submit">Prüfen &amp; Erstellen</string>
     <string name="group_create_title">Gruppe erstellen</string>
     <string name="group_edit_info_save">Infos speichern</string>
+    <string name="group_edit_info_save_failed">Gruppeninformationen konnten nicht gespeichert werden.</string>
     <string name="group_edit_info_title">%1$s bearbeiten</string>
     <string name="group_eject_confirm_action">Auswurfmitglied</string>
     <string name="group_eject_confirm_body">Dadurch wird %1$s sofort aus %2$s entfernt.</string>
@@ -227,6 +230,7 @@
     <string name="group_filter_roles_cd">Filtern Sie Mitglieder nach Rolle</string>
     <string name="group_filter_roles_state_active">Gefiltert nach %1$s</string>
     <string name="group_invite_candidates_empty">Wählen sie einen freund, einen nahe gelegenen avatar, oder suchen sie nach namen.</string>
+    <string name="group_invite_failed">Gruppeneinladung konnte nicht gesendet werden.</string>
     <string name="group_invite_role_everyone">Jedermann</string>
     <string name="group_invite_role_label">Rolle zuweisen</string>
     <string name="group_invite_search_action">Suchen</string>
@@ -289,7 +293,6 @@
     <string name="group_members_loading">Mitgliedslisten laden…</string>
     <string name="group_membership_default_title">Gruppenmitgliedschaft</string>
     <string name="group_meta_summary">%1$s · %2$s · %3$s</string>
-    <string name="group_mute_chip_cd">Gruppenchat stummschalten oder pausieren</string>
     <string name="group_mute_chip_label">Stumm</string>
     <string name="group_mute_option_15m">15 Min. pausieren</string>
     <string name="group_mute_option_1h">1 Stunde pausieren</string>
@@ -304,6 +307,8 @@
     <string name="group_mute_status_until_relog">Bis zum Relog</string>
     <string name="group_notice_attachment_picker_close_cd">Anhangsauswahl schließen</string>
     <string name="group_notice_attachment_picker_title">Inventarobjekt anhängen</string>
+    <string name="group_notice_load_failed">Inhalt der Mitteilung konnte nicht geladen werden.</string>
+    <string name="group_notice_load_timeout">Zeitüberschreitung beim Laden der Mitteilung.</string>
     <string name="group_post_notice_attachment_label">Bestandsanlage (fakultativ)</string>
     <string name="group_post_notice_attachment_none">Keine</string>
     <string name="group_post_notice_body">Nachricht</string>
@@ -312,6 +317,7 @@
     <string name="group_post_notice_no_items">Öffnen Sie zunächst das Inventar, um anhängbare Gegenstände zu laden.</string>
     <string name="group_post_notice_pick_attachment">Wählen Sie Item</string>
     <string name="group_post_notice_send">Übermittlungsbekanntmachung</string>
+    <string name="group_post_notice_send_failed">Gruppenmitteilung konnte nicht gesendet werden.</string>
     <string name="group_post_notice_subject">Thema</string>
     <string name="group_post_notice_title">Gruppenmitteilung</string>
     <string name="group_pref_mute_chat">Gruppenchat stummschalten</string>
@@ -327,6 +333,7 @@
     <string name="group_pref_receive_notices_desc">Übermitteln Sie eingehende Mitteilungen und Anhänge von dieser Gruppe</string>
     <string name="group_pref_show_in_profile">Zeigen im Profil</string>
     <string name="group_pref_show_in_profile_desc">Listen Sie diese Gruppe öffentlich in Ihrem Resident-Profil auf</string>
+    <string name="group_preference_update_failed">Gruppeneinstellung konnte nicht aktualisiert werden.</string>
     <string name="group_preferences_subtitle">Kontrollbenachrichtigungen und Profilliste für diese Gruppe</string>
     <string name="group_preferences_title">Präferenzen</string>
     <string name="group_role_abilities_heading">Berechtigungen</string>
@@ -339,6 +346,8 @@
     <string name="group_role_delete_confirm_action">Rolle löschen</string>
     <string name="group_role_delete_confirm_body">Dadurch wird die Rolle %1$s dauerhaft aus %2$s entfernt.</string>
     <string name="group_role_delete_confirm_title">%1$s löschen?</string>
+    <string name="group_role_delete_failed">Gruppenrolle konnte nicht gelöscht werden.</string>
+    <string name="group_role_delete_rejected">Diese Rolle kann nicht gelöscht werden.</string>
     <string name="group_role_description_label">Beschreibung</string>
     <string name="group_role_editor_create_title">Neue Rolle</string>
     <string name="group_role_editor_edit_title">Rolle bearbeiten</string>
@@ -350,12 +359,17 @@
     <string name="group_role_name_required">Gib vor dem Speichern einen Rollennamen ein.</string>
     <string name="group_role_owners_locked_hint">Berechtigungen der Rolle Eigentümer werden von Second Life verwaltet und können nicht entfernt werden.</string>
     <string name="group_role_save">Rolle speichern</string>
+    <string name="group_role_save_failed">Gruppenrolle konnte nicht gespeichert werden.</string>
     <string name="group_role_title_label">Rollentitel</string>
+    <string name="group_role_title_load_failed">Rollentitel konnten nicht geladen werden.</string>
+    <string name="group_role_title_load_timeout">Zeitüberschreitung beim Laden der Rollentitel.</string>
     <string name="group_role_title_loading">Verfügbare Rollentitel laden…</string>
     <string name="group_role_title_prefix">Titel: %1$s</string>
     <string name="group_role_title_section">Titel der aktiven Rolle</string>
     <string name="group_roles_empty">Für diese Gruppe wurden noch keine Rollen geladen.</string>
     <string name="group_roles_empty_hint">Tritt einer Gruppe bei, um aktive Gruppenrollen und Titel anzusehen.</string>
+    <string name="group_roles_load_failed">Gruppenrollen konnten nicht geladen werden.</string>
+    <string name="group_roles_load_timeout">Zeitüberschreitung beim Laden der Gruppenrollen.</string>
     <string name="group_roles_loading_hint">Noch keine Rollen für %1$s geladen.</string>
     <string name="group_roles_panel_subtitle">Rollentitel, Beschreibungen und Mitgliederrechte verwalten</string>
     <string name="group_roles_panel_title">Gruppenrollen</string>
@@ -378,6 +392,7 @@
     <string name="group_tab_notices">Bekanntmachungen</string>
     <string name="group_tab_overview">Übersicht</string>
     <string name="group_tab_roles">Rollen</string>
+    <string name="group_title_update_failed">Gruppentitel konnte nicht aktualisiert werden.</string>
     <string name="group_unban_failed">Einwohner konnte nicht von der Gruppen-Sperrliste entfernt werden.</string>
     <string name="hover_height_decrease_cd">Niedrigere Schwebeflughöhe um 0,01 Meter</string>
     <string name="hover_height_increase_cd">Höhe des Schwebekörpers um 0,01 Meter erhöhen</string>
@@ -401,6 +416,8 @@
     <string name="inbound_share_from_app_label">Geteilt aus %1$s</string>
     <string name="inbound_share_login_dismiss_cd">Wartende Aktion verwerfen</string>
     <string name="inbound_share_login_ready_direct_chat">Geteilte Nachricht nach der Anmeldung für den Chat bereit.</string>
+    <string name="inbound_share_login_ready_friend_im">IM mit %1$s wird direkt nach der Anmeldung geöffnet.</string>
+    <string name="inbound_share_login_ready_friend_profile">Profil von %1$s wird direkt nach der Anmeldung geöffnet.</string>
     <string name="inbound_share_login_ready_home">Teleportiert direkt nach der Anmeldung nach Hause.</string>
     <string name="inbound_share_login_ready_image">Geteiltes Foto nach Anmeldung zum Hochladen bereit: %1$s</string>
     <plurals name="inbound_share_login_ready_image_batch">
@@ -408,6 +425,7 @@
         <item quantity="other">%1$d geteilte Fotos nach der Anmeldung zum Hochladen bereit.</item>
     </plurals>
     <string name="inbound_share_login_ready_landmark">Teleportiert direkt nach der Anmeldung nach %1$s.</string>
+    <string name="inbound_share_login_ready_outfit">Outfit %1$s wird direkt nach der Anmeldung angelegt.</string>
     <string name="inbound_share_login_ready_text">Geteilte Notiz nach Anmeldung zum Hochladen bereit.</string>
     <string name="inbound_share_login_ready_text_choose">Geteilter Text nach der Anmeldung zur Auswahl bereit.</string>
     <string name="inbound_share_login_ready_texture_mode">Das Textur-Upload-Studio öffnet sich nach der Anmeldung.</string>
@@ -420,11 +438,19 @@
     <string name="inbound_share_sheet_close_cd">Freigabeblatt schließen</string>
     <string name="inbound_share_sheet_title">Mit Linkpoint teilen</string>
     <string name="inbound_share_text_banner">Geteilter Text · Bereit als Notizkarte (.txt)</string>
+    <string name="inventory_action_change_thumbnail">Vorschaubild ändern</string>
+    <string name="inventory_action_change_thumbnail_subtitle">Synchronisiertes AISv3-Vorschaubild festlegen oder löschen</string>
+    <string name="inventory_action_cleanup_broken_links">Defekte Links bereinigen…</string>
+    <string name="inventory_action_cleanup_broken_links_subtitle">Verwaiste Outfit- oder Inventarlinks prüfen und entfernen</string>
     <string name="inventory_action_copy_to_my_inventory">In mein Inventar kopieren…</string>
+    <string name="inventory_action_find_all_links">Alle Links finden</string>
+    <string name="inventory_action_find_all_links_subtitle">Jedes Outfit und jeden Ordner auflisten, der auf dieses Element verlinkt</string>
     <string name="inventory_action_find_original">Original suchen</string>
     <string name="inventory_action_find_original_subtitle">Zum ursprünglichen Objekt oder Ordner im Inventar springen</string>
     <string name="inventory_action_properties">Eigenschaften</string>
     <string name="inventory_action_properties_subtitle">Berechtigungen, Schöpfer und Verkaufseinstellungen</string>
+    <string name="inventory_action_replace_links">Links ersetzen…</string>
+    <string name="inventory_action_replace_links_subtitle">Links in gespeicherten Outfits austauschen oder löschen</string>
     <string name="inventory_action_share">Anteil …</string>
     <string name="inventory_action_share_disabled_link">Inventarlinks können nicht geteilt werden</string>
     <string name="inventory_action_share_disabled_no_transfer">Nicht übertragbar — kann nicht geteilt werden</string>
@@ -621,6 +647,89 @@
     <string name="inventory_tab_recent">Jüngste</string>
     <string name="inventory_tab_worn">verschlissen</string>
     <string name="inventory_takeoff_failed">%1$s konnte nicht abgelegt werden. Bitte erneut versuchen.</string>
+    <string name="link_manager_action_clean_up">Bereinigen</string>
+    <string name="link_manager_affected_folders">Betroffene Outfits und Ordner (%1$d)</string>
+    <string name="link_manager_broken_reason_cycle">Zyklischer Link</string>
+    <string name="link_manager_broken_reason_missing">Originalelement gelöscht oder nicht vorhanden</string>
+    <string name="link_manager_broken_reason_null">Leere Ziel-UUID</string>
+    <string name="link_manager_cancel">Abbrechen</string>
+    <string name="link_manager_change">Ändern</string>
+    <string name="link_manager_choose_replacement">Ersatzelement auswählen</string>
+    <string name="link_manager_choose_replacement_subtitle">Ein Element aus dem Inventar auswählen, um vorhandene Links zu ersetzen</string>
+    <string name="link_manager_choose_source">Quellelement auswählen</string>
+    <string name="link_manager_close_cd">Link-Manager schließen</string>
+    <string name="link_manager_cof_skipped_note">Der Ordner „Aktuelles Outfit“ wird automatisch übersprungen.</string>
+    <plurals name="link_manager_cof_skipped_note_with_count">
+        <item quantity="one">Der Ordner „Aktuelles Outfit“ wird automatisch übersprungen (geschützt: %1$d).</item>
+        <item quantity="other">Der Ordner „Aktuelles Outfit“ wird automatisch übersprungen (geschützt: %1$d).</item>
+    </plurals>
+    <string name="link_manager_confirm_delete_action">Links löschen</string>
+    <plurals name="link_manager_confirm_delete_body">
+        <item quantity="one">%1$d ausgewählten Link endgültig löschen? Originalelemente sind nicht betroffen und der Ordner „Aktuelles Outfit“ wird übersprungen.</item>
+        <item quantity="other">%1$d ausgewählte Links endgültig löschen? Originalelemente sind nicht betroffen und der Ordner „Aktuelles Outfit“ wird übersprungen.</item>
+    </plurals>
+    <string name="link_manager_confirm_delete_title">Ausgewählte Links löschen?</string>
+    <plurals name="link_manager_delete_cta">
+        <item quantity="one">%1$d Link löschen</item>
+        <item quantity="other">%1$d Links löschen</item>
+    </plurals>
+    <string name="link_manager_delete_links_only">Nur Links löschen</string>
+    <string name="link_manager_delete_links_only_subtitle">Alle Links zum Quellelement entfernen, ohne Ersatz zu erstellen</string>
+    <string name="link_manager_delete_selected_cta">Ausgewählte löschen (%1$d)</string>
+    <string name="link_manager_empty_broken">Keine bestätigten defekten Links gefunden.</string>
+    <string name="link_manager_empty_broken_partial">Noch keine defekten Links bestätigt. Übrige Ordner scannen, um unaufgelöste Links zu prüfen.</string>
+    <string name="link_manager_empty_find">Kein geladener Link zeigt auf dieses Element.</string>
+    <string name="link_manager_empty_find_no_source">Ein Quellelement auswählen, um alle darauf zeigenden Links aufzulisten.</string>
+    <string name="link_manager_empty_replace">Keine ersetzbaren Links außerhalb des Ordners „Aktuelles Outfit“.</string>
+    <string name="link_manager_jump">Springen</string>
+    <string name="link_manager_picker_empty">Keine übereinstimmenden Elemente gefunden.</string>
+    <string name="link_manager_picker_replacement_title">Ersatzelement auswählen</string>
+    <string name="link_manager_picker_search_hint">Elemente suchen…</string>
+    <string name="link_manager_picker_source_title">Quellelement auswählen</string>
+    <string name="link_manager_preserves_layer_order">%1$s · Behält die Reihenfolge der tragbaren Ebenen bei</string>
+    <plurals name="link_manager_progress_running">
+        <item quantity="one">Ordner %1$d/%2$d wird aktualisiert (%3$d erfolgreich, %4$d übersprungen, %5$d fehlgeschlagen)…</item>
+        <item quantity="other">Ordner %1$d/%2$d werden aktualisiert (%3$d erfolgreich, %4$d übersprungen, %5$d fehlgeschlagen)…</item>
+    </plurals>
+    <string name="link_manager_protected_cof">Aktuelles Outfit (übersprungen)</string>
+    <string name="link_manager_protected_library">Bibliothek (schreibgeschützt)</string>
+    <plurals name="link_manager_replace_cta">
+        <item quantity="one">%1$d Link ersetzen</item>
+        <item quantity="other">%1$d Links ersetzen</item>
+    </plurals>
+    <string name="link_manager_replace_source">Quelle ersetzen</string>
+    <string name="link_manager_replacement_item">Ersatzelement</string>
+    <string name="link_manager_scan_remaining_folders">Übrige Ordner scannen</string>
+    <string name="link_manager_scope_all_inventory">Gesamtes Inventar</string>
+    <string name="link_manager_scope_my_outfits">Meine Outfits</string>
+    <plurals name="link_manager_source_broken_summary">
+        <item quantity="one">Quelle defekter Links · %1$d Link gefunden</item>
+        <item quantity="other">Quelle defekter Links · %1$d Links gefunden</item>
+    </plurals>
+    <string name="link_manager_source_item">Quellelement</string>
+    <plurals name="link_manager_source_summary">
+        <item quantity="one">%1$s · %2$d Link gefunden</item>
+        <item quantity="other">%1$s · %2$d Links gefunden</item>
+    </plurals>
+    <plurals name="link_manager_status_cancelled">
+        <item quantity="one">Abgebrochen: %1$d erfolgreich, %2$d übersprungen, %3$d fehlgeschlagen.</item>
+        <item quantity="other">Abgebrochen: %1$d erfolgreich, %2$d übersprungen, %3$d fehlgeschlagen.</item>
+    </plurals>
+    <plurals name="link_manager_status_done">
+        <item quantity="one">Fertig: %1$d erfolgreich, %2$d übersprungen, %3$d fehlgeschlagen.</item>
+        <item quantity="other">Fertig: %1$d erfolgreich, %2$d übersprungen, %3$d fehlgeschlagen.</item>
+    </plurals>
+    <string name="link_manager_tab_broken">Defekte Links</string>
+    <string name="link_manager_tab_broken_count">Defekte Links (%1$d)</string>
+    <string name="link_manager_tab_find">Links finden</string>
+    <string name="link_manager_tab_find_count">Links finden (%1$d)</string>
+    <string name="link_manager_tab_replace">Ersetzen</string>
+    <string name="link_manager_title">Link-Manager</string>
+    <string name="link_manager_unloaded_crawling">Übrige Ordner werden gescannt (%1$d/%2$d)…</string>
+    <plurals name="link_manager_unloaded_warning">
+        <item quantity="one">Einige Ordner sind noch nicht geladen (übrig: %1$d). Die Ergebnisse können unvollständig sein.</item>
+        <item quantity="other">Einige Ordner sind noch nicht geladen (übrig: %1$d). Die Ergebnisse können unvollständig sein.</item>
+    </plurals>
     <string name="loading_folder_contents">Inhalt des Ladeordners</string>
     <string name="loading_pay_price">Preise der Verkäufer laden…</string>
     <string name="loading_profile">Beladungsprofil …</string>
@@ -716,16 +825,7 @@
     <string name="notecard_copy_unknown_error">Unbekannter Fehler</string>
     <string name="notecard_copying_item">Kopiere…</string>
     <string name="notecard_editor_attach_item">Objekt anhängen</string>
-    <plurals name="notecard_editor_preserved_items_count">
-        <item quantity="one">Enthält %1$d eingebettetes Element — bleibt beim Speichern erhalten.</item>
-        <item quantity="other">Enthält %1$d eingebettete Elemente — bleiben beim Speichern erhalten.</item>
-    </plurals>
-    <plurals name="notecard_editor_preserved_items_named">
-        <item quantity="one">Enthält %1$d eingebettetes Element — bleibt beim Speichern erhalten: %2$s</item>
-        <item quantity="other">Enthält %1$d eingebettete Elemente — bleiben beim Speichern erhalten: %2$s</item>
-    </plurals>
     <string name="notecard_editor_remove_item">Entfernen</string>
-    <string name="notecard_editor_remove_item_cd">%1$s entfernen</string>
     <string name="notecard_embedded_items_header">Eingebettete Elemente (%1$d)</string>
     <string name="notecard_embedded_slurls_header">Eingebettete SLurl-Ziele</string>
     <string name="notecard_empty_body">Diese Notizkarte ist leer.</string>
@@ -772,6 +872,7 @@
     <string name="outfits_empty_contents">Keine Kleidung oder Anhänge in diesem Outfit.</string>
     <string name="outfits_expand_contents_cd">Outfit-Inhalt anzeigen</string>
     <string name="outfits_item_added">%1$s hinzugefügt</string>
+    <string name="outfits_item_badge_in_trash">Im Papierkorb</string>
     <string name="outfits_item_detached">%1$s abgenommen</string>
     <string name="outfits_item_remove_from_outfit">Aus Outfit entfernen</string>
     <string name="outfits_item_remove_from_outfit_failed">%1$s konnte nicht aus dem Outfit entfernt werden</string>
@@ -1072,6 +1173,36 @@
     <string name="system_dialog_unblock_object">Objekt entsperren</string>
     <string name="system_dialog_unblock_owner">Eigentümer entsperren</string>
     <string name="system_dialog_unknown_fallback">Unbekannt</string>
+    <string name="thumbnail_picker_dialog_title">Vorschaubild-Textur auswählen</string>
+    <string name="thumbnail_sheet_ais_unavailable_caption">AISv3-Vorschaubild-Synchronisierung in diesem Grid nicht verfügbar · Nur lokale Vorschau</string>
+    <string name="thumbnail_sheet_capture_upload_subtitle">3D-Ansicht oder Gerätefoto · L$10 Upload-Gebühr</string>
+    <string name="thumbnail_sheet_capture_upload_title">Schnappschuss aufnehmen &amp; hochladen</string>
+    <string name="thumbnail_sheet_clear_action">Vorschaubild löschen</string>
+    <string name="thumbnail_sheet_close_cd">Vorschaubild ändern schließen</string>
+    <string name="thumbnail_sheet_pick_inventory_subtitle">Vorhandene Textur verwenden · Kostenlos</string>
+    <string name="thumbnail_sheet_pick_inventory_title">Inventartextur auswählen</string>
+    <string name="thumbnail_sheet_save_local_subtitle">Nur auf diesem Gerät gespeichert · Kostenlos</string>
+    <string name="thumbnail_sheet_save_local_title">Nur lokale Vorschau speichern</string>
+    <string name="thumbnail_sheet_synced_caption">In allen Second Life-Viewern synchronisiert</string>
+    <string name="thumbnail_sheet_title">Vorschaubild ändern: %1$s</string>
+    <string name="thumbnail_status_ais_unavailable">Die AISv3-Vorschaubild-Synchronisierung ist in diesem Grid nicht verfügbar. Lokale Vorschauaufnahmen funktionieren weiterhin.</string>
+    <string name="thumbnail_status_cleared">Vorschaubild für %1$s gelöscht.</string>
+    <string name="thumbnail_status_cleared_local_only">Lokales Vorschaubild für %1$s gelöscht (AISv3-Synchronisierung in diesem Grid nicht verfügbar).</string>
+    <string name="thumbnail_status_synced">Vorschaubild für %1$s synchronisiert.</string>
+    <string name="thumbnail_status_update_failed">Vorschaubild für %1$s konnte nicht aktualisiert werden: %2$s</string>
+    <string name="thumbnail_status_upload_cap_unavailable">Die Textur-Upload-Funktion ist in dieser Region nicht verfügbar.</string>
+    <string name="thumbnail_upload_confirm_balance">Guthaben: L$%1$d · Verbleibend: L$%2$d</string>
+    <string name="thumbnail_upload_confirm_body_fee">Das Hochladen dieser Vorschaubild-Textur nach Second Life kostet L$%1$d. Bestätige zum Hochladen und Synchronisieren zwischen Viewern.</string>
+    <string name="thumbnail_upload_confirm_body_free">Das Hochladen dieser Vorschaubild-Textur ist kostenlos (L$0). Bestätige zum Hochladen und Synchronisieren zwischen Viewern.</string>
+    <string name="thumbnail_upload_confirm_btn_fee">Für L$%1$d hochladen</string>
+    <string name="thumbnail_upload_confirm_btn_free">Hochladen (Kostenlos)</string>
+    <string name="thumbnail_upload_confirm_insufficient">Unzureichendes L$-Guthaben (es fehlen L$%1$d).</string>
+    <string name="thumbnail_upload_confirm_title">Vorschaubild-Upload bestätigen</string>
+    <string name="thumbnail_upload_quoting">Upload-Gebührenabfrage wird angefordert…</string>
+    <string name="thumbnail_upload_source_device">Gerätefoto auswählen</string>
+    <string name="thumbnail_upload_source_title">Schnappschuss-Quelle</string>
+    <string name="thumbnail_upload_source_viewport">3D-Ansicht aufnehmen</string>
+    <string name="thumbnail_upload_uploading">Vorschaubild wird hochgeladen &amp; synchronisiert…</string>
     <string name="transactions_buy_linden">L$ kaufen</string>
     <string name="transactions_buy_lindex_error">Die LindeX-Abrechnungsseite konnte nicht geöffnet werden.</string>
     <string name="transactions_no_matches">Keine Überweisungen entsprechen dem aktuellen Filter.</string>
@@ -1163,7 +1294,6 @@
     <string name="uri_parcel_inspector_unavailable">Paketdaten konnten nicht geladen werden.</string>
     <string name="voice_action_call_back">Zurückrufen</string>
     <string name="voice_action_earpiece">Hörmuschel</string>
-    <string name="voice_action_hang_up">Auflegen</string>
     <string name="voice_action_mute">Stummschalten</string>
     <string name="voice_action_speaker">Lautsprecher</string>
     <string name="voice_action_unmute">Ton einschalten</string>
