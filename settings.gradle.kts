@@ -16,6 +16,13 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "linkpoint-android"
+val hasLocalTestSuites =
+    file("app/src/test").isDirectory ||
+        file("core/src/test").isDirectory ||
+        false
+val isImportBuild =
+    providers.gradleProperty("linkpoint.importBuild").orNull?.toBoolean() == true ||
+        !hasLocalTestSuites
 include(":core")
 if (providers.gradleProperty("linkpoint.jvmOnly").orNull?.toBoolean() != true) {
     include(":app")
