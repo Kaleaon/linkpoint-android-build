@@ -1,11 +1,14 @@
 package app.linkpoint.viewer.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
@@ -22,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -75,6 +79,7 @@ fun QuickPrefsDrawer(
     val doubleTapLandAction by host.doubleTapLandAction.collectAsState()
     val hudOverlayLayout by host.hudOverlayLayoutSettings.collectAsState()
     val handheldGyroEnabled by host.handheldGyroEnabled.collectAsState()
+    val disableCameraConstraints by host.disableCameraConstraints.collectAsState()
     val drawDistance by host.drawDistanceMeters.collectAsState()
     val maxComplexity by host.maxAvatarComplexity.collectAsState()
     val glowOn by host.glowOn.collectAsState()
@@ -107,7 +112,7 @@ fun QuickPrefsDrawer(
     }
 
     ThemedToolPanel(
-        title = "Quick-Prefs",
+        title = stringResource(R.string.world_quick_prefs_panel_title),
         subtitle = stringResource(R.string.world_quick_prefs_subtitle),
         accentColor = cs.primary,
         onClose = onClose,
@@ -225,6 +230,23 @@ fun QuickPrefsDrawer(
                         .testTag("quick_prefs_gyro_recenter"),
                 )
             }
+            val constraintsShape = MaterialTheme.shapes.medium
+            val constraintsRowModifier = if (disableCameraConstraints) {
+                Modifier
+                    .clip(constraintsShape)
+                    .background(cs.primaryContainer.copy(alpha = 0.14f), constraintsShape)
+                    .border(1.dp, cs.primary.copy(alpha = 0.35f), constraintsShape)
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
+            } else {
+                Modifier
+            }
+            ThemedSwitchRow(
+                title = stringResource(R.string.world_quick_prefs_disable_camera_constraints_title),
+                summary = stringResource(R.string.world_quick_prefs_disable_camera_constraints_summary),
+                checked = disableCameraConstraints,
+                onCheckedChange = host::setDisableCameraConstraints,
+                modifier = constraintsRowModifier.testTag("quick_prefs_disable_camera_constraints"),
+            )
 
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
 
@@ -400,7 +422,7 @@ fun QuickPrefsDrawer(
             // Graphics & Performance Sliders
             ThemedSectionTitle(stringResource(R.string.world_quick_prefs_graphics_perf))
             ThemedLabeledSlider(
-                label = "Draw Distance",
+                label = stringResource(R.string.settings_graphics_draw_distance_label),
                 value = drawDistance,
                 onValueChange = { host.setDrawDistanceMeters(it) },
                 valueRange = 64f..256f,
@@ -409,7 +431,7 @@ fun QuickPrefsDrawer(
                 sliderModifier = Modifier.testTag("quick_prefs_draw_distance"),
             )
             ThemedLabeledSlider(
-                label = "Max Avatar Complexity",
+                label = stringResource(R.string.world_quick_prefs_max_avatar_complexity_label),
                 value = maxComplexity.toFloat(),
                 onValueChange = { host.setMaxAvatarComplexity((it / 5_000f).roundToInt() * 5_000) },
                 valueRange = 20_000f..350_000f,
@@ -449,15 +471,28 @@ fun QuickPrefsDrawer(
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
 
             ThemedSectionTitle(stringResource(R.string.world_quick_prefs_labels_section))
+            val labelsHiddenByPrivacyShield = privacyShield.isActive
+            val labelsOverrideSummary = if (labelsHiddenByPrivacyShield) {
+                stringResource(R.string.world_quick_prefs_labels_hidden_by_privacy_shield)
+            } else {
+                null
+            }
             ThemedSwitchRow(
                 title = stringResource(R.string.world_quick_prefs_hover_text),
-                checked = showHoverText,
+                summary = labelsOverrideSummary,
+                checked = privacyShield.effectiveShowHoverText(showHoverText),
+                enabled = !labelsHiddenByPrivacyShield,
                 onCheckedChange = host::setShowHoverText,
                 modifier = Modifier.testTag("quick_prefs_hover_text"),
             )
             ThemedSwitchRow(
                 title = stringResource(R.string.world_quick_prefs_avatar_nameplates),
-                checked = showAvatarNameplates,
+                summary = labelsOverrideSummary,
+                checked = privacyShield.effectiveShowAvatarNameplates(
+                    savedShowAvatarNameplates = showAvatarNameplates,
+                    rlvaAllowsNames = true,
+                ),
+                enabled = !labelsHiddenByPrivacyShield,
                 onCheckedChange = host::setShowAvatarNameplates,
                 modifier = Modifier.testTag("quick_prefs_avatar_nameplates"),
             )

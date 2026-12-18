@@ -64,6 +64,8 @@ import app.linkpoint.core.scene.CameraRig
 import app.linkpoint.core.scene.PhotoLookFilter
 import app.linkpoint.core.scene.SavedLookPreset
 import app.linkpoint.core.scene.StudioBackdropMode
+import app.linkpoint.core.scene.StudioLightPlacement
+import app.linkpoint.core.scene.StudioLightState
 import app.linkpoint.core.scene.ToneMapperCurve
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.SubViewEntry
@@ -218,6 +220,7 @@ fun PhototoolsDrawer(
     onStartVideoRecording: () -> Unit = {},
     onStopVideoRecording: () -> Unit = {},
     onShareVideoClip: (SavedVideoClip) -> Unit = {},
+    studioLightThermalCapActive: Boolean = false,
 ) {
     val bookmarks by host.cameraBookmarks.collectAsState()
     val auroraSettings by host.auroraSettings.collectAsState()
@@ -245,6 +248,12 @@ fun PhototoolsDrawer(
         VideoResolution.clampForTier(selectedVideoResolution, deviceTier)
     }
     val batterySaverEnabled by host.batterySaverEnabled.collectAsState()
+    val allowedSnapshotFormats = remember(deviceTier, batterySaverEnabled) {
+        SnapshotCapture.allowedFormats(deviceTier, batterySaverEnabled)
+    }
+    val effectiveSnapshotFormat = remember(selectedFormat, deviceTier, batterySaverEnabled) {
+        SnapshotCapture.clampFormatForDevice(selectedFormat, deviceTier, batterySaverEnabled)
+    }
     val controlCap =
         remember(renderBackendStatus, deviceTier, batterySaverEnabled) {
             resolveGraphicsControlCapabilities(
@@ -326,8 +335,8 @@ fun PhototoolsDrawer(
     var showMyEnvironments by remember { mutableStateOf(false) }
 
     ThemedToolPanel(
-        title = "Phototools Studio",
-        subtitle = captureStatus ?: "EEP Lighting · Camera Rig · 2D & 360° Snapshots",
+        title = stringResource(R.string.world_phototools_panel_title),
+        subtitle = captureStatus ?: stringResource(R.string.world_phototools_panel_subtitle),
         accentColor = cs.secondary,
         onClose = onClose,
         showBody = !collapsed,
@@ -473,36 +482,14 @@ fun PhototoolsDrawer(
                         )
                     }
                     if (captureMode == PhototoolsCaptureMode.PHOTO) {
-                        ThemedFlowActionRow(
-                            horizontalSpacing = 6.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.selectableGroup(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                SnapshotFormat.entries.forEach { fmt ->
-                                    ThemedChip(
-                                        selected = selectedFormat == fmt,
-                                        onClick = { onSelectFormat(fmt) },
-                                        label = { Text(fmt.label) },
-                                        modifier = Modifier.testTag("phototools_fmt_${fmt.name.lowercase()}"),
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.selectableGroup(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                allowedSnapshotResolutions.forEach { res ->
-                                    ThemedChip(
-                                        selected = effectiveSnapshotResolution == res,
-                                        onClick = { onSelectResolution(res) },
-                                        label = { Text(res.label) },
-                                        modifier = Modifier.testTag("phototools_res_${res.name.lowercase()}"),
-                                    )
-                                }
-                            }
-                        }
+                        PhototoolsSnapshotFormatAndResolutionRow(
+                            allowedSnapshotFormats = allowedSnapshotFormats,
+                            effectiveSnapshotFormat = effectiveSnapshotFormat,
+                            onSelectFormat = onSelectFormat,
+                            allowedSnapshotResolutions = allowedSnapshotResolutions,
+                            effectiveSnapshotResolution = effectiveSnapshotResolution,
+                            onSelectResolution = onSelectResolution,
+                        )
                     } else {
                         ThemedFlowActionRow(
                             horizontalSpacing = 6.dp,
@@ -1027,7 +1014,7 @@ fun PhototoolsDrawer(
                             }
                         }
                         ThemedLabeledSlider(
-                            label = "Exposure",
+                            label = stringResource(R.string.world_phototools_exposure_label),
                             value = cinematicLook.exposureEv,
                             onValueChange = { host.updateCinematicLook(cinematicLook.copy(exposureEv = it)) },
                             valueRange = -2.0f..2.0f,
@@ -1036,7 +1023,7 @@ fun PhototoolsDrawer(
                             sliderModifier = Modifier.testTag("phototools_exposure"),
                         )
                         ThemedLabeledSlider(
-                            label = "Contrast",
+                            label = stringResource(R.string.world_phototools_contrast_label),
                             value = cinematicLook.contrast,
                             onValueChange = { host.updateCinematicLook(cinematicLook.copy(contrast = it)) },
                             valueRange = 0.5f..1.6f,
@@ -1045,7 +1032,7 @@ fun PhototoolsDrawer(
                             sliderModifier = Modifier.testTag("phototools_contrast"),
                         )
                         ThemedLabeledSlider(
-                            label = "Saturation",
+                            label = stringResource(R.string.world_phototools_saturation_label),
                             value = cinematicLook.saturation,
                             onValueChange = { host.updateCinematicLook(cinematicLook.copy(saturation = it)) },
                             valueRange = 0f..1.8f,
@@ -1118,7 +1105,7 @@ fun PhototoolsDrawer(
                         )
                         if (cinematicLook.dofEnabled) {
                             ThemedLabeledSlider(
-                                label = "Focus Distance",
+                                label = stringResource(R.string.world_phototools_focus_distance_label),
                                 value = cinematicLook.dofFocusDistanceMeters,
                                 onValueChange = { host.updateCinematicLook(cinematicLook.copy(dofFocusDistanceMeters = it)) },
                                 valueRange = 0.8f..40f,
@@ -1127,7 +1114,7 @@ fun PhototoolsDrawer(
                                 sliderModifier = Modifier.testTag("phototools_dof_focus"),
                             )
                             ThemedLabeledSlider(
-                                label = "Aperture (f-stop)",
+                                label = stringResource(R.string.world_phototools_aperture_label),
                                 value = cinematicLook.dofApertureFStop,
                                 onValueChange = { host.updateCinematicLook(cinematicLook.copy(dofApertureFStop = it)) },
                                 valueRange = 1.4f..11f,
@@ -1228,6 +1215,96 @@ fun PhototoolsDrawer(
                                     modifier = Modifier.testTag("phototools_backdrop_${backdrop.name.lowercase()}"),
                                 )
                             }
+                        }
+                        ThemedSwitchRow(
+                            title = stringResource(R.string.world_phototools_studio_light_title),
+                            summary = stringResource(R.string.world_phototools_studio_light_summary),
+                            checked = cinematicLook.studioLight.enabled,
+                            onCheckedChange = {
+                                host.updateCinematicLook(
+                                    cinematicLook.copy(
+                                        studioLight = cinematicLook.studioLight.copy(enabled = it),
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.testTag("phototools_studio_light"),
+                        )
+                        if (cinematicLook.studioLight.enabled) {
+                            ThemedFlowActionRow(
+                                modifier = Modifier.selectableGroup(),
+                                horizontalSpacing = 6.dp,
+                            ) {
+                                for (placement in StudioLightPlacement.entries) {
+                                    ThemedChip(
+                                        selected = cinematicLook.studioLight.placement == placement,
+                                        onClick = {
+                                            host.updateCinematicLook(
+                                                cinematicLook.copy(
+                                                    studioLight = cinematicLook.studioLight.copy(
+                                                        placement = placement,
+                                                    ),
+                                                ),
+                                            )
+                                        },
+                                        label = { Text(stringResource(studioLightPlacementLabelRes(placement))) },
+                                        modifier = Modifier.testTag(
+                                            "phototools_studio_light_${placement.name.lowercase()}",
+                                        ),
+                                    )
+                                }
+                            }
+                            ThemedLabeledSlider(
+                                label = stringResource(R.string.world_phototools_studio_light_intensity),
+                                value = cinematicLook.studioLight.intensityCandela,
+                                onValueChange = {
+                                    host.updateCinematicLook(
+                                        cinematicLook.copy(
+                                            studioLight = cinematicLook.studioLight.copy(
+                                                intensityCandela = it,
+                                            ),
+                                        ),
+                                    )
+                                },
+                                valueRange = 0f..240f,
+                                valueFormatter = { v -> "%.0f cd".format(v) },
+                                sliderModifier = Modifier.testTag("phototools_studio_light_intensity"),
+                            )
+                            if (
+                                shouldShowStudioLightThermalCapNotice(
+                                    studioLightEnabled = cinematicLook.studioLight.enabled,
+                                    thermalCapActive = studioLightThermalCapActive,
+                                )
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.world_phototools_studio_light_thermal_cap,
+                                        StudioLightState.THERMAL_CAP_CANDELA.toInt(),
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.testTag(
+                                        "phototools_studio_light_thermal_cap",
+                                    ),
+                                )
+                            }
+                            ThemedLabeledSlider(
+                                label = stringResource(
+                                    R.string.world_phototools_studio_light_color_temperature,
+                                ),
+                                value = cinematicLook.studioLight.colorTemperatureKelvin,
+                                onValueChange = {
+                                    host.updateCinematicLook(
+                                        cinematicLook.copy(
+                                            studioLight = cinematicLook.studioLight.copy(
+                                                colorTemperatureKelvin = it,
+                                            ),
+                                        ),
+                                    )
+                                },
+                                valueRange = 2200f..7500f,
+                                valueFormatter = { v -> "%.0f K".format(v) },
+                                sliderModifier = Modifier.testTag("phototools_studio_light_temperature"),
+                            )
                         }
                     }
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
@@ -1550,7 +1627,7 @@ fun PhototoolsDrawer(
                                         modifier = Modifier.testTag("phototools_overwrite_bookmark_${b.id}"),
                                     )
                                     ThemedEntityIconButton(
-                                        actionLabel = "Delete preset",
+                                        actionLabel = stringResource(R.string.world_phototools_delete_preset),
                                         entityName = b.name,
                                         icon = Icons.Filled.Delete,
                                         iconSize = 18.dp,
@@ -1859,40 +1936,61 @@ internal suspend fun runPhototools2dSnapshot(
     }
 }
 
-internal suspend fun runPhototoolsUploadSnapshot(
-    format: SnapshotFormat,
-    resolution: SnapshotResolution,
-    captureBytes: suspend (SnapshotFormat, SnapshotResolution) -> ByteArray?,
-    uploadTexture: suspend (String, ByteArray) -> UUID,
-    assetNameFactory: () -> String,
-    onCapturingChanged: (Boolean) -> Unit,
-    onHaptic: (HapticEffect) -> Unit,
-    onStatus: (String) -> Unit,
-    statusUploading: String,
-    statusCaptureFailed: String,
-    statusUploaded: (UUID) -> String,
-    statusUploadFailed: (String) -> String,
-    unknownError: String,
+/** Localized chip label for a studio light placement preset. */
+private fun studioLightPlacementLabelRes(placement: StudioLightPlacement): Int = when (placement) {
+    StudioLightPlacement.KEY -> R.string.world_phototools_studio_light_placement_key
+    StudioLightPlacement.FILL -> R.string.world_phototools_studio_light_placement_fill
+    StudioLightPlacement.FRONT -> R.string.world_phototools_studio_light_placement_front
+    StudioLightPlacement.OVERHEAD -> R.string.world_phototools_studio_light_placement_overhead
+}
+
+/**
+ * The thermal-cap notice shows only while the studio light is on and the
+ * renderer reports it is actually reducing the requested intensity; a
+ * stale cap signal after the light is switched off must not surface.
+ */
+internal fun shouldShowStudioLightThermalCapNotice(
+    studioLightEnabled: Boolean,
+    thermalCapActive: Boolean,
+): Boolean = studioLightEnabled && thermalCapActive
+
+@Composable
+private fun PhototoolsSnapshotFormatAndResolutionRow(
+    allowedSnapshotFormats: List<SnapshotFormat>,
+    effectiveSnapshotFormat: SnapshotFormat,
+    onSelectFormat: (SnapshotFormat) -> Unit,
+    allowedSnapshotResolutions: List<SnapshotResolution>,
+    effectiveSnapshotResolution: SnapshotResolution,
+    onSelectResolution: (SnapshotResolution) -> Unit,
 ) {
-    onCapturingChanged(true)
-    onStatus(statusUploading)
-    try {
-        val bytes = captureBytes(format, resolution)
-        if (bytes == null) {
-            onHaptic(HapticEffect.REJECT)
-            onStatus(statusCaptureFailed)
-            return
+    ThemedFlowActionRow(
+        horizontalSpacing = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            allowedSnapshotFormats.forEach { fmt ->
+                ThemedChip(
+                    selected = effectiveSnapshotFormat == fmt,
+                    onClick = { onSelectFormat(fmt) },
+                    label = { Text(fmt.label) },
+                    modifier = Modifier.testTag("phototools_fmt_${fmt.name.lowercase()}"),
+                )
+            }
         }
-        val assetId = uploadTexture(assetNameFactory(), bytes)
-        onHaptic(HapticEffect.CONFIRM)
-        onStatus(statusUploaded(assetId))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        onHaptic(HapticEffect.REJECT)
-        val reason = e.message?.takeIf { it.isNotBlank() } ?: unknownError
-        onStatus(statusUploadFailed(reason))
-    } finally {
-        onCapturingChanged(false)
+        Row(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            allowedSnapshotResolutions.forEach { res ->
+                ThemedChip(
+                    selected = effectiveSnapshotResolution == res,
+                    onClick = { onSelectResolution(res) },
+                    label = { Text(res.label) },
+                    modifier = Modifier.testTag("phototools_res_${res.name.lowercase()}"),
+                )
+            }
+        }
     }
 }

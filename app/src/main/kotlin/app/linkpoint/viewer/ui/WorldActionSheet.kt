@@ -276,6 +276,24 @@ internal fun canPerformWorldObjectInventoryActions(
 ): Boolean = !obj.isAvatar && attachRoot == null
 
 /**
+ * Resolves a non-avatar [PickHit] to its linkset root in [scene], keeping [hit] unchanged when
+ * it is an avatar, already the root, or missing its parent chain in [scene].
+ */
+internal fun resolveLinksetRootHit(
+    scene: app.linkpoint.core.scene.SceneStore,
+    hit: PickHit,
+    liveObj: SimObject = hit.obj,
+): PickHit {
+    if (hit.isAvatar) return hit
+    val resolvedObj = scene.linksetRoot(liveObj) ?: liveObj
+    return if (resolvedObj.localId == hit.obj.localId) {
+        hit
+    } else {
+        hit.copy(obj = resolvedObj, fullId = resolvedObj.fullId, faceIndex = -1)
+    }
+}
+
+/**
  * Compact contextual 3D object/avatar sheet shown when the resident taps a target in the 3D
  * viewport (or presses Interact via reticle / keyboard / gamepad). Shows object name, owner,
  * distance, and grouped Primary, Build & Inventory, and Danger & Moderation actions (or
@@ -308,29 +326,35 @@ fun WorldActionSheet(
     val overrides by host.avatarOverrides.collectAsState()
     val rlvaEnabled by host.rlvaEnabled.collectAsState()
     val rlvaRestrictions by session.rlvaRestrictions.collectAsState()
+    val quantizedAgentPos by rememberRlvaReachAgentPosition(session.agentPosition)
+    val obj = hit.obj
+    val targetId = hit.fullId ?: obj.fullId
     val hideNames =
         remember(rlvaEnabled, rlvaRestrictions) {
             rlvaEnabled && !session.rlva.canShowNames()
         }
-    val maxTouchDist =
-        remember(rlvaEnabled, rlvaRestrictions) {
-            if (rlvaEnabled) session.rlva.maxTouchDistanceMeters() else null
+    val touchReach =
+        remember(rlvaEnabled, rlvaRestrictions, quantizedAgentPos, obj.localId, hit.worldPoint) {
+            session.queryRlvaTouchReach(
+                localId = obj.localId,
+                position = hit.worldPoint,
+                rlvaEnabled = rlvaEnabled,
+            )
         }
-    val touchBlockedByRlva = maxTouchDist != null && hit.distance > maxTouchDist
-    val canSitByRlva =
-        remember(rlvaEnabled, rlvaRestrictions) {
-            !rlvaEnabled || session.rlva.canSit()
+    val maxTouchDist = touchReach.maxDistanceMeters
+    val touchBlockedByRlva = touchReach.blockedByRlva
+    val sitReach =
+        remember(rlvaEnabled, rlvaRestrictions, quantizedAgentPos, targetId) {
+            session.queryRlvaSitReach(
+                targetId = targetId,
+                rlvaEnabled = rlvaEnabled,
+            )
         }
-    val maxSitDist =
-        remember(rlvaEnabled, rlvaRestrictions) {
-            if (rlvaEnabled) session.rlva.maxSitDistanceMeters() else null
-        }
-    val sitTooFarByRlva = maxSitDist != null && hit.distance > maxSitDist + 1e-3f
-    val sitBlockedByRlva = !canSitByRlva || sitTooFarByRlva
+    val maxSitDist = sitReach.maxDistanceMeters
+    val sitTooFarByRlva = sitReach.blockedByDistance
+    val sitBlockedByRlva = sitReach.blockedByRlva
     val cs = MaterialTheme.colorScheme
 
-    val obj = hit.obj
-    val targetId = hit.fullId ?: obj.fullId
     val liveObj =
         if (!hit.isAvatar && targetId != null) {
             session.scene.findByFullId(targetId) ?: obj
@@ -443,15 +467,24 @@ fun WorldActionSheet(
     ThemedToolPanel(
         title = displayName,
         subtitle =
-        buildString {
-            if (hit.isAvatar) {
-                append("Resident · %.1f m".format(hit.distance))
-            } else {
-                append("Owner: $ownerName · %.1f m · Face ${hit.faceIndex}".format(hit.distance))
-                if (props?.isForSale == true) {
-                    append(" · For Sale L$${props.salePrice} (${props.saleTypeLabel})")
-                }
-            }
+        if (hit.isAvatar) {
+            stringResource(R.string.world_action_sheet_resident_distance, "%.1f".format(hit.distance))
+        } else if (props?.isForSale == true) {
+            stringResource(
+                R.string.world_action_sheet_object_subtitle_for_sale,
+                ownerName,
+                "%.1f".format(hit.distance),
+                hit.faceIndex,
+                props.salePrice,
+                props.saleTypeLabel,
+            )
+        } else {
+            stringResource(
+                R.string.world_action_sheet_object_subtitle,
+                ownerName,
+                "%.1f".format(hit.distance),
+                hit.faceIndex,
+            )
         },
         accentColor = if (hit.isAvatar) cs.secondary else cs.primary,
         onClose = onDismiss,
@@ -623,7 +656,11 @@ fun WorldActionSheet(
                         ) {
                             val isMuted = targetId in mutedIds
                             ThemedHudChip(
-                                label = if (isMuted) "Unblock" else "Block",
+                                label = if (isMuted) {
+                                    stringResource(R.string.chat_action_unblock)
+                                } else {
+                                    stringResource(R.string.shell_more_block)
+                                },
                                 icon = Icons.Filled.Block,
                                 accent = if (isMuted) cs.primary else cs.error,
                                 onClick = {
@@ -784,7 +821,11 @@ fun WorldActionSheet(
                             label = touchLabel,
                             icon = Icons.Filled.TouchApp,
                             enabled = !touchBlockedByRlva,
-                            stateDescription = if (touchBlockedByRlva) "Blocked by RLVa" else null,
+                            stateDescription = if (touchBlockedByRlva) {
+                                stringResource(R.string.world_action_sheet_blocked_by_rlva)
+                            } else {
+                                null
+                            },
                             onClick = {
                                 if (touchBlockedByRlva) {
                                     statusMsg = "Touch blocked by RLVa (max %.1f m)".format(maxTouchDist)
@@ -941,7 +982,7 @@ fun WorldActionSheet(
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = if (sitTooFarByRlva) {
+                            text = if (sitTooFarByRlva && maxSitDist != null) {
                                 stringResource(R.string.world_action_sit_blocked_rlva_max, maxSitDist)
                             } else {
                                 stringResource(R.string.world_action_sit_blocked_rlva)
@@ -1161,7 +1202,11 @@ fun WorldActionSheet(
                         if (targetId != null) {
                             val isMuted = targetId in mutedIds
                             ThemedHudChip(
-                                label = if (isMuted) "Unblock" else "Block",
+                                label = if (isMuted) {
+                                    stringResource(R.string.chat_action_unblock)
+                                } else {
+                                    stringResource(R.string.shell_more_block)
+                                },
                                 icon = Icons.Filled.Block,
                                 accent = if (isMuted) cs.primary else cs.error,
                                 onClick = {
@@ -1357,11 +1402,24 @@ fun WorldActionSheet(
 
             // Dedicated purchase preview modal
             if (showBuyConfirm && props != null && props.isForSale && !hit.isAvatar) {
+                val buyHit = resolveLinksetRootHit(session.scene, hit, liveObj)
+                val buyTargetId = buyHit.fullId ?: buyHit.obj.fullId
+                val buyProps = (
+                    buyTargetId?.let { propsMap[it] }
+                        ?: session.objectPropertiesFor(buyHit.obj.localId, buyTargetId)
+                    )
+                    ?.takeIf { it.isForSale }
+                    ?: props
+                val buyDisplayName = if (buyHit.obj.localId == hit.obj.localId) {
+                    displayName
+                } else {
+                    resolveObjectDisplayName(buyHit.obj, buyProps, knownNames)
+                }
                 ObjectBuySheet(
                     host = host,
-                    hit = hit,
-                    props = props,
-                    displayName = displayName,
+                    hit = buyHit,
+                    props = buyProps,
+                    displayName = buyDisplayName,
                     onDismiss = { showBuyConfirm = false },
                     onPurchased = { msg ->
                         statusMsg = msg
@@ -1647,7 +1705,7 @@ internal fun ObjectDetailsSummary(
                 onClick = { showWeightsBreakdown = !showWeightsBreakdown },
                 variant = ThemedButtonVariant.OUTLINED,
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("world_details_weights_toggle"),
             ) {
                 Text(
@@ -1724,23 +1782,34 @@ fun ObjectDetailsDialog(
     val knownNames by session.knownNames.collectAsState()
     val rlvaEnabled by host.rlvaEnabled.collectAsState()
     val rlvaRestrictions by session.rlvaRestrictions.collectAsState()
-    val canSitByRlva =
-        remember(rlvaEnabled, rlvaRestrictions) {
-            !rlvaEnabled || session.rlva.canSit()
+    val quantizedAgentPos by rememberRlvaReachAgentPosition(session.agentPosition)
+    val obj = hit.obj
+    val targetId = hit.fullId ?: obj.fullId
+    val touchReach =
+        remember(rlvaEnabled, rlvaRestrictions, quantizedAgentPos, obj.localId, hit.worldPoint) {
+            session.queryRlvaTouchReach(
+                localId = obj.localId,
+                position = hit.worldPoint,
+                rlvaEnabled = rlvaEnabled,
+            )
         }
+    val maxTouchDist = touchReach.maxDistanceMeters
+    val touchBlockedByRlva = touchReach.blockedByRlva
     val canUnsitByRlva =
         remember(rlvaEnabled, rlvaRestrictions) {
             !rlvaEnabled || session.rlva.canUnsit()
         }
-    val maxSitDist =
-        remember(rlvaEnabled, rlvaRestrictions) {
-            if (rlvaEnabled) session.rlva.maxSitDistanceMeters() else null
+    val sitReach =
+        remember(rlvaEnabled, rlvaRestrictions, quantizedAgentPos, targetId) {
+            session.queryRlvaSitReach(
+                targetId = targetId,
+                rlvaEnabled = rlvaEnabled,
+            )
         }
-    val sitTooFarByRlva = maxSitDist != null && hit.distance > maxSitDist + 1e-3f
-    val sitBlockedByRlva = !canSitByRlva || sitTooFarByRlva
+    val maxSitDist = sitReach.maxDistanceMeters
+    val sitTooFarByRlva = sitReach.blockedByDistance
+    val sitBlockedByRlva = sitReach.blockedByRlva
     val unsitBlockedByRlva = !canUnsitByRlva
-    val obj = hit.obj
-    val targetId = hit.fullId ?: obj.fullId
     val liveObj = targetId?.let { session.scene.findByFullId(it) } ?: obj
     val dialogMediaFace = SharedMediaLogic.resolveMediaFace(liveObj, hit.faceIndex)
     val dialogMediaImpl =
@@ -1861,19 +1930,34 @@ fun ObjectDetailsDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val rlvaLockedState = stringResource(R.string.world_rlva_locked_state)
                 ThemedButton(
+                    enabled = !touchBlockedByRlva,
                     onClick = {
-                        if (runConnectedSessionAction(session, disconnectedMsg, { feedback = it }) {
+                        if (touchBlockedByRlva) {
+                            feedback = "Touch blocked by RLVa (max %.1f m)".format(maxTouchDist)
+                        } else if (runConnectedSessionAction(session, disconnectedMsg, { feedback = it }) {
                                 val _ = session.touchObject(obj.localId, hit.faceIndex, hit.worldPoint, hit.uv, hit.st, hit.normal, hit.binormal)
                             }
                         ) {
                             feedback = "Touched $displayName"
                         }
                     },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("object_dialog_touch"),
-                ) { Text(props?.touchName?.takeIf { it.isNotBlank() } ?: "Touch") }
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .semantics {
+                            if (touchBlockedByRlva) {
+                                stateDescription = rlvaLockedState
+                            }
+                        }
+                        .testTag("object_dialog_touch"),
+                ) {
+                    Text(
+                        props?.touchName?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.world_area_search_action_touch),
+                    )
+                }
 
-                val rlvaLockedState = stringResource(R.string.world_rlva_locked_state)
                 if (isSeated) {
                     ThemedButton(
                         enabled = !unsitBlockedByRlva,
@@ -1976,11 +2060,24 @@ fun ObjectDetailsDialog(
     }
 
     if (showBuySheet && props != null && props.isForSale) {
+        val buyHit = resolveLinksetRootHit(session.scene, hit, liveObj)
+        val buyTargetId = buyHit.fullId ?: buyHit.obj.fullId
+        val buyProps = (
+            buyTargetId?.let { propsMap[it] }
+                ?: session.objectPropertiesFor(buyHit.obj.localId, buyTargetId)
+            )
+            ?.takeIf { it.isForSale }
+            ?: props
+        val buyDisplayName = if (buyHit.obj.localId == hit.obj.localId) {
+            displayName
+        } else {
+            resolveObjectDisplayName(buyHit.obj, buyProps, knownNames)
+        }
         ObjectBuySheet(
             host = host,
-            hit = hit,
-            props = props,
-            displayName = displayName,
+            hit = buyHit,
+            props = buyProps,
+            displayName = buyDisplayName,
             onDismiss = { showBuySheet = false },
             onPurchased = { msg ->
                 feedback = msg

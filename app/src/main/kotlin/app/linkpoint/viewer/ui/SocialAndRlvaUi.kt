@@ -39,6 +39,7 @@ import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
+import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
@@ -60,8 +61,12 @@ fun RlvaAuditSheet(
     val cs = MaterialTheme.colorScheme
 
     ThemedToolPanel(
-        title = "RLVa Status & Audit",
-        subtitle = if (!enabled) "RLVa is OFF (opt-in in Settings)" else "${restrictions.size} active restrictions",
+        title = stringResource(R.string.social_rlva_audit_panel_title),
+        subtitle = if (!enabled) {
+            stringResource(R.string.social_rlva_audit_panel_subtitle_off)
+        } else {
+            pluralStringResource(R.plurals.social_rlva_audit_panel_subtitle_active, restrictions.size, restrictions.size)
+        },
         accentColor = if (restrictions.isNotEmpty()) cs.tertiary else cs.primary,
         onClose = onClose,
         embeddedInSheet = embeddedInSheet,
@@ -98,6 +103,8 @@ fun RlvaAuditSheet(
                 if (!rlva.canShowMinimap()) add("Mini-Map hidden")
                 if (!rlva.canShowNames()) add("Names hidden")
                 if (!rlva.canShowLocation()) add("Location hidden")
+                if (!rlva.canShowHud()) add("HUDs hidden")
+                if (!rlva.canTouchHud()) add("HUD touch locked")
                 if (!rlva.canAcceptTeleportLure()) add("TP lures blocked")
                 if (!rlva.canSetEnvironment()) add("Env locked")
                 rlva.maxTouchDistanceMeters()?.let { dist ->
@@ -109,6 +116,7 @@ fun RlvaAuditSheet(
                 rlva.maxCameraDistanceMeters()?.let { cap ->
                     add("Cam ≤ ${"%.1f".format(cap)}m")
                 }
+                if (!rlva.canUnlockCamera()) add("Camera locked")
                 if (rlva.visionSphereState().active) add("Vision sphere")
             }
             if (activeFlags.isNotEmpty()) {
@@ -189,7 +197,7 @@ fun RlvaLockedScreenPlaceholder(
     ) {
         ThemedToolPanel(
             title = title,
-            subtitle = "RLVa Restriction Active",
+            subtitle = stringResource(R.string.social_rlva_restriction_active_subtitle),
             accentColor = cs.tertiary,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -266,8 +274,7 @@ fun LovenseConsentBanner(
                 announcement = "Lovense haptic request from $objectLabel, owner $ownerLabel. Command: ${prompt.commandSummary}",
             ),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+        ThemedFlowActionRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
             val denyLovenseCd = stringResource(R.string.social_lovense_deny_control_cd, objectLabel)

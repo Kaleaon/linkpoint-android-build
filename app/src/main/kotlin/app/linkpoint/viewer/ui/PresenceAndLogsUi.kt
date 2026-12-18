@@ -53,7 +53,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -73,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -1083,9 +1083,9 @@ fun ChatLogHistorySheet(
                         Text(
                             text =
                             if (window.totalStoredCount == 0) {
-                                "No saved chat transcripts yet for this account."
+                                stringResource(R.string.social_logs_no_saved_transcripts)
                             } else {
-                                "No log entries match your current filter."
+                                stringResource(R.string.social_logs_no_matching_entries)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = cs.onSurfaceVariant,
@@ -1207,8 +1207,9 @@ fun ChatLogHistorySheet(
                                         modifier = Modifier.testTag("chat_logs_load_more_button"),
                                     ) {
                                         Text(
-                                            stringResource(
-                                                R.string.social_logs_load_older_entries,
+                                            pluralStringResource(
+                                                R.plurals.social_logs_load_older_entries,
+                                                window.totalMatchingCount - filtered.size,
                                                 window.totalMatchingCount - filtered.size,
                                             ),
                                         )
@@ -1516,7 +1517,11 @@ private fun SavedAccountRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = if (isActive) "$gridLabel · Active" else gridLabel,
+                        text = if (isActive) {
+                            stringResource(R.string.social_accounts_grid_active, gridLabel)
+                        } else {
+                            gridLabel
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isActive) cs.primary else cs.onSurfaceVariant,
                         maxLines = 1,
