@@ -25,10 +25,8 @@ import app.linkpoint.viewer.world.RenderBackendProbe
 import app.linkpoint.viewer.world.RenderEngineBackend
 import app.linkpoint.viewer.world.VSyncMode
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Cohesive feature controller for categorized settings backup, restore, scoped reset,
@@ -98,6 +96,7 @@ internal class ViewerHostSettingsBackupController(
             host.refreshRenderBackendCapabilityAsync()
         }
         host.dynamicSkyIbl.value = prefs.dynamicSkyIbl
+        host.pbrMaterialsEnabled.value = prefs.pbrMaterialsEnabled
         host.shadowDetail.value = prefs.shadowDetail
         host.shadowResolutionScale.value = prefs.shadowResolutionScale
         host.glowOn.value = prefs.glowOn
@@ -148,6 +147,7 @@ internal class ViewerHostSettingsBackupController(
             fogDensityMultiplier = prefs.auroraFogDensityMultiplier,
             bloomStrength = prefs.auroraBloomStrength,
             progressiveAvatarStreaming = prefs.auroraProgressiveAvatarStreaming,
+            avatarLoadingSilhouetteMode = prefs.auroraAvatarLoadingSilhouetteMode,
         ).normalized()
         host.weatherSettings.value = WeatherPreset.fromKey(prefs.weatherPresetKey).toSettings()
         host.cinematicLook.value = prefs.loadCinematicLook()
@@ -173,6 +173,8 @@ internal class ViewerHostSettingsBackupController(
         }
         host.autoSendDictatedChat.value = prefs.autoSendDictatedChat
         host.chatBarCommandLineEnabled.value = prefs.chatBarCommandLineEnabled
+        host.chatAutoReplaceEnabled.value = prefs.chatAutoReplaceEnabled
+        host.chatAutoReplaceLists.value = prefs.loadChatAutoReplaceLists()
         val reloadedMouselookVis = prefs.mouselookSelfVisibility
         host.mouselookSelfVisibility.value = reloadedMouselookVis
         host.hideSelfInMouselook.value = reloadedMouselookVis != MouselookSelfVisibility.SHOW_ALL
@@ -180,6 +182,7 @@ internal class ViewerHostSettingsBackupController(
             mouselookSelfVisibility = reloadedMouselookVis,
         )
         host._handheldGyroEnabled.value = prefs.handheldGyroEnabled
+        host._disableCameraConstraints.value = prefs.disableCameraConstraints
         host.audioSettings.value = AudioSettings.load(prefs)
         host.session.updateVoiceProcessingSettings(prefs.loadVoiceProcessingSettings())
 
@@ -263,6 +266,8 @@ internal class ViewerHostSettingsBackupController(
         host.mcpRelayUrl.value = prefs.mcpRelayUrl
         host.mcpPort.value = prefs.mcpPort
         host.mcpPolicy.reloadPersistedPermissions(prefs.loadMcpToolPermissions())
+        host.mcpAppFunctionsEnabled.value = prefs.mcpAppFunctionsEnabled
+        host.syncAppFunctions(forcePushAll = true)
 
         val targetLimitMb = prefs.cacheTotalLimitMb
         val targetAutoPurge = prefs.cacheAutoPurgeEnabled
@@ -271,53 +276,48 @@ internal class ViewerHostSettingsBackupController(
         host.cacheTotalLimitMb.value = targetLimitMb
         host.cacheAutoPurgeEnabled.value = targetAutoPurge
         host.cacheMinFreeDiskMb.value = targetMinFreeMb
-        host.scope.launch(Dispatchers.IO) {
-            host.withGridCacheLock {
-                if (syncActiveGrid) {
-                    val switchedGrid = host.switchActiveGridCacheForResolvedGridLocked(
-                        clearUntilRelogGroupSnoozes = false,
-                    )
-                    if (switchedGrid) {
-                        host.reloadAccountScopedPreferencesFromStore()
+        host.trackGridCacheJob(
+            host.scope.launch(Dispatchers.IO) {
+                host.withGridCacheLock {
+                    if (syncActiveGrid) {
+                        val switchedGrid = host.switchActiveGridCacheForResolvedGridLocked(
+                            clearUntilRelogGroupSnoozes = false,
+                        )
+                        if (switchedGrid) {
+                            host.reloadAccountScopedPreferencesFromStore()
+                        }
                     }
-                }
-                val previousStreamingEnabled = host.caches.isBucketEnabled(CacheBucket.STREAMING)
-                val previousStreamingLimitBytes = host.caches.bucketLimitBytes(CacheBucket.STREAMING)
-                host.caches.setTotalLimitMb(targetLimitMb)
-                host.caches.setDiskSpacePolicy(
-                    DiskSpacePolicy(
-                        minFreeDiskBytes = targetMinFreeMb.toLong() * AssetCacheManager.BYTES_PER_MIB,
-                        autoPurgeEnabled = targetAutoPurge,
-                    ),
-                )
-                for ((bucket, enabled) in bucketStates) {
-                    host.caches.setBucketEnabled(bucket, enabled)
-                }
-                val newStreamingEnabled = host.caches.isBucketEnabled(CacheBucket.STREAMING)
-                val newStreamingLimitBytes = host.caches.bucketLimitBytes(CacheBucket.STREAMING)
-                val needsStreamReset =
-                    (!newStreamingEnabled && previousStreamingEnabled) ||
-                        newStreamingLimitBytes != previousStreamingLimitBytes ||
-                        host.streamingCache.streamingBytesUsed() > newStreamingLimitBytes
-                if (needsStreamReset) {
-                    withContext(Dispatchers.Main) { host.parcelAudio.releaseActivePlayersForCacheReset() }
-                }
-                try {
-                    host.streamingCache.reconfigure(
-                        newRootDir = host.caches.rootDirectory(),
+                    host.caches.setTotalLimitMb(targetLimitMb)
+                    host.caches.setDiskSpacePolicy(
+                        DiskSpacePolicy(
+                            minFreeDiskBytes = targetMinFreeMb.toLong() * AssetCacheManager.BYTES_PER_MIB,
+                            autoPurgeEnabled = targetAutoPurge,
+                        ),
+                    )
+                    for ((bucket, enabled) in bucketStates) {
+                        host.caches.setBucketEnabled(bucket, enabled)
+                    }
+                    val newRoot = host.caches.rootDirectory()
+                    val newStreamingEnabled = host.caches.isBucketEnabled(CacheBucket.STREAMING)
+                    val newStreamingLimitBytes = host.caches.bucketLimitBytes(CacheBucket.STREAMING)
+                    val needsStreamReset = host.streamingCache.willResetStreamingCache(
+                        newRootDir = newRoot,
                         newStreamingLimitBytes = newStreamingLimitBytes,
-                        newDownloadsLimitBytes = host.caches.bucketLimitBytes(CacheBucket.DOWNLOADS),
                         newStreamingEnabled = newStreamingEnabled,
-                        newDownloadsEnabled = host.caches.isBucketEnabled(CacheBucket.DOWNLOADS),
                     )
-                    host.cacheOverview.value = host.caches.overview()
-                } finally {
-                    if (needsStreamReset) {
-                        withContext(Dispatchers.Main + NonCancellable) { host.parcelAudio.reconnectActiveStreams() }
+                    host.withStreamingCacheResetLocked(resetStreamingCache = needsStreamReset) {
+                        host.streamingCache.reconfigure(
+                            newRootDir = newRoot,
+                            newStreamingLimitBytes = newStreamingLimitBytes,
+                            newDownloadsLimitBytes = host.caches.bucketLimitBytes(CacheBucket.DOWNLOADS),
+                            newStreamingEnabled = newStreamingEnabled,
+                            newDownloadsEnabled = host.caches.isBucketEnabled(CacheBucket.DOWNLOADS),
+                        )
+                        host.cacheOverview.value = host.caches.overview()
                     }
                 }
-            }
-        }
+            },
+        )
     }
 
     private fun syncNotificationTonesFromPrefs() {
@@ -419,7 +419,11 @@ internal class ViewerHostSettingsBackupController(
         document: SettingsBackupDocument,
         selectedCategories: Set<SettingsCategory>,
     ): SettingsImportResult {
-        val result = host.prefs.importSettingsBackup(document, selectedCategories)
+        val result = host.prefs.importSettingsBackup(
+            document = document,
+            selectedCategories = selectedCategories,
+            syncActiveGridCacheKey = !host.isAnySessionActiveOrReconnecting(),
+        )
         reloadPreferencesFromStore(
             syncActiveGrid = SettingsCategory.GRIDS_NAVIGATION in result.appliedCategories,
         )
@@ -431,7 +435,10 @@ internal class ViewerHostSettingsBackupController(
     }
 
     fun resetSettingsCategories(categories: Set<SettingsCategory>): SettingsRollbackSnapshot {
-        val rollback = host.prefs.resetSettingsCategories(categories)
+        val rollback = host.prefs.resetSettingsCategories(
+            categories = categories,
+            syncActiveGridCacheKey = !host.isAnySessionActiveOrReconnecting(),
+        )
         reloadPreferencesFromStore(
             syncActiveGrid = SettingsCategory.GRIDS_NAVIGATION in categories,
         )
@@ -443,7 +450,10 @@ internal class ViewerHostSettingsBackupController(
     }
 
     fun restoreSettingsRollback(snapshot: SettingsRollbackSnapshot) {
-        host.prefs.restoreSettingsRollback(snapshot)
+        host.prefs.restoreSettingsRollback(
+            snapshot = snapshot,
+            syncActiveGridCacheKey = !host.isAnySessionActiveOrReconnecting(),
+        )
         reloadPreferencesFromStore(
             syncActiveGrid = SettingsCategory.GRIDS_NAVIGATION in snapshot.categories,
         )
