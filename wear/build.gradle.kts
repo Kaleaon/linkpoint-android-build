@@ -9,6 +9,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+apply(from = rootProject.file("gradle/signing.gradle.kts"))
+
 val hasWearUnitTestSources = layout.projectDirectory.dir("src/test").asFile.isDirectory
 
 
@@ -27,6 +29,37 @@ android {
         versionName = "2.0.0"
     }
 
+    val hasDebugSigning = project.extra["linkpointHasDebugSigning"] as Boolean
+    val debugKeystoreFile = project.extra["linkpointDebugKeystoreFile"] as File?
+    val debugKeystorePassword = project.extra["linkpointDebugKeystorePassword"] as String?
+    val debugKeyAlias = project.extra["linkpointDebugKeyAlias"] as String?
+    val debugKeyPassword = project.extra["linkpointDebugKeyPassword"] as String?
+
+    val hasReleaseSigning = project.extra["linkpointHasReleaseSigning"] as Boolean
+    val releaseKeystoreFile = project.extra["linkpointReleaseKeystoreFile"] as File?
+    val releaseStorePassword = project.extra["linkpointReleaseStorePassword"] as String?
+    val releaseKeyAlias = project.extra["linkpointReleaseKeyAlias"] as String?
+    val releaseKeyPassword = project.extra["linkpointReleaseKeyPassword"] as String?
+
+    signingConfigs {
+        if (hasDebugSigning) {
+            getByName("debug") {
+                storeFile = debugKeystoreFile
+                storePassword = debugKeystorePassword
+                keyAlias = debugKeyAlias
+                keyPassword = debugKeyPassword
+            }
+        }
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isPseudoLocalesEnabled = true
@@ -36,6 +69,9 @@ android {
             // Respect repository no-R8 build policy (Dec 15, 2026 directive).
             isMinifyEnabled = false
             isShrinkResources = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
