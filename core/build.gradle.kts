@@ -21,6 +21,8 @@ val hasLiveTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/liveTest").asFile.isDirectory
 val hasBenchmarkTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/benchmarkTest").asFile.isDirectory
+val hasSettingsTestSources =
+    !isImportBuild && layout.projectDirectory.dir("src/settingsTest").asFile.isDirectory
 
 
 java {
@@ -40,12 +42,47 @@ kotlin {
 
 
 
+
+
 tasks.withType<JavaCompile> { options.release.set(17) }
 
 dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
 }
+
+fun resolveMaxTestForks(
+    moduleProp: String,
+    defaultCap: Int = 2,
+): Int {
+    val raw =
+        providers.gradleProperty(moduleProp).orNull
+            ?: providers.gradleProperty("linkpoint.maxTestForks").orNull
+    if (raw != null) {
+        val trimmed = raw.trim()
+        val parsed =
+            trimmed.toIntOrNull()
+                ?: throw org.gradle.api.GradleException(
+                    "Invalid integer value '$raw' for $moduleProp / linkpoint.maxTestForks.",
+                )
+        if (parsed < 1) {
+            throw org.gradle.api.GradleException(
+                "$moduleProp / linkpoint.maxTestForks must be >= 1, got $parsed.",
+            )
+        }
+        return parsed
+    }
+    return (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, defaultCap)
+}
+
+val coreTestMaxParallelForks = resolveMaxTestForks("linkpoint.coreTestMaxParallelForks")
+val coreTestMaxHeapSize =
+    providers
+        .gradleProperty("linkpoint.coreTestMaxHeapSize")
+        .orNull
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: "1024m"
 
 
 

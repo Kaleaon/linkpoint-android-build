@@ -629,7 +629,7 @@ class DiskByteCache(
             for (b in digest) {
                 val i = b.toInt() and 0xFF
                 if (i < 16) hex.append('0')
-                hex.append(Integer.toHexString(i))
+                hex.append(i.toString(16))
             }
             hex.append(".dat")
             return hex.toString()
@@ -780,6 +780,12 @@ class AssetCacheManager(
 
     @Volatile
     internal var deleteTreeAction: (File) -> Boolean = { it.deleteRecursively() }
+
+    fun setDeleteTreeActionForTesting(action: (File) -> Boolean): (File) -> Boolean {
+        val previous = deleteTreeAction
+        deleteTreeAction = action
+        return previous
+    }
 
     // Initialize each bucket with its real computed budget so cold launch never trims existing files to 1 byte.
     val sounds = DiskByteCache(
@@ -955,6 +961,7 @@ class AssetCacheManager(
         isExternal: Boolean,
         clearOldLocation: Boolean = true,
         onTargetPrepared: () -> Unit = {},
+        onBeforeDeleteOldRoot: (nextGridRoot: File) -> Unit = {},
     ): CacheLocationChangeResult {
         synchronized(mutationLock) {
             val (samePath, activeKeySnapshot) = synchronized(lock) {
@@ -991,6 +998,8 @@ class AssetCacheManager(
             for ((bucket, cache) in allDiskCaches()) {
                 cache.switchDirectory(File(nextGridRoot, bucket.dirName), clearPreviousDir = false)
             }
+
+            onBeforeDeleteOldRoot(nextGridRoot)
 
             // Phase 3: Best-effort cleanup of old root after cutover.
             val cleanupWarnings = mutableListOf<String>()
@@ -1891,6 +1900,10 @@ class AssetCacheManager(
         const val GRIDS_DIR_NAME: String = "grids"
         const val CONTRIBUTOR_WEBVIEW_PROFILES: String = "webview_profiles"
         const val CONTRIBUTOR_TRANSLATION_MODELS: String = "translation_models"
+        const val CONTRIBUTOR_FILAMAT_CACHE: String = "filamat_cache"
+        const val CONTRIBUTOR_OUTFIT_LOOKBOOK: String = "outfit_lookbook"
+        const val CONTRIBUTOR_BUG_REPORTS: String = "bug_reports"
+        const val CONTRIBUTOR_CHAT_LOGS: String = "chat_logs"
         private const val UNKNOWN_INACTIVE_PURGE_PRIORITY: Int = 6
         private val MANAGED_INACTIVE_DIRS: Map<String, Int> = mapOf(
             CacheBucket.DOWNLOADS.dirName to CacheBucket.DOWNLOADS.purgePriority,
