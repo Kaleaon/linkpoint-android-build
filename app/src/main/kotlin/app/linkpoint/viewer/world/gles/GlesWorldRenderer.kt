@@ -668,10 +668,7 @@ class GlesWorldRenderer(
     private var glInitialized = false
     private var viewportWidth = 1
     private var viewportHeight = 1
-    private var nativeSurfaceWidth = 0
-    private var nativeSurfaceHeight = 0
-    private var appliedFixedSurfaceWidth = 0
-    private var appliedFixedSurfaceHeight = 0
+    private val surfaceScaleState = GlesSurfaceScaleState()
     private var aspect = 1f
 
     @Volatile
@@ -882,6 +879,14 @@ class GlesWorldRenderer(
 
     override fun avatarComplexityOf(avatarId: UUID): AvatarComplexityReport? = avatarTracker.complexityReportFor(avatarId)
 
+    override var onSelfComplexityUpdated: ((AvatarComplexityReport?) -> Unit)?
+        get() = avatarTracker.onSelfComplexityUpdated
+        set(value) {
+            avatarTracker.onSelfComplexityUpdated = value
+        }
+
+    override fun selfComplexityReport(): AvatarComplexityReport? = avatarTracker.selfComplexityReport()
+
     override fun updateRenderDebugFilter(transform: (RenderDebugFilter) -> RenderDebugFilter) {
         val prevHighlight = renderDebugFilter.highlightTransparent
         val prevMouselookVis = renderDebugFilter.mouselookSelfVisibility
@@ -1079,10 +1084,7 @@ class GlesWorldRenderer(
             addCallback = { it.addCallback(this) },
             onReplaceSurface = {
                 surfaceFrameRateApplier.reset()
-                nativeSurfaceWidth = 0
-                nativeSurfaceHeight = 0
-                appliedFixedSurfaceWidth = 0
-                appliedFixedSurfaceHeight = 0
+                surfaceScaleState.reset()
                 val _ = framePacing.resetOnLifecycleTransition(resetRenderedTimestamp = true, resetLoadState = true)
                 glContext.detachWindowSurface()
             },
@@ -1205,13 +1207,8 @@ class GlesWorldRenderer(
         height: Int,
     ) {
         if (!SurfaceCallbackPolicy.shouldHandleCallback(destroyed, holder, attachedSurface?.holder)) return
-        if (width != appliedFixedSurfaceWidth || height != appliedFixedSurfaceHeight) {
-            nativeSurfaceWidth = width.coerceAtLeast(1)
-            nativeSurfaceHeight = height.coerceAtLeast(1)
-            if (deviceTier == DeviceTier.CONSTRAINED) {
-                applyConstrainedSurfaceScaleIfNeeded(holder)
-            }
-        }
+        surfaceScaleState.onSurfaceChanged(width, height)
+        applySurfaceScaleIfNeeded(holder)
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
         aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
@@ -1222,10 +1219,7 @@ class GlesWorldRenderer(
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         if (!SurfaceCallbackPolicy.shouldHandleCallback(destroyed, holder, attachedSurface?.holder)) return
-        nativeSurfaceWidth = 0
-        nativeSurfaceHeight = 0
-        appliedFixedSurfaceWidth = 0
-        appliedFixedSurfaceHeight = 0
+        surfaceScaleState.reset()
         surfaceFrameRateApplier.reset()
         presentationPacing.reset()
         val _ = framePacing.resetOnLifecycleTransition(resetRenderedTimestamp = false, resetLoadState = true)
@@ -1234,21 +1228,27 @@ class GlesWorldRenderer(
         glContext.detachWindowSurface()
     }
 
-    private fun applyConstrainedSurfaceScaleIfNeeded(holder: SurfaceHolder?) {
-        if (deviceTier != DeviceTier.CONSTRAINED || holder == null) return
-        if (glContext.isEs3 && postBloomPass?.isFboBroken != true) return
-        if (nativeSurfaceWidth <= 0 || nativeSurfaceHeight <= 0) return
-        val scale = resolveGlesSurfaceScale(
-            deviceTier = deviceTier,
-            batterySaverEnabled = effectiveBatterySaver,
-            pictureInPictureMode = pictureInPictureMode,
-            thermalTier = appliedThermalTier,
-        )
-        val (targetW, targetH) = resolveGlesScaledSurfaceSize(nativeSurfaceWidth, nativeSurfaceHeight, scale)
-        if (targetW != appliedFixedSurfaceWidth || targetH != appliedFixedSurfaceHeight) {
-            appliedFixedSurfaceWidth = targetW
-            appliedFixedSurfaceHeight = targetH
-            holder.setFixedSize(targetW, targetH)
+    private fun applySurfaceScaleIfNeeded(holder: SurfaceHolder?) {
+        if (holder == null) return
+        when (
+            resolveGlesWorldSurfaceScaleAction(
+                surfaceScaleState = surfaceScaleState,
+                isHealthyEs3Fbo = glContext.isEs3 && postBloomPass?.isFboBroken != true,
+                deviceTier = deviceTier,
+                batterySaverEnabled = effectiveBatterySaver,
+                pictureInPictureMode = pictureInPictureMode,
+                thermalTier = appliedThermalTier,
+            )
+        ) {
+            GlesSurfaceScaleAction.NO_OP -> Unit
+
+            GlesSurfaceScaleAction.SET_FIXED_SIZE -> {
+                val targetW = surfaceScaleState.appliedFixedWidth
+                val targetH = surfaceScaleState.appliedFixedHeight
+                holder.setFixedSize(targetW, targetH)
+            }
+
+            GlesSurfaceScaleAction.RESTORE_NATIVE -> holder.setSizeFromLayout()
         }
     }
 
@@ -1425,7 +1425,7 @@ class GlesWorldRenderer(
 
         drainPendingDeviceTier()
         syncVSyncAndDisplayInfo()
-        applyConstrainedSurfaceScaleIfNeeded(attachedSurface?.holder)
+        applySurfaceScaleIfNeeded(attachedSurface?.holder)
         val decision = currentVSyncDecision
         val capturingCubemap = cubemapPoseOverride != null
         if (!framePacing.shouldRenderFrame(
@@ -1731,6 +1731,7 @@ class GlesWorldRenderer(
                 } else {
                     GlesDynamicGeometryStepper.AVATAR_SKIN_DISTANCE
                 },
+                nameLookup = attachmentNameLookup,
             )
         }
 
@@ -2262,6 +2263,10 @@ class GlesWorldRenderer(
         } else {
             AvatarComplexity.defaultTriangleEstimate(obj)
         }
+    }
+
+    private val attachmentNameLookup: (SimObject) -> String? = { obj ->
+        session.objectPropertiesFor(obj.localId, obj.fullId)?.name
     }
 
     private fun resolveBaseColorNoFetch(o: SimObject, faceIndex: Int): UUID? {
@@ -3689,11 +3694,7 @@ class GlesWorldRenderer(
                     wantDofDepth = wantDofDepth,
                     wantHdrColorTarget = wantOffscreenPost,
                 ) == true
-            val fixedSurfaceScaled =
-                !usingOffscreen &&
-                    deviceTier == DeviceTier.CONSTRAINED &&
-                    appliedFixedSurfaceWidth > 0 &&
-                    nativeSurfaceWidth > 0
+            val fixedSurfaceScaled = !usingOffscreen && surfaceScaleState.fixedSizeApplied
             val effectiveScale =
                 when {
                     usingOffscreen -> targetScale
@@ -5397,6 +5398,22 @@ class GlesWorldRenderer(
         trimDispatcher.requestTrim(tier)
     }
 
+    internal fun memoryResidencySnapshot(): app.linkpoint.viewer.RendererMemoryResidency {
+        if (destroyed) {
+            return app.linkpoint.viewer.RendererMemoryResidency(0L, 0L, false, 0)
+        }
+        val geometryBytes = primCache.totalEstimatedBytes +
+            meshCache.totalEstimatedBytes +
+            riggedMeshCache.totalEstimatedBytes +
+            sculptCache.totalEstimatedBytes
+        return app.linkpoint.viewer.RendererMemoryResidency(
+            gpuTextureBytes = textures?.textureBytesUsed ?: 0L,
+            gpuGeometryBytes = geometryBytes,
+            pendingTrim = pendingTrim.isPending,
+            drawnCount = drawn.size,
+        )
+    }
+
     override fun updateDeviceTier(tier: DeviceTier) {
         if (destroyed) return
         if (tier == deviceTier && !pendingDeviceTier.isPending) return
@@ -5480,13 +5497,13 @@ class GlesWorldRenderer(
         if (tierResult.renderScaleDirty) {
             renderScaleDirty = true
         }
-        if (nextTier == DeviceTier.CONSTRAINED) {
-            if (nativeSurfaceWidth <= 0 || nativeSurfaceHeight <= 0) {
-                nativeSurfaceWidth = viewportWidth.coerceAtLeast(1)
-                nativeSurfaceHeight = viewportHeight.coerceAtLeast(1)
-            }
-            applyConstrainedSurfaceScaleIfNeeded(attachedSurface?.holder)
+        if ((surfaceScaleState.nativeWidth <= 0 || surfaceScaleState.nativeHeight <= 0) &&
+            viewportWidth > 0 &&
+            viewportHeight > 0
+        ) {
+            surfaceScaleState.onSurfaceChanged(viewportWidth, viewportHeight)
         }
+        applySurfaceScaleIfNeeded(attachedSurface?.holder)
         if (tierResult.shadowsDirty || tierResult.postProcessingDirty || tierResult.budgetTierChanged) {
             forceSync = true
         }
@@ -5643,6 +5660,7 @@ class GlesWorldRenderer(
         viewportPicker.shutdown()
         bgPrepWorker.shutdown()
         performanceHintController.close()
+        surfaceScaleState.reset()
         attachedSurface?.holder?.removeCallback(this)
         attachedSurface = null
 
@@ -6125,6 +6143,35 @@ internal fun resolveGlesScaledSurfaceSize(
     val scaledW = (nativeWidth.coerceAtLeast(1) * clampedScale).roundToInt().coerceAtLeast(1)
     val scaledH = (nativeHeight.coerceAtLeast(1) * clampedScale).roundToInt().coerceAtLeast(1)
     return scaledW to scaledH
+}
+
+/**
+ * Resolve the next [GlesSurfaceScaleAction] for [GlesWorldRenderer] across all device tiers.
+ *
+ * Healthy OpenGL ES 3.0 devices with a working FBO scale offscreen in [GlesPostBloomPass] instead
+ * of mutating the `SurfaceHolder` buffer size; if fixed-size fallback scaling was previously active,
+ * this resets [surfaceScaleState] and returns [GlesSurfaceScaleAction.RESTORE_NATIVE] once so the
+ * caller restores layout sizing via `SurfaceHolder.setSizeFromLayout()`.
+ */
+internal fun resolveGlesWorldSurfaceScaleAction(
+    surfaceScaleState: GlesSurfaceScaleState,
+    isHealthyEs3Fbo: Boolean,
+    deviceTier: DeviceTier,
+    batterySaverEnabled: Boolean = false,
+    pictureInPictureMode: Boolean = false,
+    thermalTier: ThermalHeadroomTier = ThermalHeadroomTier.NORMAL,
+): GlesSurfaceScaleAction {
+    if (isHealthyEs3Fbo) {
+        if (!surfaceScaleState.fixedSizeApplied) return GlesSurfaceScaleAction.NO_OP
+        surfaceScaleState.reset()
+        return GlesSurfaceScaleAction.RESTORE_NATIVE
+    }
+    return surfaceScaleState.resolveAction(
+        deviceTier = deviceTier,
+        batterySaverEnabled = batterySaverEnabled,
+        pictureInPictureMode = pictureInPictureMode,
+        thermalTier = thermalTier,
+    )
 }
 
 /**
