@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -174,9 +175,14 @@ fun SearchableTeleportHistoryDropdown(
                         )
                         Text(
                             text = if (entries.isEmpty()) {
-                                "No locations visited yet"
+                                stringResource(R.string.world_teleport_history_empty)
                             } else {
-                                "${entries.size} recent · ${entries.first().displayLabel}"
+                                pluralStringResource(
+                                    R.plurals.world_teleport_history_recent_summary,
+                                    entries.size,
+                                    entries.size,
+                                    entries.first().displayLabel,
+                                )
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,

@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -54,6 +53,7 @@ import app.linkpoint.viewer.theme.LayoutPack
 import app.linkpoint.viewer.theme.LocalLinkpoint
 import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.theme.LookResolver
 import app.linkpoint.viewer.theme.NavChrome
 import app.linkpoint.viewer.theme.SyncDialogWindowSystemBars
 import app.linkpoint.viewer.ui.safeBottomBarPadding
@@ -191,7 +191,7 @@ internal fun sheetTopShapeFor(pack: LayoutPack): Shape = when (pack.look.card) {
         bottomEnd = 0.dp,
     )
 
-    CardStyle.BOX -> if (pack.cornerSmall == 0.dp) {
+    CardStyle.BOX, CardStyle.CRT -> if (pack.cornerSmall == 0.dp) {
         RectangleShape
     } else {
         RoundedCornerShape(
@@ -209,7 +209,18 @@ internal fun sheetTopShapeFor(pack: LayoutPack): Shape = when (pack.look.card) {
         bottomEnd = 0.dp,
     )
 
-    CardStyle.SOFT, CardStyle.BEVEL, CardStyle.GLOSS, CardStyle.FROSTED, CardStyle.TONAL -> RoundedCornerShape(
+    CardStyle.BEVEL -> if (LookResolver.isSharpBevel(pack)) {
+        RectangleShape
+    } else {
+        RoundedCornerShape(
+            topStart = pack.cornerLarge,
+            topEnd = pack.cornerLarge,
+            bottomStart = 0.dp,
+            bottomEnd = 0.dp,
+        )
+    }
+
+    CardStyle.SOFT, CardStyle.GLOSS, CardStyle.FROSTED, CardStyle.TONAL -> RoundedCornerShape(
         topStart = pack.cornerLarge,
         topEnd = pack.cornerLarge,
         bottomStart = 0.dp,
@@ -227,6 +238,8 @@ internal fun sheetDragHandleStyleFor(pack: LayoutPack): SheetDragHandleStyle = w
 
     CardStyle.FLAT -> SheetDragHandleStyle.SHARP_BAR
 
+    CardStyle.CRT -> SheetDragHandleStyle.TERMINAL_RULE
+
     CardStyle.BOX -> when {
         pack.navChrome == NavChrome.PIP_BOY || pack.navChrome == NavChrome.BOTTOM_TERMINAL ->
             SheetDragHandleStyle.TERMINAL_RULE
@@ -242,7 +255,13 @@ internal fun sheetDragHandleStyleFor(pack: LayoutPack): SheetDragHandleStyle = w
         SheetDragHandleStyle.ROUNDED_PILL
     }
 
-    CardStyle.SOFT, CardStyle.BEVEL, CardStyle.GLOSS, CardStyle.FROSTED, CardStyle.TONAL ->
+    CardStyle.BEVEL -> if (LookResolver.isSharpBevel(pack)) {
+        SheetDragHandleStyle.SHARP_BAR
+    } else {
+        SheetDragHandleStyle.ROUNDED_PILL
+    }
+
+    CardStyle.SOFT, CardStyle.GLOSS, CardStyle.FROSTED, CardStyle.TONAL ->
         SheetDragHandleStyle.ROUNDED_PILL
 }
 
@@ -580,11 +599,8 @@ private fun ThemedBottomSheetImpl(
         resolvedLook = resolvedLook,
     )
     val density = LocalDensity.current
-    val containerWidthPx = LocalWindowInfo.current.containerSize.width
-    val windowWidthDp = if (containerWidthPx > 0) {
-        with(density) { containerWidthPx.toDp() }
-    } else {
-        LocalConfiguration.current.screenWidthDp.dp
+    val windowWidthDp = with(density) {
+        LocalWindowInfo.current.containerSize.width.toDp()
     }
     val adaptiveSpec = resolveAdaptiveSheetSpec(windowWidthDp = windowWidthDp, archetype = archetype)
 

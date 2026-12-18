@@ -33,10 +33,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.linkpoint.viewer.R
 import app.linkpoint.viewer.theme.CardStyle
 import app.linkpoint.viewer.theme.ColorContrast
 import app.linkpoint.viewer.theme.HeadStyle
@@ -128,7 +130,7 @@ internal fun modalChromeTokens(
 
     val isBeveled = pack.navChrome == NavChrome.WINAMP_CLASSIC || pack.navChrome == NavChrome.WIN95_CLASSIC
     val rawBorderColor = when (pack.look.card) {
-        CardStyle.CHAMFER, CardStyle.CAP -> accentColor
+        CardStyle.CHAMFER, CardStyle.CAP, CardStyle.CRT -> accentColor
 
         CardStyle.BOX -> if (pack.uppercaseHeaders) accentColor else colorScheme.outlineVariant
 
@@ -144,14 +146,14 @@ internal fun modalChromeTokens(
     val borderWidth = when (pack.look.card) {
         CardStyle.CHAMFER -> 1.25.dp
 
-        CardStyle.BOX, CardStyle.FLAT, CardStyle.SOFT, CardStyle.BEVEL, CardStyle.GLOSS,
+        CardStyle.BOX, CardStyle.CRT, CardStyle.FLAT, CardStyle.SOFT, CardStyle.BEVEL, CardStyle.GLOSS,
         CardStyle.FROSTED, CardStyle.RULE, CardStyle.QUIET, CardStyle.CAP, CardStyle.TONAL,
         -> pack.borderWidth.coerceAtLeast(1.dp)
     }
     val border: BorderStroke? = if (isBeveled) null else BorderStroke(borderWidth, borderColor)
 
     val rawDragHandleColor = when (pack.look.card) {
-        CardStyle.CAP, CardStyle.CHAMFER -> accentColor
+        CardStyle.CAP, CardStyle.CHAMFER, CardStyle.CRT -> accentColor
 
         CardStyle.BOX -> if (pack.uppercaseHeaders) accentColor else colorScheme.outline
 
@@ -296,7 +298,7 @@ fun ThemedDialog(
     confirmButton: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val resolvedCloseCd = closeContentDescription ?: "Close $title"
+    val resolvedCloseCd = closeContentDescription ?: stringResource(R.string.shell_chrome_close_named_cd, title)
     ThemedDialog(
         onDismissRequest = onDismissRequest,
         headerContent = { style, focusRequester, handleDismiss ->
