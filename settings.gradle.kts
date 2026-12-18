@@ -19,4 +19,7 @@ rootProject.name = "linkpoint-android"
 include(":core")
 if (providers.gradleProperty("linkpoint.jvmOnly").orNull?.toBoolean() != true) {
     include(":app")
+    if (!isImportBuild && file("wear/build.gradle.kts").isFile) {
+        include(":wear")
+    }
 }
