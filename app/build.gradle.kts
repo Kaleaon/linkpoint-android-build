@@ -1346,9 +1346,7 @@ constructor(
     }
 }
 
-@org.gradle.api.tasks.CacheableTask
 
-@org.gradle.api.tasks.CacheableTask
 
 val canonicalTokensSnapshot = layout.projectDirectory.file("src/main/design-tokens/canonical-tokens.json")
 val generatedLayoutPacksKt =
