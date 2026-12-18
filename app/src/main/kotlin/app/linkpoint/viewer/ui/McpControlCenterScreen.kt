@@ -1,12 +1,12 @@
 package app.linkpoint.viewer.ui
 
 import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
@@ -76,6 +75,7 @@ import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AccessibleAutoDismissEffect
 import app.linkpoint.viewer.ui.components.ConfirmDestructiveDialog
 import app.linkpoint.viewer.ui.components.LocaleFormatters
+import app.linkpoint.viewer.ui.components.ResponsiveLazyColumn
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedCard
@@ -119,6 +119,7 @@ fun McpControlCenterScreen(
     val auditLog by host.mcpAuditLog.collectAsState()
     val killEngaged by host.mcpKillSwitchEngaged.collectAsState()
     val approvalTimeoutMs by host.mcpApprovalTimeoutMs.collectAsState()
+    val appFunctionsSync by host.appFunctionsSyncState.collectAsState()
 
     var showToken by remember { mutableStateOf(false) }
     var showRotateTokenConfirm by remember { mutableStateOf(false) }
@@ -174,16 +175,15 @@ fun McpControlCenterScreen(
         text: String,
         isSensitive: Boolean = false,
     ) {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val cm = context.getSystemService(ClipboardManager::class.java) ?: return
         cm.setPrimaryClip(SensitiveClipboard.newPlainText(label, text, isSensitive = isSensitive))
         copiedNotice = "$label copied to clipboard"
     }
 
-    LazyColumn(
-        modifier =
-        modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
+    ResponsiveLazyColumn(
+        modifier = modifier.fillMaxSize(),
+        listModifier = Modifier.testTag("mcp_control_center_list"),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
@@ -207,28 +207,32 @@ fun McpControlCenterScreen(
                     ) {
                         Icon(
                             imageVector = if (killEngaged) Icons.Filled.Dangerous else Icons.Filled.Shield,
-                            contentDescription = if (killEngaged) "Kill Switch Engaged" else "MCP Safety Active",
+                            contentDescription = stringResource(
+                                if (killEngaged) R.string.shell_mcp_kill_switch_engaged_cd else R.string.shell_mcp_safety_active_cd,
+                            ),
                             tint = if (killEngaged) cs.error else cs.primary,
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text =
-                                if (killEngaged) {
-                                    "Emergency Kill Switch Engaged"
-                                } else {
-                                    "Agent Safety & Kill Switch"
-                                },
+                                text = stringResource(
+                                    if (killEngaged) {
+                                        R.string.shell_mcp_emergency_kill_switch_engaged
+                                    } else {
+                                        R.string.shell_mcp_agent_safety_kill_switch
+                                    },
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (killEngaged) cs.onErrorContainer else cs.onSurface,
                             )
                             Text(
-                                text =
-                                if (killEngaged) {
-                                    "All MCP tool calls and avatar autopilot are halted. Re-arm when ready."
-                                } else {
-                                    "Instantly halts active MCP tool calls, clears pending prompts, stops movement, and resets mutating tools."
-                                },
+                                text = stringResource(
+                                    if (killEngaged) {
+                                        R.string.shell_mcp_kill_switch_halted_desc
+                                    } else {
+                                        R.string.shell_mcp_kill_switch_ready_desc
+                                    },
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (killEngaged) cs.onErrorContainer else cs.onSurfaceVariant,
                             )
@@ -310,6 +314,15 @@ fun McpControlCenterScreen(
             }
         }
 
+        // ---- On-Device AI Agents (Android 17 Platform AppFunctions) ----
+        item {
+            AppFunctionsControlCard(
+                syncState = appFunctionsSync,
+                killEngaged = killEngaged,
+                onToggleEnabled = { host.setAppFunctionsEnabled(it) },
+            )
+        }
+
         // ---- Server Endpoint, Internet Access & Security Card ----
         item {
             ThemedCard(
@@ -362,9 +375,7 @@ fun McpControlCenterScreen(
 
                     ThemedSwitchRow(
                         title = stringResource(R.string.shell_mcp_enable_server),
-                        summary =
-                        "Runs in a foreground service so agents can control & test the entire app " +
-                            "(including before login).",
+                        summary = stringResource(R.string.shell_mcp_enable_server_summary),
                         checked = isRunning,
                         onCheckedChange = { host.setMcpServerEnabled(it) },
                         modifier = Modifier.testTag("mcp_enable_switch"),
@@ -460,7 +471,7 @@ fun McpControlCenterScreen(
                                 Text(
                                     when {
                                         publicUrlInput.isBlank() -> {
-                                            "Point your reverse proxy/tunnel at 127.0.0.1:$port"
+                                            stringResource(R.string.shell_mcp_public_url_hint, port)
                                         }
 
                                         validation is McpUrlValidation.Invalid -> {
@@ -468,7 +479,7 @@ fun McpControlCenterScreen(
                                         }
 
                                         validation is McpUrlValidation.Valid -> {
-                                            "Allowlisted host active: ${validation.normalizedUrl}"
+                                            stringResource(R.string.shell_mcp_allowlisted_host_active, validation.normalizedUrl)
                                         }
 
                                         else -> {
@@ -527,7 +538,7 @@ fun McpControlCenterScreen(
                                 Text(
                                     when {
                                         relayUrlInput.isBlank() -> {
-                                            "Connects outbound via TLS WebSocket to bypass carrier CGNAT/NAT."
+                                            stringResource(R.string.shell_mcp_relay_url_hint)
                                         }
 
                                         validation is McpUrlValidation.Invalid -> {
@@ -535,7 +546,7 @@ fun McpControlCenterScreen(
                                         }
 
                                         else -> {
-                                            "Relay status: ${relayState.statusText}"
+                                            stringResource(R.string.shell_mcp_relay_status_format, relayState.statusText)
                                         }
                                     },
                                 )
@@ -567,14 +578,13 @@ fun McpControlCenterScreen(
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
 
                     Text(
-                        text =
-                        if (accessScope ==
-                            McpAccessScope.INTERNET_RELAY
-                        ) {
-                            "Relay Endpoint URL"
-                        } else {
-                            "MCP Endpoint URL"
-                        },
+                        text = stringResource(
+                            if (accessScope == McpAccessScope.INTERNET_RELAY) {
+                                R.string.shell_mcp_relay_endpoint_url
+                            } else {
+                                R.string.shell_mcp_endpoint_url
+                            },
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurfaceVariant,
                     )
@@ -874,7 +884,7 @@ fun McpControlCenterScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(if (showToken) "Hide Token" else "Reveal Token")
+                            Text(stringResource(if (showToken) R.string.shell_mcp_hide_token else R.string.shell_mcp_reveal_token))
                         }
                         ThemedButton(
                             onClick = { showRotateTokenConfirm = true },
@@ -997,7 +1007,7 @@ fun McpControlCenterScreen(
 
         // ---- Per-Tool Permission Matrix ----
         item {
-            ThemedSectionTitle(stringResource(R.string.shell_mcp_per_tool_permissions, McpCatalog.TOOLS.size))
+            ThemedSectionTitle(pluralStringResource(R.plurals.shell_mcp_per_tool_permissions, McpCatalog.TOOLS.size, McpCatalog.TOOLS.size))
             ThemedFlowActionRow(
                 modifier = Modifier.selectableGroup(),
                 horizontalSpacing = 6.dp,
@@ -1209,5 +1219,107 @@ fun McpControlCenterScreen(
             onDismiss = { showClearAuditConfirm = false },
             confirmTestTag = "mcp_clear_audit_confirm",
         )
+    }
+}
+
+@Composable
+private fun AppFunctionsControlCard(
+    syncState: app.linkpoint.viewer.appfunctions.AppFunctionsSyncSnapshot,
+    killEngaged: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    ThemedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mcp_app_functions_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Filled.SmartToy, contentDescription = null, tint = cs.primary)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_mcp_appfunctions_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val syncSummary = when {
+                        killEngaged -> pluralStringResource(
+                            R.plurals.settings_mcp_appfunctions_kill_switch_summary,
+                            syncState.totalFunctionCount,
+                            syncState.totalFunctionCount,
+                        )
+
+                        syncState.masterEnabled -> pluralStringResource(
+                            R.plurals.settings_mcp_appfunctions_enabled_summary,
+                            syncState.totalFunctionCount,
+                            syncState.enabledFunctionCount,
+                            syncState.totalFunctionCount,
+                        )
+
+                        else -> pluralStringResource(
+                            R.plurals.settings_mcp_appfunctions_disabled_summary,
+                            syncState.totalFunctionCount,
+                            syncState.totalFunctionCount,
+                        )
+                    }
+                    Text(
+                        text = syncSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (killEngaged) cs.error else cs.onSurfaceVariant,
+                    )
+                }
+                Surface(
+                    color = if (syncState.enabledFunctionCount > 0) {
+                        cs.primaryContainer
+                    } else {
+                        cs.surfaceVariant
+                    },
+                    shape = look.cardShape,
+                ) {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.settings_mcp_appfunctions_synced_badge,
+                            syncState.totalFunctionCount,
+                            syncState.enabledFunctionCount,
+                            syncState.totalFunctionCount,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (syncState.enabledFunctionCount > 0) {
+                            cs.onPrimaryContainer
+                        } else {
+                            cs.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .testTag("mcp_app_functions_synced_count"),
+                    )
+                }
+            }
+
+            ThemedSwitchRow(
+                title = stringResource(R.string.settings_mcp_appfunctions_master_switch_title),
+                summary = stringResource(R.string.settings_mcp_appfunctions_master_switch_summary),
+                checked = syncState.masterEnabled,
+                onCheckedChange = onToggleEnabled,
+                modifier = Modifier.testTag("mcp_app_functions_switch"),
+            )
+
+            if (!syncState.isPlatformSupported) {
+                Text(
+                    text = stringResource(R.string.settings_mcp_appfunctions_requires_api36),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
     }
 }

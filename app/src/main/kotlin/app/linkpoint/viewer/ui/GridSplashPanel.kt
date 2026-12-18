@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.webkit.RenderProcessGoneDetail
@@ -216,7 +215,9 @@ fun GridSplashPanel(
 
     ThemedToolPanel(
         title = grid.label,
-        subtitle = liveInfo?.statusDescription ?: if (infoError != null) "Live status unavailable" else "Live Grid Splash & Destinations",
+        subtitle = liveInfo?.statusDescription ?: stringResource(
+            if (infoError != null) R.string.shell_grid_splash_live_status_unavailable else R.string.shell_grid_splash_subtitle,
+        ),
         modifier = modifier.testTag("grid_splash_panel"),
         headerActions = {
             ThemedIconButton(
@@ -855,7 +856,7 @@ internal fun SlurlWebViewErrorFallback(
                         )
                         ThemedButton(
                             onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val cm = context.getSystemService(ClipboardManager::class.java)
                                 cm?.setPrimaryClip(ClipData.newPlainText("Grid Link", url))
                                 linkCopied = true
                             },
@@ -866,7 +867,7 @@ internal fun SlurlWebViewErrorFallback(
                         ) {
                             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (linkCopied) "Link Copied" else "Copy Link")
+                            Text(stringResource(if (linkCopied) R.string.shell_action_link_copied else R.string.shell_action_copy_link))
                         }
                     }
                 }

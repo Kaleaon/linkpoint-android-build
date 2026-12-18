@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -70,6 +71,7 @@ import app.linkpoint.core.tools.SlurlParser
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.OverflowMenuAction
 import app.linkpoint.viewer.ui.components.SafeListItem
 import app.linkpoint.viewer.ui.components.StatusBadgeTone
@@ -87,6 +89,7 @@ import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.delay
+import java.util.Locale
 import java.util.UUID
 
 private val EXPLICIT_SLURL_REGEX = Regex(
@@ -259,6 +262,7 @@ internal fun buildGroupRosterParticipants(
     selfId: UUID?,
     liveParticipants: Map<UUID, GroupSessionParticipant> = emptyMap(),
     knownNames: Map<UUID, String> = emptyMap(),
+    locale: Locale = Locale.getDefault(),
 ): List<GroupRosterParticipant> {
     val friendById = friends.associateBy { it.id }
     val nearbyById = nearby.associateBy { it.id }
@@ -316,7 +320,8 @@ internal fun buildGroupRosterParticipants(
         compareByDescending<GroupRosterParticipant> { it.isModerator }
             .thenByDescending { it.isOnline }
             .thenByDescending { it.isNearby }
-            .thenBy { it.name.lowercase() },
+            .thenBy(LocaleFormatters.stringComparator(locale = locale)) { it.name }
+            .thenBy { it.id },
     )
 }
 
@@ -573,7 +578,7 @@ internal fun ChatMessageActionSheet(
     ThemedBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        title = target.senderName.ifBlank { "Resident" },
+        title = target.senderName.ifBlank { stringResource(R.string.notif_fallback_resident) },
         subtitle = stringResource(R.string.social_chat_message_actions),
         onClose = onDismiss,
         modifier = modifier.testTag("chat_message_action_sheet"),
@@ -791,7 +796,7 @@ internal fun GroupRosterPanel(
 
     ThemedToolPanel(
         title = stringResource(R.string.social_chat_group_roster),
-        subtitle = stringResource(R.string.social_chat_group_roster_subtitle, groupName, participants.size),
+        subtitle = pluralStringResource(R.plurals.social_chat_group_roster_subtitle, participants.size, groupName, participants.size),
         onClose = onClose,
         modifier = modifier
             .fillMaxWidth()

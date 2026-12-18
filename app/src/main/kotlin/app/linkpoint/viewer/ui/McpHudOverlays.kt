@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
@@ -192,7 +193,11 @@ fun McpHudKillSwitchChip(
             label = label,
             icon = Icons.Filled.Dangerous,
             active = !killSwitchEngaged,
-            stateDescription = if (killSwitchEngaged) "Halted" else "Active",
+            stateDescription = if (killSwitchEngaged) {
+                stringResource(R.string.shell_mcp_state_halted)
+            } else {
+                stringResource(R.string.my_environments_active_badge)
+            },
             accent = cs.error,
             onClick = if (killSwitchEngaged) onOpenCenter else onKillSwitch,
             modifier = Modifier
@@ -314,7 +319,11 @@ fun McpApprovalOverlayCard(
                     )
                 }
                 Text(
-                    text = if (queueCount > 1) "${remainingSec}s · +${queueCount - 1} queued" else "${remainingSec}s",
+                    text = if (queueCount > 1) {
+                        pluralStringResource(R.plurals.shell_mcp_hud_queued_countdown, queueCount - 1, remainingSec, queueCount - 1)
+                    } else {
+                        "${remainingSec}s"
+                    },
                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                     color = if (isWarningPhase) cs.error else cs.tertiary,
                 )
