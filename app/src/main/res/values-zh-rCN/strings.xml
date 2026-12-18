@@ -168,8 +168,10 @@
     <string name="group_action_unban">解除封禁</string>
     <string name="group_active_role_label">积极角色</string>
     <string name="group_assign_roles_empty">正在加载群组角色…</string>
+    <string name="group_assign_roles_failed">更新成员角色失败。</string>
     <string name="group_assign_roles_locked_everyone">所有成员的默认角色</string>
     <string name="group_assign_roles_locked_owner">无法在此处移除所有者角色</string>
+    <string name="group_assign_roles_rejected">无法应用角色更改。</string>
     <string name="group_assign_roles_save">保存角色</string>
     <string name="group_assign_roles_subtitle">切换分配给此成员的角色。</string>
     <string name="group_assign_roles_title">分配角色 · %1$s</string>
@@ -215,6 +217,7 @@
     <string name="group_create_submit">检查并创建</string>
     <string name="group_create_title">创建群组</string>
     <string name="group_edit_info_save">保存信息</string>
+    <string name="group_edit_info_save_failed">保存群组信息失败。</string>
     <string name="group_edit_info_title">编辑 %1$s</string>
     <string name="group_eject_confirm_action">弹出成员</string>
     <string name="group_eject_confirm_body">这将立即将%1$s从%2$s中移除.</string>
@@ -227,6 +230,7 @@
     <string name="group_filter_roles_cd">按角色过滤成员</string>
     <string name="group_filter_roles_state_active">已按 %1$s 筛选</string>
     <string name="group_invite_candidates_empty">选择一个朋友, 附近的阿凡达, 或按名称搜索 。</string>
+    <string name="group_invite_failed">发送群组邀请失败。</string>
     <string name="group_invite_role_everyone">每个人</string>
     <string name="group_invite_role_label">指定角色</string>
     <string name="group_invite_search_action">搜索</string>
@@ -288,7 +292,6 @@
     <string name="group_members_loading">正在装入会员名册…</string>
     <string name="group_membership_default_title">集团成员</string>
     <string name="group_meta_summary">%1$s · %2$s · %3$s</string>
-    <string name="group_mute_chip_cd">静音或暂停群聊提醒</string>
     <string name="group_mute_chip_label">静音</string>
     <string name="group_mute_option_15m">暂停 15 分钟</string>
     <string name="group_mute_option_1h">暂停 1 小时</string>
@@ -302,6 +305,8 @@
     <string name="group_mute_status_until_relog">至重新登录</string>
     <string name="group_notice_attachment_picker_close_cd">关闭附件选择器</string>
     <string name="group_notice_attachment_picker_title">附加库存物品</string>
+    <string name="group_notice_load_failed">无法加载公告正文。</string>
+    <string name="group_notice_load_timeout">加载公告超时。</string>
     <string name="group_post_notice_attachment_label">清单附件(备选)</string>
     <string name="group_post_notice_attachment_none">无</string>
     <string name="group_post_notice_body">消息</string>
@@ -310,6 +315,7 @@
     <string name="group_post_notice_no_items">打开目录先装入可附加的物品.</string>
     <string name="group_post_notice_pick_attachment">选择项目</string>
     <string name="group_post_notice_send">发送通知</string>
+    <string name="group_post_notice_send_failed">发送群组通知失败。</string>
     <string name="group_post_notice_subject">议题</string>
     <string name="group_post_notice_title">邮政集团通知</string>
     <string name="group_pref_mute_chat">静音群聊</string>
@@ -324,6 +330,7 @@
     <string name="group_pref_receive_notices_desc">发送本组收到的通知和附件</string>
     <string name="group_pref_show_in_profile">在配置文件中显示</string>
     <string name="group_pref_show_in_profile_desc">在您的居民资料中公开列出这个组</string>
+    <string name="group_preference_update_failed">更新群组偏好设置失败。</string>
     <string name="group_preferences_subtitle">该组的控制通知和概况列表</string>
     <string name="group_preferences_title">首选项</string>
     <string name="group_role_abilities_heading">权限</string>
@@ -335,6 +342,8 @@
     <string name="group_role_delete_confirm_action">删除角色</string>
     <string name="group_role_delete_confirm_body">这将从 %2$s 永久移除 %1$s 角色。</string>
     <string name="group_role_delete_confirm_title">删除 %1$s？</string>
+    <string name="group_role_delete_failed">删除群组角色失败。</string>
+    <string name="group_role_delete_rejected">无法删除此角色。</string>
     <string name="group_role_description_label">描述</string>
     <string name="group_role_editor_create_title">新建角色</string>
     <string name="group_role_editor_edit_title">编辑角色</string>
@@ -345,12 +354,17 @@
     <string name="group_role_name_required">保存前请输入角色名称。</string>
     <string name="group_role_owners_locked_hint">所有者角色权限由 Second Life 管理，无法移除。</string>
     <string name="group_role_save">保存角色</string>
+    <string name="group_role_save_failed">保存群组角色失败。</string>
     <string name="group_role_title_label">角色头衔</string>
+    <string name="group_role_title_load_failed">无法加载角色头衔。</string>
+    <string name="group_role_title_load_timeout">加载角色头衔超时。</string>
     <string name="group_role_title_loading">正在装入可用的角色标题…</string>
     <string name="group_role_title_prefix">头衔：%1$s</string>
     <string name="group_role_title_section">活动角色标题</string>
     <string name="group_roles_empty">此群组尚未加载任何角色。</string>
     <string name="group_roles_empty_hint">加入群组以查看活动群组角色和头衔。</string>
+    <string name="group_roles_load_failed">无法加载群组角色。</string>
+    <string name="group_roles_load_timeout">加载群组角色超时。</string>
     <string name="group_roles_loading_hint">尚未加载 %1$s 的角色。</string>
     <string name="group_roles_panel_subtitle">管理角色头衔、描述和成员权限</string>
     <string name="group_roles_panel_title">群组角色</string>
@@ -372,6 +386,7 @@
     <string name="group_tab_notices">通知</string>
     <string name="group_tab_overview">概览</string>
     <string name="group_tab_roles">角色</string>
+    <string name="group_title_update_failed">更新群组头衔失败。</string>
     <string name="group_unban_failed">无法从群组封禁列表中移除该居民。</string>
     <string name="hover_height_decrease_cd">下游悬浮高度为0.01米</string>
     <string name="hover_height_increase_cd">将徘徊高度提高0.01米</string>
@@ -394,12 +409,15 @@
     <string name="inbound_share_from_app_label">来自 %1$s 的分享</string>
     <string name="inbound_share_login_dismiss_cd">取消排队操作</string>
     <string name="inbound_share_login_ready_direct_chat">登录后即可将分享消息填入聊天。</string>
+    <string name="inbound_share_login_ready_friend_im">登录后将立即打开与 %1$s 的私聊。</string>
+    <string name="inbound_share_login_ready_friend_profile">登录后将立即打开 %1$s 的个人资料。</string>
     <string name="inbound_share_login_ready_home">登录后将立即传送回家。</string>
     <string name="inbound_share_login_ready_image">登录后可上传的分享照片：%1$s</string>
     <plurals name="inbound_share_login_ready_image_batch">
         <item quantity="other">登录后可上传 %1$d 张分享照片。</item>
     </plurals>
     <string name="inbound_share_login_ready_landmark">登录后将立即传送至 %1$s。</string>
+    <string name="inbound_share_login_ready_outfit">登录后将立即换上服装 %1$s。</string>
     <string name="inbound_share_login_ready_text">登录后可上传的分享笔记已就绪。</string>
     <string name="inbound_share_login_ready_text_choose">登录后即可为分享文本选择目标。</string>
     <string name="inbound_share_login_ready_texture_mode">登录后将打开贴图上传工作室。</string>
@@ -412,11 +430,19 @@
     <string name="inbound_share_sheet_close_cd">关闭分享面板</string>
     <string name="inbound_share_sheet_title">分享到 Linkpoint</string>
     <string name="inbound_share_text_banner">分享的文本 · 已准备好记事卡 (.txt)</string>
+    <string name="inventory_action_change_thumbnail">更改缩略图</string>
+    <string name="inventory_action_change_thumbnail_subtitle">设置或清除同步的 AISv3 缩略图</string>
+    <string name="inventory_action_cleanup_broken_links">清理损坏的链接…</string>
+    <string name="inventory_action_cleanup_broken_links_subtitle">检查并移除悬空的装扮或物品栏链接</string>
     <string name="inventory_action_copy_to_my_inventory">复制到我的物品栏…</string>
+    <string name="inventory_action_find_all_links">查找所有链接</string>
+    <string name="inventory_action_find_all_links_subtitle">列出链接到此物品的每个装扮和文件夹</string>
     <string name="inventory_action_find_original">查找原件</string>
     <string name="inventory_action_find_original_subtitle">跳转到库存中的原始物品或文件夹</string>
     <string name="inventory_action_properties">属性</string>
     <string name="inventory_action_properties_subtitle">权限、创建和销售设置</string>
+    <string name="inventory_action_replace_links">替换链接…</string>
+    <string name="inventory_action_replace_links_subtitle">交换或删除已保存装扮中的链接</string>
     <string name="inventory_action_share">共享…</string>
     <string name="inventory_action_share_disabled_link">无法共享库存链接</string>
     <string name="inventory_action_share_disabled_no_transfer">不可转让——不能共享</string>
@@ -605,6 +631,79 @@
     <string name="inventory_tab_recent">近期</string>
     <string name="inventory_tab_worn">烦恼</string>
     <string name="inventory_takeoff_failed">无法卸下 %1$s，请重试。</string>
+    <string name="link_manager_action_clean_up">清理</string>
+    <string name="link_manager_affected_folders">受影响的装扮和文件夹 (%1$d)</string>
+    <string name="link_manager_broken_reason_cycle">循环链接</string>
+    <string name="link_manager_broken_reason_missing">原始物品已被清除或缺失</string>
+    <string name="link_manager_broken_reason_null">目标 UUID 为空</string>
+    <string name="link_manager_cancel">取消</string>
+    <string name="link_manager_change">更改</string>
+    <string name="link_manager_choose_replacement">选择替换物品</string>
+    <string name="link_manager_choose_replacement_subtitle">从物品栏中选择一个物品来替换现有链接</string>
+    <string name="link_manager_choose_source">选择源物品</string>
+    <string name="link_manager_close_cd">关闭链接管理器</string>
+    <string name="link_manager_cof_skipped_note">当前装扮文件夹会自动跳过。</string>
+    <plurals name="link_manager_cof_skipped_note_with_count">
+        <item quantity="other">当前装扮文件夹会自动跳过（受保护：%1$d）。</item>
+    </plurals>
+    <string name="link_manager_confirm_delete_action">删除链接</string>
+    <plurals name="link_manager_confirm_delete_body">
+        <item quantity="other">永久删除所选的 %1$d 个链接？原始物品不受影响，当前装扮文件夹会被跳过。</item>
+    </plurals>
+    <string name="link_manager_confirm_delete_title">删除所选链接？</string>
+    <plurals name="link_manager_delete_cta">
+        <item quantity="other">删除 %1$d 个链接</item>
+    </plurals>
+    <string name="link_manager_delete_links_only">仅删除链接</string>
+    <string name="link_manager_delete_links_only_subtitle">移除指向源物品的所有链接，不创建替换</string>
+    <string name="link_manager_delete_selected_cta">删除所选 (%1$d)</string>
+    <string name="link_manager_empty_broken">未找到已确认损坏的链接。</string>
+    <string name="link_manager_empty_broken_partial">尚未确认损坏的链接。扫描其余文件夹以检查未解析的链接。</string>
+    <string name="link_manager_empty_find">没有已加载的链接指向此物品。</string>
+    <string name="link_manager_empty_find_no_source">选择一个源物品以列出指向它的所有链接。</string>
+    <string name="link_manager_empty_replace">当前装扮文件夹之外没有可替换的链接。</string>
+    <string name="link_manager_jump">跳转</string>
+    <string name="link_manager_picker_empty">未找到匹配的物品。</string>
+    <string name="link_manager_picker_replacement_title">选择替换物品</string>
+    <string name="link_manager_picker_search_hint">搜索物品…</string>
+    <string name="link_manager_picker_source_title">选择源物品</string>
+    <string name="link_manager_preserves_layer_order">%1$s · 保留可穿戴层顺序</string>
+    <plurals name="link_manager_progress_running">
+        <item quantity="other">正在更新文件夹 %1$d/%2$d（%3$d 成功，%4$d 跳过，%5$d 失败）…</item>
+    </plurals>
+    <string name="link_manager_protected_cof">当前装扮（已跳过）</string>
+    <string name="link_manager_protected_library">资料库（只读）</string>
+    <plurals name="link_manager_replace_cta">
+        <item quantity="other">替换 %1$d 个链接</item>
+    </plurals>
+    <string name="link_manager_replace_source">替换源</string>
+    <string name="link_manager_replacement_item">替换物品</string>
+    <string name="link_manager_scan_remaining_folders">扫描其余文件夹</string>
+    <string name="link_manager_scope_all_inventory">全部物品栏</string>
+    <string name="link_manager_scope_my_outfits">我的装扮</string>
+    <plurals name="link_manager_source_broken_summary">
+        <item quantity="other">损坏链接的源 · 找到 %1$d 个链接</item>
+    </plurals>
+    <string name="link_manager_source_item">源物品</string>
+    <plurals name="link_manager_source_summary">
+        <item quantity="other">%1$s · 找到 %2$d 个链接</item>
+    </plurals>
+    <plurals name="link_manager_status_cancelled">
+        <item quantity="other">已取消：%1$d 成功，%2$d 跳过，%3$d 失败。</item>
+    </plurals>
+    <plurals name="link_manager_status_done">
+        <item quantity="other">完成：%1$d 成功，%2$d 跳过，%3$d 失败。</item>
+    </plurals>
+    <string name="link_manager_tab_broken">损坏的链接</string>
+    <string name="link_manager_tab_broken_count">损坏的链接 (%1$d)</string>
+    <string name="link_manager_tab_find">查找链接</string>
+    <string name="link_manager_tab_find_count">查找链接 (%1$d)</string>
+    <string name="link_manager_tab_replace">替换</string>
+    <string name="link_manager_title">链接管理器</string>
+    <string name="link_manager_unloaded_crawling">正在扫描其余文件夹 (%1$d/%2$d)…</string>
+    <plurals name="link_manager_unloaded_warning">
+        <item quantity="other">某些文件夹尚未加载（剩余：%1$d）。结果可能不完整。</item>
+    </plurals>
     <string name="loading_folder_contents">正在装入文件夹内容</string>
     <string name="loading_pay_price">正在装入销售商价格…</string>
     <string name="loading_profile">正在装入配置文件…</string>
@@ -698,14 +797,7 @@
     <string name="notecard_copy_unknown_error">未知错误</string>
     <string name="notecard_copying_item">正在复制…</string>
     <string name="notecard_editor_attach_item">附加物品</string>
-    <plurals name="notecard_editor_preserved_items_count">
-        <item quantity="other">包含 %1$d 个内嵌物品 — 保存时将保留。</item>
-    </plurals>
-    <plurals name="notecard_editor_preserved_items_named">
-        <item quantity="other">包含 %1$d 个内嵌物品 — 保存时将保留：%2$s</item>
-    </plurals>
     <string name="notecard_editor_remove_item">移除</string>
-    <string name="notecard_editor_remove_item_cd">移除 %1$s</string>
     <string name="notecard_embedded_items_header">内嵌物品 (%1$d)</string>
     <string name="notecard_embedded_slurls_header">内嵌 SLurl 目的地</string>
     <string name="notecard_empty_body">此记事卡为空。</string>
@@ -752,6 +844,7 @@
     <string name="outfits_empty_contents">此服装中没有穿戴物或附件。</string>
     <string name="outfits_expand_contents_cd">显示服装内容</string>
     <string name="outfits_item_added">已添加 %1$s</string>
+    <string name="outfits_item_badge_in_trash">在回收站中</string>
     <string name="outfits_item_detached">已取下 %1$s</string>
     <string name="outfits_item_remove_from_outfit">从装扮中移除</string>
     <string name="outfits_item_remove_from_outfit_failed">无法从装扮中移除 %1$s</string>
@@ -1048,6 +1141,36 @@
     <string name="system_dialog_unblock_object">取消屏蔽物体</string>
     <string name="system_dialog_unblock_owner">取消屏蔽所有者</string>
     <string name="system_dialog_unknown_fallback">未知</string>
+    <string name="thumbnail_picker_dialog_title">选择缩略图纹理</string>
+    <string name="thumbnail_sheet_ais_unavailable_caption">此网格不支持 AISv3 缩略图同步 · 仅本地预览</string>
+    <string name="thumbnail_sheet_capture_upload_subtitle">3D 视口或设备照片 · L$10 上传费用</string>
+    <string name="thumbnail_sheet_capture_upload_title">拍摄并上传快照</string>
+    <string name="thumbnail_sheet_clear_action">清除缩略图</string>
+    <string name="thumbnail_sheet_close_cd">关闭更改缩略图</string>
+    <string name="thumbnail_sheet_pick_inventory_subtitle">使用现有纹理 · 免费</string>
+    <string name="thumbnail_sheet_pick_inventory_title">选择库存纹理</string>
+    <string name="thumbnail_sheet_save_local_subtitle">仅保存在此设备上 · 免费</string>
+    <string name="thumbnail_sheet_save_local_title">仅保存本地预览</string>
+    <string name="thumbnail_sheet_synced_caption">在各 Second Life 客户端间同步</string>
+    <string name="thumbnail_sheet_title">更改缩略图：%1$s</string>
+    <string name="thumbnail_status_ais_unavailable">此网格不支持 AISv3 缩略图同步。本地预览拍摄仍可使用。</string>
+    <string name="thumbnail_status_cleared">已清除 %1$s 的缩略图。</string>
+    <string name="thumbnail_status_cleared_local_only">已清除 %1$s 的本地缩略图（此网格不支持 AISv3 同步）。</string>
+    <string name="thumbnail_status_synced">已同步 %1$s 的缩略图。</string>
+    <string name="thumbnail_status_update_failed">无法更新 %1$s 的缩略图：%2$s</string>
+    <string name="thumbnail_status_upload_cap_unavailable">此区域不可用纹理上传功能。</string>
+    <string name="thumbnail_upload_confirm_balance">余额：L$%1$d · 剩余：L$%2$d</string>
+    <string name="thumbnail_upload_confirm_body_fee">将此缩略图纹理上传到 Second Life 需要花费 L$%1$d。确认即可上传并在各客户端间同步。</string>
+    <string name="thumbnail_upload_confirm_body_free">上传此缩略图纹理免费（L$0）。确认即可上传并在各客户端间同步。</string>
+    <string name="thumbnail_upload_confirm_btn_fee">支付 L$%1$d 上传</string>
+    <string name="thumbnail_upload_confirm_btn_free">上传（免费）</string>
+    <string name="thumbnail_upload_confirm_insufficient">L$ 余额不足（还差 L$%1$d）。</string>
+    <string name="thumbnail_upload_confirm_title">确认上传缩略图</string>
+    <string name="thumbnail_upload_quoting">正在请求上传费用报价…</string>
+    <string name="thumbnail_upload_source_device">选择设备照片</string>
+    <string name="thumbnail_upload_source_title">快照来源</string>
+    <string name="thumbnail_upload_source_viewport">捕获 3D 视口</string>
+    <string name="thumbnail_upload_uploading">正在上传并同步缩略图…</string>
     <string name="transactions_buy_linden">购买 L$</string>
     <string name="transactions_buy_lindex_error">无法打开 LindeX 计费页面。</string>
     <string name="transactions_no_matches">没有符合当前筛选条件的交易。</string>
@@ -1139,7 +1262,6 @@
     <string name="uri_parcel_inspector_unavailable">无法装入 Parcel 细节 。</string>
     <string name="voice_action_call_back">回拨</string>
     <string name="voice_action_earpiece">听筒</string>
-    <string name="voice_action_hang_up">挂断</string>
     <string name="voice_action_mute">静音</string>
     <string name="voice_action_speaker">扬声器</string>
     <string name="voice_action_unmute">取消静音</string>

@@ -214,10 +214,14 @@
     <string name="world_action_section_moderation">Moderation</string>
     <string name="world_action_section_more_actions">Weitere Aktionen</string>
     <string name="world_action_section_name_description">Objektname &amp; Beschreibung</string>
-    <string name="world_action_section_object_details">Objektdetails</string>
     <string name="world_action_section_render_override">Avatar-Darstellung überschreiben</string>
+    <string name="world_action_sheet_blocked_by_rlva">Durch RLVa blockiert</string>
+    <string name="world_action_sheet_object_subtitle">Besitzer: %1$s · %2$s m · Fläche %3$d</string>
+    <string name="world_action_sheet_object_subtitle_for_sale">Besitzer: %1$s · %2$s m · Fläche %3$d · Zu verkaufen L$%4$d (%5$s)</string>
+    <string name="world_action_sheet_resident_distance">Bewohner · %1$s m</string>
     <string name="world_action_sit_blocked_rlva">Sitzen durch RLVa blockiert</string>
     <string name="world_action_sit_blocked_rlva_max">Sitzen durch RLVa blockiert (max. %1$.1f m)</string>
+    <string name="world_action_stand_blocked_rlva">Aufstehen durch RLVa blockiert</string>
     <string name="world_action_take_chip">Nehmen</string>
     <string name="world_action_take_copy_chip">Kopie nehmen</string>
     <string name="world_action_unpack_chip">Auspacken</string>
@@ -227,6 +231,31 @@
     <string name="world_always_run_state_locked">Durch RLVa gesperrt</string>
     <string name="world_always_run_state_off">Ausgeschaltet</string>
     <string name="world_always_run_state_on">am</string>
+    <string name="world_animation_explorer_action_blacklist">Sperren</string>
+    <string name="world_animation_explorer_action_blacklisted">Gesperrt</string>
+    <string name="world_animation_explorer_action_preview">Vorschau</string>
+    <string name="world_animation_explorer_action_preview_stop">Vorschau aus</string>
+    <string name="world_animation_explorer_action_stop">Stopp</string>
+    <string name="world_animation_explorer_action_stop_revoke">Stopp &amp; Entzug</string>
+    <string name="world_animation_explorer_close_cd">Animations-Explorer schließen</string>
+    <string name="world_animation_explorer_empty_active">Keine aktiven Animationen</string>
+    <string name="world_animation_explorer_empty_recent">Keine kürzlichen Animationen erfasst</string>
+    <string name="world_animation_explorer_hide_owned">Eigene ausblenden</string>
+    <string name="world_animation_explorer_offline_hint">Offline — verbinden, um Simulator-Animationen zu stoppen oder zu entziehen</string>
+    <string name="world_animation_explorer_owned_badge">Eigene</string>
+    <string name="world_animation_explorer_priority_unknown">Priorität —</string>
+    <string name="world_animation_explorer_priority_value">Priorität %1$d</string>
+    <string name="world_animation_explorer_state_playing">Aktiv</string>
+    <string name="world_animation_explorer_state_stopped">Gestoppt</string>
+    <string name="world_animation_explorer_status_blacklisted">%1$s auf Sperrliste gesetzt</string>
+    <string name="world_animation_explorer_status_preview_stopped">Lokale Animationsvorschau gestoppt</string>
+    <string name="world_animation_explorer_status_previewing">Vorschau von %1$s</string>
+    <string name="world_animation_explorer_status_revoked">%1$s gestoppt &amp; entzogen</string>
+    <string name="world_animation_explorer_status_stopped">1 Animation von %1$s gestoppt</string>
+    <string name="world_animation_explorer_tab_active">Aktiv (%1$d)</string>
+    <string name="world_animation_explorer_tab_recent">Verlauf (%1$d)</string>
+    <string name="world_animation_explorer_title">Animations-Explorer</string>
+    <string name="world_animation_explorer_unknown_source">Unbekannte Quelle</string>
     <string name="world_ao_add_animation_chip">Animation hinzufügen</string>
     <string name="world_ao_client_enabled_summary">Überschreibt Stehen, Gehen, Laufen, Fliegen, Schweben und Sitzen ohne Skript-HUDs</string>
     <string name="world_ao_client_enabled_title">Clientseitiger AO aktiviert</string>
@@ -237,13 +266,18 @@
     <string name="world_ao_next_stand_chip">Nächste Standpose</string>
     <string name="world_ao_override_furniture_summary">Aus überlässt Stühlen und Poseballs beim Sitzen sauber den Vorrang</string>
     <string name="world_ao_override_furniture_title">Möbel-Sitzposen überschreiben</string>
+    <string name="world_ao_panel_title">Animations-Overrider (AO)</string>
     <string name="world_ao_remove_from_slot_cd">%1$s aus %2$s entfernen</string>
     <string name="world_ao_section_animation_slots">Animations-Slots</string>
     <string name="world_ao_section_sets">AO-Sets</string>
+    <string name="world_ao_shuffle_off">Zufall: Aus</string>
+    <string name="world_ao_shuffle_on">Zufall: Ein</string>
+    <string name="world_ao_stand_cycle_interval_label">Wechselintervall für Standposen</string>
     <string name="world_ao_yield_hud_summary">Pausiert den Client-AO, wenn ein getragenes Skript-HUD Ihren Avatar animiert</string>
     <string name="world_ao_yield_hud_title">Getragenem HUD-AO Vorrang geben</string>
     <string name="world_area_search_action_beacon">Leuchtfeuer</string>
     <string name="world_area_search_action_clear_beacon">Leuchtfeuer löschen</string>
+    <string name="world_area_search_action_deselect">Auswahl aufheben</string>
     <string name="world_area_search_action_focus">Fokussieren</string>
     <string name="world_area_search_action_inspect">Objekt untersuchen</string>
     <string name="world_area_search_action_more">Weitere Aktionen</string>
@@ -257,22 +291,108 @@
     <string name="world_area_search_avatars">Avatare</string>
     <string name="world_area_search_back_to_nearby">Zurück zu In der Nähe</string>
     <string name="world_area_search_browse_nearby">In der Nähe durchsuchen</string>
+    <string name="world_area_search_build_studio_title">Bau-Studio</string>
+    <string name="world_area_search_bulk_action_blacklist">Sperrliste</string>
+    <plurals name="world_area_search_bulk_status_blacklisted">
+        <item quantity="one">%1$d Objekt auf die Sperrliste gesetzt</item>
+        <item quantity="other">%1$d Objekte auf die Sperrliste gesetzt</item>
+    </plurals>
+    <plurals name="world_area_search_bulk_status_deleted">
+        <item quantity="one">%1$d Objekt gelöscht</item>
+        <item quantity="other">%1$d Objekte gelöscht</item>
+    </plurals>
+    <plurals name="world_area_search_bulk_status_muted">
+        <item quantity="one">%1$d Objekt stummgeschaltet</item>
+        <item quantity="other">%1$d Objekte stummgeschaltet</item>
+    </plurals>
+    <plurals name="world_area_search_bulk_status_returned">
+        <item quantity="one">%1$d Objekt zurückgegeben</item>
+        <item quantity="other">%1$d Objekte zurückgegeben</item>
+    </plurals>
+    <plurals name="world_area_search_bulk_status_took">
+        <item quantity="one">%1$d Objekt genommen</item>
+        <item quantity="other">%1$d Objekte genommen</item>
+    </plurals>
     <string name="world_area_search_clear_active_beacon">Aktive Markierung löschen (%1$s)</string>
+    <plurals name="world_area_search_confirm_blacklist_message">
+        <item quantity="one">%1$d ausgewähltes Objekt dauerhaft auf die Sperrliste setzen und ausblenden?</item>
+        <item quantity="other">%1$d ausgewählte Objekte dauerhaft auf die Sperrliste setzen und ausblenden?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_blacklist_title">
+        <item quantity="one">%1$d Objekt auf die Sperrliste setzen?</item>
+        <item quantity="other">%1$d Objekte auf die Sperrliste setzen?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_delete_message">
+        <item quantity="one">%1$d ausgewähltes Objekt dauerhaft aus der Region löschen?</item>
+        <item quantity="other">%1$d ausgewählte Objekte dauerhaft aus der Region löschen?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_delete_title">
+        <item quantity="one">%1$d Objekt löschen?</item>
+        <item quantity="other">%1$d Objekte löschen?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_mute_message">
+        <item quantity="one">%1$d ausgewähltes Objekt stummschalten?</item>
+        <item quantity="other">%1$d ausgewählte Objekte stummschalten?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_mute_title">
+        <item quantity="one">%1$d Objekt stummschalten?</item>
+        <item quantity="other">%1$d Objekte stummschalten?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_return_message">
+        <item quantity="one">%1$d ausgewähltes Objekt an den Eigentümer zurückgeben?</item>
+        <item quantity="other">%1$d ausgewählte Objekte an ihre Eigentümer zurückgeben?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_return_title">
+        <item quantity="one">%1$d Objekt zurückgeben?</item>
+        <item quantity="other">%1$d Objekte zurückgeben?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_take_message">
+        <item quantity="one">%1$d ausgewähltes Objekt in dein Inventar nehmen?</item>
+        <item quantity="other">%1$d ausgewählte Objekte in dein Inventar nehmen?</item>
+    </plurals>
+    <plurals name="world_area_search_confirm_take_title">
+        <item quantity="one">%1$d Objekt nehmen?</item>
+        <item quantity="other">%1$d Objekte nehmen?</item>
+    </plurals>
     <string name="world_area_search_empty_selection">Noch kein Objekt ausgewählt. Wähle ein Objekt aus „In der Nähe“ oder prüfe das nächste Objekt.</string>
+    <string name="world_area_search_filter_creator_placeholder">Erstellername oder UUID…</string>
+    <string name="world_area_search_filter_description_placeholder">Enthält Beschreibungstext…</string>
+    <string name="world_area_search_filter_group_placeholder">Gruppenname oder UUID…</string>
+    <string name="world_area_search_filter_my_objects">Meine Objekte</string>
+    <string name="world_area_search_filter_owner_placeholder">Eigentümername oder UUID…</string>
+    <string name="world_area_search_filter_permissions_header">Berechtigungen</string>
+    <string name="world_area_search_filter_reset">Filter zurücksetzen</string>
+    <string name="world_area_search_filters_subtitle">Nach Metadaten, Berechtigungen und Verkaufspreis filtern</string>
+    <string name="world_area_search_filters_title">Bereichssuche-Filter</string>
     <string name="world_area_search_freeze_order">Einfrieren-Order</string>
     <string name="world_area_search_hover_text">Schwebetext</string>
+    <plurals name="world_area_search_hydrating_creator">
+        <item quantity="one">Ersteller-Metadaten werden geladen (noch %1$d)…</item>
+        <item quantity="other">Ersteller-Metadaten werden geladen (noch %1$d)…</item>
+    </plurals>
     <string name="world_area_search_inspect_nearest">Nächstes prüfen</string>
+    <string name="world_area_search_inspector_subtitle_empty">Objekt aus „In der Nähe“ zum Prüfen auswählen</string>
     <string name="world_area_search_lights">Lichter</string>
     <string name="world_area_search_matches_in_region">%1$d Treffer in der Region</string>
     <string name="world_area_search_matches_within">%1$d Treffer innerhalb von %2$d m</string>
     <string name="world_area_search_no_matching_objects_or_residents">Keine passenden Objekte oder Bewohner in der Nähe.</string>
+    <string name="world_area_search_object_inspector_title">Objektinspektor</string>
     <string name="world_area_search_objects">Objekte</string>
+    <string name="world_area_search_order_frozen">Reihenfolge eingefroren</string>
     <string name="world_area_search_range_256m">256 m</string>
     <string name="world_area_search_range_512m">512 m</string>
     <string name="world_area_search_range_region">Region</string>
     <string name="world_area_search_scripted">Skript</string>
     <string name="world_area_search_search_name_hover_text_owner">Suchname, Hover-Text, Besitzer, UUID…</string>
     <string name="world_area_search_search_nearby_objects_avatars">Suche in der Nähe von Objekten und Avataren</string>
+    <plurals name="world_area_search_selected_count">
+        <item quantity="one">%1$d ausgewählt</item>
+        <item quantity="other">%1$d ausgewählt</item>
+    </plurals>
+    <string name="world_area_search_sort_distance">Sortieren: Entfernung</string>
+    <string name="world_area_search_sort_name">Sortieren: Name (A–Z)</string>
+    <string name="world_area_search_subtitle_beacon">Bake: %1$s</string>
+    <string name="world_area_search_tag_group">Gruppe: %1$s</string>
     <string name="world_area_search_teleport_blocked_rlva">Teleport durch RLVa blockiert</string>
     <string name="world_area_search_teleport_disconnected">Vor dem Teleportieren mit einer Region verbinden</string>
     <string name="world_area_search_teleport_failed">Teleport zu diesem Ort nicht möglich</string>
@@ -284,6 +404,8 @@
         <item quantity="one">Animierendes Objekt</item>
         <item quantity="other">Animierende Objekte</item>
     </plurals>
+    <string name="world_avatar_health_animation_explorer_subtitle">Aktive und letzte Animationen prüfen, Quellen stoppen oder sperren</string>
+    <string name="world_avatar_health_animation_explorer_title">Animations-Explorer</string>
     <plurals name="world_avatar_health_captured_controls">
         <item quantity="one">Erfasste Steuerung</item>
         <item quantity="other">Erfasste Steuerungen</item>
@@ -330,6 +452,63 @@
     <string name="world_beacon_width_label">Leuchtfeuer-Breite</string>
     <string name="world_beacons_highlights_section">Leuchtfeuer &amp; Hervorhebungen</string>
     <string name="world_beacons_highlights_subtitle">Transparente Flächen hervorheben und geskriptete, physische, Ton-, Partikel- oder Medienobjekte in 3D finden</string>
+    <plurals name="world_build_align_all_locked">
+        <item quantity="one">%1$d gesperrtes Linkset übersprungen</item>
+        <item quantity="other">Alle %1$d gesperrten Linksets übersprungen</item>
+    </plurals>
+    <string name="world_build_align_already_aligned">Ausgewählte Linksets sind bereits ausgerichtet</string>
+    <plurals name="world_build_align_already_aligned_with_skipped">
+        <item quantity="one">Bereits ausgerichtet · %1$d gesperrt übersprungen</item>
+        <item quantity="other">Bereits ausgerichtet · %1$d gesperrte übersprungen</item>
+    </plurals>
+    <string name="world_build_align_anchor_to_root">An Stamm verankern (#%1$d)</string>
+    <string name="world_build_align_anchor_to_root_generic">An Stamm verankern</string>
+    <string name="world_build_align_axis_section">Weltachse</string>
+    <string name="world_build_align_distribute_action">Gleichmäßig verteilen</string>
+    <string name="world_build_align_distribute_section">Abstand</string>
+    <string name="world_build_align_edge_center">Mitte</string>
+    <string name="world_build_align_edge_max">Ende</string>
+    <string name="world_build_align_edge_min">Anfang</string>
+    <string name="world_build_align_edge_section">Ausrichtungskante</string>
+    <string name="world_build_align_edit_kind">Ausrichten</string>
+    <string name="world_build_align_mode_distribute">Verteilen</string>
+    <string name="world_build_align_mode_flush">Bündig</string>
+    <string name="world_build_align_mode_section">Ausrichtungsmodus</string>
+    <string name="world_build_align_mode_stack">Stapeln</string>
+    <plurals name="world_build_align_redo_applied">
+        <item quantity="one">Ausrichtung wiederholt (%1$d Linkset aktualisiert)</item>
+        <item quantity="other">Ausrichtung wiederholt (%1$d Linksets aktualisiert)</item>
+    </plurals>
+    <plurals name="world_build_align_result_distribute">
+        <item quantity="one">%1$d Linkset entlang %2$s verteilt · Rückgängig tippen</item>
+        <item quantity="other">%1$d Linksets entlang %2$s verteilt · Rückgängig tippen</item>
+    </plurals>
+    <plurals name="world_build_align_result_distribute_skipped">
+        <item quantity="one">%1$d Linkset entlang %2$s verteilt · %3$d gesperrt</item>
+        <item quantity="other">%1$d Linksets entlang %2$s verteilt · %3$d gesperrt</item>
+    </plurals>
+    <plurals name="world_build_align_result_flush">
+        <item quantity="one">%1$d Linkset an %2$s ausgerichtet · Rückgängig tippen</item>
+        <item quantity="other">%1$d Linksets an %2$s ausgerichtet · Rückgängig tippen</item>
+    </plurals>
+    <plurals name="world_build_align_result_flush_skipped">
+        <item quantity="one">%1$d Linkset an %2$s ausgerichtet · %3$d gesperrt</item>
+        <item quantity="other">%1$d Linksets an %2$s ausgerichtet · %3$d gesperrt</item>
+    </plurals>
+    <plurals name="world_build_align_result_stack">
+        <item quantity="one">%1$d Linkset entlang %2$s gestapelt · Rückgängig tippen</item>
+        <item quantity="other">%1$d Linksets entlang %2$s gestapelt · Rückgängig tippen</item>
+    </plurals>
+    <plurals name="world_build_align_result_stack_skipped">
+        <item quantity="one">%1$d Linkset entlang %2$s gestapelt · %3$d gesperrt</item>
+        <item quantity="other">%1$d Linksets entlang %2$s gestapelt · %3$d gesperrt</item>
+    </plurals>
+    <string name="world_build_align_select_three_hint">Wähle mindestens 3 Linksets zum gleichmäßigen Verteilen.</string>
+    <string name="world_build_align_select_two_hint">Wähle mindestens 2 Prims zum Ausrichten oder Stapeln.</string>
+    <plurals name="world_build_align_undo_applied">
+        <item quantity="one">Ausrichtung rückgängig (%1$d Linkset wiederhergestellt)</item>
+        <item quantity="other">Ausrichtung rückgängig (%1$d Linksets wiederhergestellt)</item>
+    </plurals>
     <string name="world_build_axis_decrease_cd">%1$s um %2$s verringern</string>
     <string name="world_build_axis_increase_cd">%1$s um %2$s erhöhen</string>
     <string name="world_build_axis_step_group_cd">Schrittweite</string>
@@ -340,7 +519,6 @@
     <string name="world_build_edit_kind_shape">Form</string>
     <string name="world_build_edit_kind_texture">Textur</string>
     <string name="world_build_edit_kind_transform">Transformation</string>
-    <string name="world_build_redo_applied">Objektbearbeitung wiederholt</string>
     <string name="world_build_redo_kind_applied">Bearbeitung (%1$s) wiederhergestellt</string>
     <string name="world_build_redo_kind_cd">Wiederherstellen: %1$s</string>
     <string name="world_build_refresh_contents_cd">Inhalte aktualisieren</string>
@@ -402,6 +580,7 @@
     <string name="world_build_studio_copy_position_cd">Position kopieren</string>
     <string name="world_build_studio_copy_rotation_cd">Rotation kopieren</string>
     <string name="world_build_studio_copy_size_cd">Größe kopieren</string>
+    <string name="world_build_studio_create_rez_subtitle">Primitive erstellen &amp; rezzen</string>
     <string name="world_build_studio_custom_uuid">Eigene UUID</string>
     <string name="world_build_studio_delink">Trennen</string>
     <string name="world_build_studio_description">Beschreibung</string>
@@ -488,6 +667,7 @@
     <string name="world_build_studio_no_asset_selected">Keine ausgewählt</string>
     <string name="world_build_studio_no_copy_badge">Nicht kopierbar (wird aus dem Inventar verschoben)</string>
     <string name="world_build_studio_object_contains_no_items">Objekt enthält keine Elemente.</string>
+    <string name="world_build_studio_object_contents_count">Objektinhalt (%1$s)</string>
     <string name="world_build_studio_open_full_perms">Öffnen Sie Full Perms Tab</string>
     <string name="world_build_studio_part_child_badge">Kind %1$d von %2$d</string>
     <string name="world_build_studio_part_root_badge">Wurzel (1 von %1$d)</string>
@@ -571,9 +751,9 @@
     <string name="world_build_studio_picker_up">Aufwärts</string>
     <string name="world_build_studio_position_copied">Position kopiert</string>
     <string name="world_build_studio_position_pasted">Position eingefügt</string>
-    <string name="world_build_studio_position_section">Position (m)</string>
     <string name="world_build_studio_prev_part">Vorheriges Teil</string>
     <string name="world_build_studio_price_l">Preis (L$)</string>
+    <string name="world_build_studio_prim_number">Prim #%1$d</string>
     <string name="world_build_studio_quick_permissions">Schnelle Berechtigungen</string>
     <string name="world_build_studio_read">Lesen</string>
     <string name="world_build_studio_region_pos_section">Regionsposition (m)</string>
@@ -644,6 +824,7 @@
     <string name="world_build_studio_size_x">Größe X</string>
     <string name="world_build_studio_size_y">Größe Y</string>
     <string name="world_build_studio_size_z">Größe Z</string>
+    <string name="world_build_studio_tab_align">Ausrichten</string>
     <string name="world_build_studio_tab_contents">Inhalt</string>
     <string name="world_build_studio_tab_create">Schaffen</string>
     <string name="world_build_studio_tab_features">Funktionen</string>
@@ -652,9 +833,9 @@
     <string name="world_build_studio_tab_shape">Form</string>
     <string name="world_build_studio_tab_texture">Textur</string>
     <string name="world_build_studio_texture_uuid">Textur UUID</string>
+    <string name="world_build_studio_title">Bau-Studio</string>
     <string name="world_build_studio_unlocked_status">Objekt entsperrt</string>
     <string name="world_build_studio_update_name_description">Update Name &amp; Beschreibung</string>
-    <string name="world_build_undo_applied">Letzte Objektbearbeitung rückgängig gemacht</string>
     <string name="world_build_undo_kind_applied">Bearbeitung (%1$s) rückgängig gemacht</string>
     <string name="world_build_undo_kind_cd">Rückgängig: %1$s</string>
     <string name="world_cam_pitch_down_cd">Tonhöhenkamera nach unten</string>
@@ -692,6 +873,7 @@
     <string name="world_confirm_return_action">Zurückgeben</string>
     <string name="world_confirm_return_object_message">Gibt \"%1$s\" aus der Region in den Fundbüro-Ordner des Eigentümers zurück. Diese Aktion wird auf dem Simulator ausgeführt.</string>
     <string name="world_confirm_return_object_title">Objekt an Eigentümer zurückgeben?</string>
+    <string name="world_dest_password_protected_id">Passwortgeschützt · %1$s</string>
     <string name="world_diagnostic_inspect_reticle">Reticle untersuchen</string>
     <string name="world_eep_editor_4_phase_day_cycle">4-Phasen-Tageszyklus</string>
     <string name="world_eep_editor_apply_to_parcel">Bewerben Sie sich bei Parcel</string>
@@ -729,8 +911,6 @@
     <string name="world_gesture_editor_action_save">Speichern</string>
     <string name="world_gesture_editor_action_undo">Rückgängig</string>
     <string name="world_gesture_editor_active_summary">Automatisch auslösen, wenn der Auslöser im lokalen Chat eingegeben wird</string>
-    <string name="world_gesture_editor_active_switch_summary">Automatisch auslösen, wenn der Auslöser im lokalen Chat eingegeben wird</string>
-    <string name="world_gesture_editor_active_switch_title">Aktive Geste</string>
     <string name="world_gesture_editor_active_title">Aktive Geste</string>
     <string name="world_gesture_editor_add_animation">Animation</string>
     <string name="world_gesture_editor_anim_dialog_add">Animationsschritt hinzufügen</string>
@@ -742,12 +922,9 @@
     <string name="world_gesture_editor_chat_dialog_add">Chat-Schritt hinzufügen</string>
     <string name="world_gesture_editor_chat_dialog_edit">Chat-Schritt bearbeiten</string>
     <string name="world_gesture_editor_chat_message_label">Lokale Chatnachricht</string>
-    <string name="world_gesture_editor_create">Erstellen</string>
     <string name="world_gesture_editor_discard_message">Ungespeicherte Änderungen an \"%1$s\" gehen verloren.</string>
     <string name="world_gesture_editor_discard_title">Gestenbearbeitungen verwerfen?</string>
-    <string name="world_gesture_editor_draft">Entwurf</string>
     <string name="world_gesture_editor_edit_item_cd">%1$s bearbeiten</string>
-    <string name="world_gesture_editor_edit_title">Bearbeiten: %1$s</string>
     <string name="world_gesture_editor_empty_steps">Noch keine Schritte. Füge oben Animations-, Sound-, Chat- oder Warteschritte hinzu.</string>
     <string name="world_gesture_editor_error_capability_unavailable">Diese Region unterstützt das Hochladen von Gesten nicht.</string>
     <string name="world_gesture_editor_error_create_timeout">Zeitüberschreitung beim Warten auf die Erstellung der Geste \"%1$s\" durch den Simulator. Bitte versuche es erneut.</string>
@@ -770,25 +947,17 @@
     <string name="world_gesture_editor_field_replace_with">Auslöser ersetzen durch (optional)</string>
     <string name="world_gesture_editor_field_trigger">Chat-Auslöser (z. B. /wave)</string>
     <string name="world_gesture_editor_gesture_fallback_title">Geste</string>
-    <string name="world_gesture_editor_inspect_title">Prüfen: %1$s</string>
     <string name="world_gesture_editor_load_error">Gesten-Asset für \"%1$s\" konnte nicht geladen werden.</string>
     <string name="world_gesture_editor_loading">Geste wird geladen…</string>
-    <string name="world_gesture_editor_loading_gesture">Geste wird geladen…</string>
-    <string name="world_gesture_editor_name_label">Gestenname</string>
     <string name="world_gesture_editor_new_gesture">Neue Geste</string>
     <string name="world_gesture_editor_picker_clear_search_cd">Suche löschen</string>
     <string name="world_gesture_editor_picker_loading">Inventarordner wird geladen…</string>
     <string name="world_gesture_editor_picker_no_matches">Keine passenden Assets gefunden.</string>
-    <string name="world_gesture_editor_playing">Wiedergabe…</string>
-    <string name="world_gesture_editor_preview">Vorschau</string>
     <string name="world_gesture_editor_preview_fallback_name">Vorschau</string>
-    <string name="world_gesture_editor_readonly_default">Schreibgeschützte Geste.</string>
     <string name="world_gesture_editor_readonly_generic">Schreibgeschützte Geste.</string>
     <string name="world_gesture_editor_readonly_library">Bibliotheksgesten sind schreibgeschützt. Kopiere diese Geste in dein Inventar, um sie zu bearbeiten.</string>
     <string name="world_gesture_editor_readonly_no_modify">Diese Geste hat keine Änderungsberechtigung und kann nicht bearbeitet werden.</string>
-    <string name="world_gesture_editor_replace_label">Auslöser ersetzen durch (optional)</string>
     <string name="world_gesture_editor_saving">Geste wird gespeichert…</string>
-    <string name="world_gesture_editor_saving_gesture">Geste wird gespeichert…</string>
     <string name="world_gesture_editor_sound_dialog_add">Sound-Schritt hinzufügen</string>
     <string name="world_gesture_editor_sound_dialog_edit">Sound-Schritt bearbeiten</string>
     <string name="world_gesture_editor_sound_empty">Keine Sounds im geladenen Inventar gefunden. Öffne deinen Sounds-Ordner im Inventar, um sie zu indizieren.</string>
@@ -800,7 +969,10 @@
     <string name="world_gesture_editor_step_chat">Chat</string>
     <string name="world_gesture_editor_step_delete_cd">Schritt %1$d löschen</string>
     <string name="world_gesture_editor_step_edit_cd">Schritt %1$d bearbeiten</string>
-    <string name="world_gesture_editor_step_move_down_cd">Schritt %1$d nach unten verschieben</string>
+    <plurals name="world_gesture_editor_step_move_down_cd">
+        <item quantity="one">Schritt %1$d nach unten verschieben</item>
+        <item quantity="other">Schritt %1$d nach unten verschieben</item>
+    </plurals>
     <string name="world_gesture_editor_step_move_up_cd">Schritt %1$d nach oben verschieben</string>
     <string name="world_gesture_editor_step_numbered_label">%1$d. %2$s</string>
     <string name="world_gesture_editor_step_removed_banner">Schritt %1$d (%2$s) entfernt.</string>
@@ -813,51 +985,35 @@
     <string name="world_gesture_editor_steps_header">Schritte (%1$d/%2$d)</string>
     <string name="world_gesture_editor_title_edit">Bearbeiten: %1$s</string>
     <string name="world_gesture_editor_title_inspect">Prüfen: %1$s</string>
-    <string name="world_gesture_editor_trigger_label">Chat-Auslöser (z. B. /wave)</string>
     <string name="world_gesture_editor_wait_anim_summary">Pausieren, bis gestartete Animationen abgeschlossen sind</string>
     <string name="world_gesture_editor_wait_anim_title">Warten, bis Animationen enden</string>
     <string name="world_gesture_editor_wait_combined_template">%1$s + %2$s</string>
     <string name="world_gesture_editor_wait_dialog_add">Warteschritt hinzufügen</string>
     <string name="world_gesture_editor_wait_dialog_edit">Warteschritt bearbeiten</string>
-    <string name="world_gesture_editor_wait_error_empty">Gib eine Dauer zwischen 0 und %1$d Sekunden ein.</string>
-    <string name="world_gesture_editor_wait_error_invalid">Gib eine gültige Zahl zwischen 0 und %1$d Sekunden ein.</string>
-    <string name="world_gesture_editor_wait_error_range">Die Dauer muss zwischen 0 und %1$d Sekunden liegen.</string>
+    <plurals name="world_gesture_editor_wait_error_empty">
+        <item quantity="one">Gib eine Dauer zwischen 0 und %1$d Sekunde ein.</item>
+        <item quantity="other">Gib eine Dauer zwischen 0 und %1$d Sekunden ein.</item>
+    </plurals>
+    <plurals name="world_gesture_editor_wait_error_invalid">
+        <item quantity="one">Gib eine gültige Zahl zwischen 0 und %1$d Sekunde ein.</item>
+        <item quantity="other">Gib eine gültige Zahl zwischen 0 und %1$d Sekunden ein.</item>
+    </plurals>
+    <plurals name="world_gesture_editor_wait_error_range">
+        <item quantity="one">Die Dauer muss zwischen 0 und %1$d Sekunde liegen.</item>
+        <item quantity="other">Die Dauer muss zwischen 0 und %1$d Sekunden liegen.</item>
+    </plurals>
     <string name="world_gesture_editor_wait_seconds_label">Sekunden (0–30)</string>
     <string name="world_gesture_editor_wait_seconds_template">%1$s s</string>
     <string name="world_gesture_editor_wait_time_summary">Pause zwischen 0 und 30 Sekunden</string>
     <string name="world_gesture_editor_wait_time_title">Zeit abwarten</string>
     <string name="world_gesture_editor_wait_until_animations">Bis Animationen enden</string>
-    <string name="world_gesture_step_add_animation_title">Animationsschritt hinzufügen</string>
-    <string name="world_gesture_step_add_chat_title">Chat-Schritt hinzufügen</string>
-    <string name="world_gesture_step_add_sound_title">Sound-Schritt hinzufügen</string>
-    <string name="world_gesture_step_add_wait_title">Warteschritt hinzufügen</string>
-    <string name="world_gesture_step_chat_label">Lokale Chatnachricht</string>
-    <string name="world_gesture_step_edit_animation_title">Animationsschritt bearbeiten</string>
-    <string name="world_gesture_step_edit_chat_title">Chat-Schritt bearbeiten</string>
-    <string name="world_gesture_step_edit_sound_title">Sound-Schritt bearbeiten</string>
-    <string name="world_gesture_step_edit_wait_title">Warteschritt bearbeiten</string>
-    <string name="world_gesture_step_empty_animations">Keine Animationen im geladenen Inventar gefunden. Öffne deinen Animationsordner im Inventar, um sie zu indizieren.</string>
-    <string name="world_gesture_step_empty_sounds">Keine Sounds im geladenen Inventar gefunden. Öffne deinen Sounds-Ordner im Inventar, um sie zu indizieren.</string>
-    <string name="world_gesture_step_search_animations">Inventar-Animationen durchsuchen</string>
-    <string name="world_gesture_step_search_sounds">Inventar-Sounds durchsuchen</string>
-    <string name="world_gesture_step_selected_asset">Ausgewählt: %1$s</string>
-    <string name="world_gesture_step_stop_animation_summary">Aus startet die Animation; Ein stoppt sie</string>
-    <string name="world_gesture_step_stop_animation_title">Animation stoppen</string>
-    <string name="world_gesture_step_update">Aktualisieren</string>
-    <string name="world_gesture_step_wait_anim_summary">Pausieren, bis gestartete Animationen abgeschlossen sind</string>
-    <string name="world_gesture_step_wait_anim_title">Warten, bis Animationen beendet sind</string>
-    <string name="world_gesture_step_wait_seconds_label">Sekunden (0–30)</string>
-    <string name="world_gesture_step_wait_time_summary">Zwischen 0 und 30 Sekunden pausieren</string>
-    <string name="world_gesture_step_wait_time_title">Zeit abwarten</string>
     <string name="world_gestures_activate_cd">%1$s aktivieren</string>
     <string name="world_gestures_active_section">Aktive Gesten (%1$d)</string>
     <string name="world_gestures_deactivate_cd">%1$s deaktivieren</string>
-    <string name="world_gestures_edit_cd">%1$s bearbeiten</string>
     <string name="world_gestures_fallback_name">Geste %1$s</string>
     <string name="world_gestures_inactive_gesture">Inaktive Geste</string>
     <string name="world_gestures_inventory_section">Inventar-Gesten (%1$d)</string>
     <string name="world_gestures_loading_asset">Asset wird geladen…</string>
-    <string name="world_gestures_new_gesture">Neue Geste</string>
     <string name="world_gestures_no_active_gestures_yet_activate">Noch keine aktiven Gesten. Aktivieren Sie eine Geste aus Ihrem Inventar unten.</string>
     <string name="world_gestures_open_your_gestures_folder_in">Öffnen Sie Ihren Gestenordner im Inventar, wenn Ihre Gesten noch nicht geladen sind.</string>
     <string name="world_gestures_play_cd">%1$s abspielen</string>
@@ -865,7 +1021,10 @@
         <item quantity="one">%1$d Schritt</item>
         <item quantity="other">%1$d Schritte</item>
     </plurals>
-    <string name="world_gestures_subtitle">%1$d aktiv · Chat-Auslöser werden im lokalen Chat automatisch ausgelöst</string>
+    <plurals name="world_gestures_subtitle">
+        <item quantity="one">%1$d aktiv · Chat-Auslöser werden im lokalen Chat automatisch ausgelöst</item>
+        <item quantity="other">%1$d aktiv · Chat-Auslöser werden im lokalen Chat automatisch ausgelöst</item>
+    </plurals>
     <string name="world_gestures_title">Gesten</string>
     <string name="world_gestures_trigger_prefix">Auslöser: %1$s</string>
     <string name="world_gyro_recenter_chip">Gyro zentrieren</string>
@@ -875,11 +1034,13 @@
     <string name="world_hud_action_detach">Ablösung</string>
     <string name="world_hud_action_reattach">Erneut anlegen</string>
     <string name="world_hud_attached_section">Angelegt</string>
+    <string name="world_hud_count_label">HUD (%1$d)</string>
     <string name="world_hud_detached_section">Abgelegt</string>
     <string name="world_hud_empty_attached">Derzeit keine HUDs angelegt</string>
     <string name="world_hud_exit_stereo_chip">Stereo beenden</string>
     <string name="world_hud_hidden_badge">Versteckt</string>
     <string name="world_hud_hide_all">Verstecken Sie alle</string>
+    <string name="world_hud_label">HUD</string>
     <string name="world_hud_menu_scale_padding">Globale Skalierung &amp; Abstand…</string>
     <string name="world_hud_pan_down_cd">HUD nach unten bewegen</string>
     <string name="world_hud_pan_left_cd">HUD nach links</string>
@@ -891,6 +1052,8 @@
     <string name="world_hud_quick_chip">Schnell</string>
     <string name="world_hud_reattach_unavailable">Erneut anlegen nicht verfügbar (nicht im Inventar)</string>
     <string name="world_hud_recenter_xr_chip">XR zentrieren</string>
+    <string name="world_hud_rlva_hidden_notice">RLVa-Einschränkung aktiv: Getragene HUDs sind ausgeblendet (@showhud=n).</string>
+    <string name="world_hud_rlva_touch_locked_notice">RLVa-Einschränkung aktiv: HUD-Interaktion ist gesperrt (@touchhud=n).</string>
     <string name="world_hud_scale_decrease_cd">HUD-Skalierung verkleinern</string>
     <string name="world_hud_scale_increase_cd">HUD-Skalierung vergrößern</string>
     <string name="world_hud_scale_reset_cd">HUD-Skalierung und -Position zurücksetzen</string>
@@ -916,7 +1079,11 @@
     <string name="world_lsl_script_editor_find_toggle">Suchen und Ersetzen</string>
     <string name="world_lsl_script_editor_goto_action">Gehe zu</string>
     <string name="world_lsl_script_editor_goto_line_placeholder">Zeile Nr.</string>
+    <string name="world_lsl_script_editor_indent">Einrücken</string>
     <string name="world_lsl_script_editor_jump_to_error_action">Zu Zeile %1$d, Spalte %2$d springen</string>
+    <string name="world_lsl_script_editor_lang_lsl2">LSL · LSL2</string>
+    <string name="world_lsl_script_editor_lang_mono">LSL · Mono</string>
+    <string name="world_lsl_script_editor_lang_slua">SLua (Luau)</string>
     <string name="world_lsl_script_editor_load_error_body">%1$s. Ihr Live-Script auf dem Server ist unverändert.</string>
     <string name="world_lsl_script_editor_load_error_fallback">Simulator Asset Download fehlgeschlagen</string>
     <string name="world_lsl_script_editor_load_error_title">Konnte die Skriptquelle nicht laden</string>
@@ -926,9 +1093,11 @@
     <string name="world_lsl_script_editor_match_case_short">Aa</string>
     <string name="world_lsl_script_editor_missing_asset_error">Die Skript-Asset-ID ist vom Simulator nicht verfügbar</string>
     <string name="world_lsl_script_editor_mono">Monomono</string>
+    <string name="world_lsl_script_editor_outdent">Ausrücken</string>
     <string name="world_lsl_script_editor_read_only_badge">Schreibgeschützt</string>
     <string name="world_lsl_script_editor_read_only_body">Dieses Skript gewährt keine Änderungsberechtigung. Der Quellcode kann nicht bearbeitet oder überschrieben werden, aber du kannst ihn weiterhin prüfen oder den Ausführungsstatus umschalten.</string>
     <string name="world_lsl_script_editor_read_only_title">Skript ist schreibgeschützt (kein Ändern)</string>
+    <string name="world_lsl_script_editor_redo">Wiederholen</string>
     <string name="world_lsl_script_editor_replace_action">Ersetzen</string>
     <string name="world_lsl_script_editor_replace_all_action">Alle</string>
     <string name="world_lsl_script_editor_replace_placeholder">Ersetzen durch…</string>
@@ -938,6 +1107,9 @@
     <string name="world_lsl_script_editor_running">Laufen</string>
     <string name="world_lsl_script_editor_save_compile">Speichern und Kompilieren</string>
     <string name="world_lsl_script_editor_saving">Rettung…</string>
+    <string name="world_lsl_script_editor_slua">SLua</string>
+    <string name="world_lsl_script_editor_slua_unavailable">SLua wird in dieser Region nicht unterstützt</string>
+    <string name="world_lsl_script_editor_snippets">Snippet einfügen</string>
     <plurals name="world_lsl_script_editor_status_compile_failed">
         <item quantity="one">Compile fehlgeschlagen (%1$d-Fehler)</item>
         <item quantity="other">Compile fehlgeschlagen (%1$d-Fehler)</item>
@@ -952,6 +1124,12 @@
     <string name="world_lsl_script_editor_status_save_failed">Speichern fehlgeschlagen</string>
     <string name="world_lsl_script_editor_status_stopped">Gestoppt · %1$s</string>
     <string name="world_lsl_script_editor_stopped">Angehalten</string>
+    <string name="world_lsl_script_editor_symbol_insert_cd">%1$s einfügen</string>
+    <string name="world_lsl_script_editor_target_lsl2">LSL (LSL2)</string>
+    <string name="world_lsl_script_editor_target_mono">LSL (Mono)</string>
+    <string name="world_lsl_script_editor_target_selector_cd">Compiler-Ziel: %1$s</string>
+    <string name="world_lsl_script_editor_target_slua">SLua (Luau)</string>
+    <string name="world_lsl_script_editor_undo">Rückgängig</string>
     <string name="world_lsl_script_editor_unsaved_changes">Nicht gespeicherte Änderungen</string>
     <string name="world_lsl_source_code_cd">LSL-Skript-Quellcode</string>
     <string name="world_map_action_pan_east">Pan nach Osten</string>
@@ -975,6 +1153,7 @@
     <string name="world_map_coord_y">Y</string>
     <string name="world_map_coord_z">Z</string>
     <string name="world_map_copied_slurl">SLurl kopiert: %1$s</string>
+    <string name="world_map_destination_label">Ziel: %1$s</string>
     <string name="world_map_enter_valid_destination">Gültigen Regionsnamen, Region/x/y/z oder SLurl eingeben</string>
     <string name="world_map_find">Finde</string>
     <string name="world_map_friend_dismiss">Entlassung</string>
@@ -985,12 +1164,17 @@
     <string name="world_map_fwd">Vor</string>
     <string name="world_map_go">Los</string>
     <string name="world_map_ground_default_hint">Standardboden (%1$d m)</string>
+    <string name="world_map_home_set_failed">Zuhause konnte nicht gesetzt werden</string>
+    <string name="world_map_home_set_success">Zuhause auf aktuelle Position gesetzt</string>
     <string name="world_map_hud_coords">Grid %1$d, %2$d · z%3$d</string>
     <string name="world_map_invalid_coordinate_error">Ungültige Zahl</string>
     <string name="world_map_jump_dialog_title">Zu Grid-Koordinaten springen</string>
     <string name="world_map_jump_go">Springen</string>
     <string name="world_map_jump_grid_x">Grid-X (0–65535)</string>
     <string name="world_map_jump_grid_y">Grid-Y (0–65535)</string>
+    <string name="world_map_landmark_create_failed">Landmarke konnte nicht erstellt werden</string>
+    <string name="world_map_landmark_created_inventory">Landmarke im Inventar erstellt</string>
+    <string name="world_map_landmark_saved_pinned">Landmarke gespeichert und bei Favoriten angeheftet</string>
     <string name="world_map_landmarks_all">Alle</string>
     <string name="world_map_landmarks_empty">Noch keine Landmarken geladen. Speichere deinen aktuellen Ort oder öffne Landmarken im Inventar.</string>
     <string name="world_map_landmarks_empty_filtered">Keine Landmarken entsprechen \"%1$s\".</string>
@@ -1051,6 +1235,7 @@
     <string name="world_map_sim_water_height">Wasser %1$s</string>
     <string name="world_map_tab_landmarks">Landmarken</string>
     <string name="world_map_tab_sim_info">Sim-Info</string>
+    <string name="world_map_teleport_failed">Teleport fehlgeschlagen</string>
     <string name="world_map_teleport_home">Teleport nach Hause</string>
     <string name="world_map_teleport_to">Teleportieren nach %1$s</string>
     <string name="world_map_teleport_to_region_or_slurl">Teleportieren Sie in die Region oder SLurl</string>
@@ -1067,10 +1252,14 @@
     <string name="world_minimap_chat_rings">Chat-Reichweitenringe</string>
     <string name="world_minimap_close_cd">Minikarte schließen</string>
     <string name="world_minimap_menu_cd">Minikarten-Optionen</string>
+    <string name="world_minimap_north_up">Norden oben</string>
+    <string name="world_minimap_north_up_short">N↑</string>
     <string name="world_minimap_recenter">Neu zentrieren</string>
     <string name="world_minimap_ring_chat">Chat-Ring</string>
     <string name="world_minimap_ring_shout">Rufen-Ring</string>
     <string name="world_minimap_ring_whisper">Flüstern-Ring</string>
+    <string name="world_minimap_rotate_cam_short">Kam</string>
+    <string name="world_minimap_rotate_with_camera">Mit Kamera drehen</string>
     <string name="world_minimap_show_objects">Objekte anzeigen</string>
     <string name="world_minimap_show_parcels_for_sale">Parzellen zum Verkauf anzeigen</string>
     <string name="world_minimap_show_property_lines">Grundstücksgrenzen anzeigen</string>
@@ -1104,7 +1293,6 @@
         <item quantity="other">%1$d Objekte</item>
     </plurals>
     <string name="world_outfit_lookbook_pin_action">Outfit anheften</string>
-    <string name="world_outfit_lookbook_refresh_thumb_action">Vorschaubild aktualisieren</string>
     <string name="world_outfit_lookbook_remove">Entfernen</string>
     <string name="world_outfit_lookbook_search_cd">Outfits durchsuchen</string>
     <string name="world_outfit_lookbook_thumb_unavailable">Kein Ansichtsfenster-Schnappschuss für ein Vorschaubild verfügbar.</string>
@@ -1117,14 +1305,19 @@
     <string name="world_parcel_section_rights_flags">Parzellenrechte &amp; Optionen</string>
     <string name="world_parcel_section_terraform_brush">Terraform-Pinsel (um Avatar)</string>
     <string name="world_perf_overlay_hide_cd">Leistungsmonitor-Overlay ausblenden</string>
+    <string name="world_phototools_aperture_label">Blende (f-Stop)</string>
     <string name="world_phototools_atmosphere_aurora">Atmosphäre und Aurora</string>
     <string name="world_phototools_aurora_dynamic_weather">Aurora Dynamisches Wetter</string>
     <string name="world_phototools_bloom_strength">Bloom-Stärke</string>
     <string name="world_phototools_camera_preset_name">Name der Kameravoreinstellung</string>
     <string name="world_phototools_camera_roll">Kamerarolle</string>
     <string name="world_phototools_cinematic_look_studio">Kino-Look &amp; Studio</string>
+    <string name="world_phototools_contrast_label">Kontrast</string>
     <string name="world_phototools_delete_look">Look löschen</string>
+    <string name="world_phototools_delete_preset">Voreinstellung löschen</string>
     <string name="world_phototools_dof_bokeh_title">Tiefenschärfe (Bokeh)</string>
+    <string name="world_phototools_exposure_label">Belichtung</string>
+    <string name="world_phototools_focus_distance_label">Fokusdistanz</string>
     <string name="world_phototools_fog_density">Nebeldichte</string>
     <string name="world_phototools_force_sky_aurora_preview">Force Sky Aurora Vorschau</string>
     <string name="world_phototools_fov">Sichtfeld (FOV)</string>
@@ -1139,6 +1332,8 @@
     <string name="world_phototools_look_name">Look-Name</string>
     <string name="world_phototools_midtones">Mitteltöne</string>
     <string name="world_phototools_overwrite_preset">Voreinstellung überschreiben</string>
+    <string name="world_phototools_panel_subtitle">EEP-Beleuchtung · Kamera-Rig · 2D- &amp; 360°-Aufnahmen</string>
+    <string name="world_phototools_panel_title">Phototools-Studio</string>
     <string name="world_phototools_precipitation_intensity">Niederschlagsintensität</string>
     <string name="world_phototools_quality_aa_label">Kantenglättung</string>
     <string name="world_phototools_quality_battery_saver_note">SSAO, TAA und SSR werden angehalten, während Battery Saver aktiv ist.</string>
@@ -1149,6 +1344,7 @@
     <string name="world_phototools_quality_ssr_title">Screen-Space-Reflexionen (SSR)</string>
     <string name="world_phototools_reset_cam">Cam zurücksetzen</string>
     <string name="world_phototools_reset_look">Look zurücksetzen</string>
+    <string name="world_phototools_saturation_label">Sättigung</string>
     <string name="world_phototools_save_look">Look speichern</string>
     <string name="world_phototools_save_preset">Voreinstellung speichern</string>
     <string name="world_phototools_saved_camera_presets">Gespeicherte Kamera Presets</string>
@@ -1159,6 +1355,15 @@
     <string name="world_phototools_shadows">Tiefen</string>
     <string name="world_phototools_sky_aurora">Polarlicht</string>
     <string name="world_phototools_sky_env_locked_rlva">Sky &amp; Environment Edits gesperrt von RLVa (@setenv=n)</string>
+    <string name="world_phototools_studio_light_color_temperature">Farbtemperatur des Studiolichts</string>
+    <string name="world_phototools_studio_light_intensity">Studiolicht-Intensität</string>
+    <string name="world_phototools_studio_light_placement_fill">Aufhelllicht</string>
+    <string name="world_phototools_studio_light_placement_front">Frontlicht</string>
+    <string name="world_phototools_studio_light_placement_key">Hauptlicht</string>
+    <string name="world_phototools_studio_light_placement_overhead">Deckenlicht</string>
+    <string name="world_phototools_studio_light_summary">Nur lokales Porträtlicht — wird nie ans Grid gesendet</string>
+    <string name="world_phototools_studio_light_thermal_cap">Der Wärmeschutz begrenzt das Studiolicht auf %1$d cd.</string>
+    <string name="world_phototools_studio_light_title">Studiolicht</string>
     <string name="world_phototools_studio_portrait_backdrop">Studio-Porträt &amp; Hintergrund</string>
     <string name="world_phototools_sun_azimuth">Sonnenazimut</string>
     <string name="world_phototools_sun_elevation">Sonnenhöhe</string>
@@ -1180,6 +1385,7 @@
     <string name="world_places_action_share_slurl">QR anzeigen / SLurl kopieren</string>
     <string name="world_places_action_show_on_map">Auf Karte zeigen</string>
     <string name="world_places_clear_history">Klare Geschichte</string>
+    <string name="world_places_close_cd">Orte schließen</string>
     <string name="world_places_create_landmark_cd">Landmarke hier erstellen</string>
     <string name="world_places_delete_landmark_message">„%1$s“ in den Papierkorb verschieben?</string>
     <string name="world_places_delete_landmark_permanent_message">\"%1$s\" dauerhaft löschen?</string>
@@ -1212,7 +1418,6 @@
     <string name="world_places_landmark_updated">Landmarke aktualisiert</string>
     <string name="world_places_no_favorites_chip">Pin Favoriten in Orten</string>
     <string name="world_places_preview_world_map_cd">Auf Weltkarte anzeigen</string>
-    <string name="world_places_save_here">Hier speichern</string>
     <string name="world_places_slurl_copied">SLurl in die Zwischenablage kopiert</string>
     <string name="world_places_tab_destinations">Reiseziele</string>
     <string name="world_places_tab_favorites">Favoriten</string>
@@ -1221,17 +1426,83 @@
     <string name="world_planet_leave">Verlassen</string>
     <string name="world_planet_leave_confirm_message">%1$s verlassen und zum Anmeldebildschirm zurückkehren?</string>
     <string name="world_planet_leave_confirm_title">Welt verlassen?</string>
+    <plurals name="world_poser_bones_posed_locally">
+        <item quantity="one">%1$d Knochen lokal posiert</item>
+        <item quantity="other">%1$d Knochen lokal posiert</item>
+    </plurals>
+    <string name="world_poser_capture_camera_denied">Kameraberechtigung abgelehnt. Du kannst weiterhin eine Pose aus einem Foto erfassen.</string>
+    <string name="world_poser_capture_camera_hint">Erfasse den ganzen Körper oder Oberkörper im Bild und tippe dann auf Bild aufnehmen.</string>
+    <string name="world_poser_capture_camera_live">Live-Kamera</string>
+    <string name="world_poser_capture_camera_unavailable">Kamerahardware ist auf diesem Gerät nicht verfügbar. Wähle stattdessen ein Foto.</string>
+    <string name="world_poser_capture_dialog_subtitle">Die gesamte Posenerkennung läuft ausschließlich auf dem Gerät. Kamerabilder und Orientierungspunkte werden niemals über das Netzwerk gesendet.</string>
+    <string name="world_poser_capture_dialog_title">Pose erfassen</string>
+    <string name="world_poser_capture_frame_action">Bild aufnehmen</string>
+    <plurals name="world_poser_capture_landmarks_detected">
+        <item quantity="one">%1$d Orientierungspunkt erkannt · %2$s</item>
+        <item quantity="other">%1$d Orientierungspunkte erkannt · %2$s</item>
+    </plurals>
+    <string name="world_poser_capture_no_pose">Keine eindeutige Körperpose erkannt. Versuche besseres Licht oder eine vollständigere Ansicht der Person.</string>
+    <string name="world_poser_capture_pick_photo">Foto auswählen</string>
+    <string name="world_poser_capture_pose_action">Pose erfassen</string>
+    <string name="world_poser_capture_processing">3D-Posenpunkte werden erkannt…</string>
+    <plurals name="world_poser_capture_success">
+        <item quantity="one">%1$d Gelenk aus der Posenerfassung angewendet (tippe auf Rückgängig zum Zurücksetzen).</item>
+        <item quantity="other">%1$d Gelenke aus der Posenerfassung angewendet (tippe auf Rückgängig zum Zurücksetzen).</item>
+    </plurals>
     <string name="world_poser_confirm_delete_preset_message">Entfernt dauerhaft die gespeicherte benutzerdefinierte Pose-Preset \"%1$s\".</string>
     <string name="world_poser_confirm_delete_preset_title">Pose Preset löschen?</string>
     <string name="world_poser_delete_preset_cd">Vorlage %1$s löschen</string>
     <string name="world_poser_enable_local_title">Lokalen Poser aktivieren</string>
+    <string name="world_poser_export_anim_action">.anim exportieren</string>
+    <string name="world_poser_export_failed">.anim-Datei konnte nicht exportiert werden: %1$s</string>
+    <plurals name="world_poser_export_success">
+        <item quantity="one">Validierte .anim v1.0-Datei exportiert (%1$d Gelenk).</item>
+        <item quantity="other">Validierte .anim v1.0-Datei exportiert (%1$d Gelenke).</item>
+    </plurals>
+    <string name="world_poser_invalid_pose">Ungültige Pose</string>
+    <string name="world_poser_joint_pitch">%1$s Neigen</string>
+    <string name="world_poser_joint_roll">%1$s Rollen</string>
+    <string name="world_poser_joint_yaw">%1$s Gieren</string>
     <string name="world_poser_mirror_lr_summary">Wendet symmetrisches Gieren/Rollen auf gepaarte Gliedmaßen an.</string>
     <string name="world_poser_mirror_lr_title">Links ↔ Rechts spiegeln</string>
+    <string name="world_poser_override_joints_summary">Überschreibt Avatar-Gelenke für Fotografie</string>
+    <plurals name="world_poser_panel_subtitle_active">
+        <item quantity="one">%1$d Knochen aktiv · Lokale Vorschau</item>
+        <item quantity="other">%1$d Knochen aktiv · Lokale Vorschau</item>
+    </plurals>
+    <string name="world_poser_panel_subtitle_idle">Live-Gelenkanpassungen &amp; Voreinstellungen</string>
+    <string name="world_poser_panel_title">Avatar-Poser-Studio</string>
+    <string name="world_poser_publish_anim_action">Animation veröffentlichen</string>
+    <plurals name="world_poser_publish_anim_summary">
+        <item quantity="one">%1$d Gelenk · Priorität %2$d · %3$s · %4$d Bytes</item>
+        <item quantity="other">%1$d Gelenke · Priorität %2$d · %3$s · %4$d Bytes</item>
+    </plurals>
+    <string name="world_poser_publish_confirm_action">Bestätigen &amp; hochladen (%1$s)</string>
+    <string name="world_poser_publish_confirm_body">\"%1$s\" für %2$s in deinen Inventarordner Animationen hochladen?</string>
+    <string name="world_poser_publish_confirm_title">Gebühr für Animations-Upload bestätigen</string>
+    <string name="world_poser_publish_dialog_title">Posen-Animation veröffentlichen</string>
+    <string name="world_poser_publish_ease_in_label">Einblenden (s)</string>
+    <string name="world_poser_publish_ease_out_label">Ausblenden (s)</string>
+    <string name="world_poser_publish_hand_pose_label">Handpose</string>
+    <string name="world_poser_publish_loop_summary">Hält die statische Pose in der Welt dauerhaft aktiv.</string>
+    <string name="world_poser_publish_loop_title">Statische Pose wiederholen</string>
+    <string name="world_poser_publish_looping">Schleife</string>
+    <string name="world_poser_publish_name_label">Animationsname</string>
+    <string name="world_poser_publish_one_shot">Einmalig</string>
+    <string name="world_poser_publish_play_after_summary">Deaktiviert die lokale Vorschau-Überschreibung und spielt die hochgeladene Animation über AgentAnimation ab.</string>
+    <string name="world_poser_publish_play_after_title">Nach dem Hochladen in der Welt abspielen</string>
+    <string name="world_poser_publish_priority_label">Animationspriorität (0–6)</string>
+    <string name="world_poser_publish_quoting">L$-Gebührenangebot vom Server wird angefordert…</string>
+    <string name="world_poser_publish_request_quote">Gebühr abfragen</string>
+    <string name="world_poser_publish_success">\"%1$s\" wurde in das Inventar Animationen hochgeladen.</string>
+    <string name="world_poser_publish_success_playing">\"%1$s\" wurde in Animationen hochgeladen und in der Welt gestartet.</string>
+    <string name="world_poser_publish_uploading">.anim wird in Animationen hochgeladen…</string>
     <string name="world_poser_reset_all_undo">Zurücksetzen aller posierten Avatarknochen</string>
     <string name="world_poser_reset_joint_chip">Gelenk zurücksetzen</string>
     <string name="world_poser_save">Speichern</string>
     <string name="world_poser_save_pose_name">Posennamen speichern</string>
     <string name="world_poser_section_body_group_joint">Körpergruppe &amp; Gelenk</string>
+    <string name="world_poser_section_publish_capture">Veröffentlichen, Exportieren &amp; Erfassen</string>
     <string name="world_poser_section_quick_presets">Schnellposen-Vorlagen</string>
     <string name="world_prim_local_scale_summary">ID %1$d · (%2$d, %3$d, %4$d) · Größe %5$s×%6$s×%7$s</string>
     <string name="world_quick_prefs_audio_camera">Kamera</string>
@@ -1242,7 +1513,6 @@
     <string name="world_quick_prefs_audio_section">Audio &amp; Signaltöne</string>
     <string name="world_quick_prefs_audio_ui_chimes">UI-Klänge</string>
     <string name="world_quick_prefs_audio_world">Welt</string>
-    <string name="world_quick_prefs_auto_response">Auto-Antwort</string>
     <string name="world_quick_prefs_avatar_nameplates">Avatar-Namensschilder</string>
     <string name="world_quick_prefs_ban_lines_collision">Bei Kollision</string>
     <string name="world_quick_prefs_ban_lines_hide">Ausblenden</string>
@@ -1250,6 +1520,8 @@
     <string name="world_quick_prefs_ban_lines_title">Bannlinien</string>
     <string name="world_quick_prefs_battery_saver_30fps">Energiesparmodus (30 FPS)</string>
     <string name="world_quick_prefs_camera_motion_section">Kamerabewegung</string>
+    <string name="world_quick_prefs_disable_camera_constraints_summary">Bis zu 496 m zoomen und Simulatorbarrieren umgehen. RLVa-Sperren gelten weiterhin.</string>
+    <string name="world_quick_prefs_disable_camera_constraints_title">Kamerabeschränkungen deaktivieren</string>
     <string name="world_quick_prefs_double_tap_land_section">Doppeltippen auf Gelände</string>
     <string name="world_quick_prefs_double_tap_land_summary">Tippe doppelt auf offenes Gelände oder Oberflächen in der 3D-Ansicht, um zu gehen oder lokal zu teleportieren</string>
     <string name="world_quick_prefs_graphics_perf">Grafik &amp; Leistung</string>
@@ -1259,8 +1531,11 @@
     <string name="world_quick_prefs_gyro_unavailable">Rotationssensor auf diesem Gerät nicht verfügbar</string>
     <string name="world_quick_prefs_hover_text">Schwebetext</string>
     <string name="world_quick_prefs_joystick_horizontal_section">Joystick horizontal</string>
+    <string name="world_quick_prefs_labels_hidden_by_privacy_shield">Bei aktivem Datenschutzschild ausgeblendet (gespeicherte Einstellung bleibt erhalten)</string>
     <string name="world_quick_prefs_labels_section">Beschriftungen &amp; Namensschilder</string>
     <string name="world_quick_prefs_land_owners">Landeigentümer</string>
+    <string name="world_quick_prefs_max_avatar_complexity_label">Max. Avatar-Komplexität</string>
+    <string name="world_quick_prefs_panel_title">Schnelleinstellungen</string>
     <string name="world_quick_prefs_parcel_section">Land &amp; Parzellen</string>
     <string name="world_quick_prefs_presence_auto_response">Automatische Antwort</string>
     <string name="world_quick_prefs_privacy_section">Datenschutz</string>
@@ -1289,21 +1564,66 @@
     <string name="world_radial_pie_state_rlva_blocked">Durch RLVa gesperrt</string>
     <string name="world_radial_pie_state_unavailable">Nicht verfügbar</string>
     <string name="world_rlva_locked_state">Durch RLVa gesperrt</string>
-    <string name="world_script_dialog_byte_count">%1$d von %2$d Bytes</string>
+    <string name="world_script_debug_action_clear_all_cd">Alle Skript-Debug-Protokolle löschen</string>
+    <string name="world_script_debug_action_clear_tab">Tab leeren</string>
+    <string name="world_script_debug_action_copy">Kopieren</string>
+    <string name="world_script_debug_action_inspect">Inspizieren</string>
+    <string name="world_script_debug_action_mute">Stumm</string>
+    <string name="world_script_debug_all_tab">Alle (%1$d)</string>
+    <string name="world_script_debug_badge_cd">%1$s Skriptfehler (%2$d)</string>
+    <string name="world_script_debug_clear_on_close">Beim Schließen leeren</string>
+    <string name="world_script_debug_coords">(%1$d, %2$d, %3$d)</string>
+    <string name="world_script_debug_copied_feedback">In die Zwischenablage kopiert</string>
+    <string name="world_script_debug_copy_line_cd">Fehlerzeile kopieren</string>
+    <string name="world_script_debug_empty_body">LSL-Laufzeitfehler und DEBUG_CHANNEL-Warnungen erscheinen hier statt im lokalen Chat.</string>
+    <string name="world_script_debug_empty_title">Keine Skriptfehler</string>
+    <string name="world_script_debug_hud_chip">Skript-Debug</string>
+    <string name="world_script_debug_hud_chip_cd">Skript-Debug (%1$d)</string>
+    <string name="world_script_debug_mirror_local_chat">In lokalen Chat spiegeln</string>
+    <string name="world_script_debug_out_of_scene_hint">Objekt befindet sich nicht mehr in der aktiven Szene</string>
+    <string name="world_script_debug_title">Skript-Debug</string>
+    <plurals name="world_script_dialog_byte_count">
+        <item quantity="one">%1$d von %2$d Byte</item>
+        <item quantity="other">%1$d von %2$d Bytes</item>
+    </plurals>
     <string name="world_shared_media_action_details">Einzelheiten</string>
     <string name="world_shared_media_action_focus">Schwerpunkt</string>
     <string name="world_shared_media_action_open_external">Offene Außenstelle</string>
+    <string name="world_shared_media_action_retry">Erneut versuchen</string>
     <string name="world_shared_media_badge_status">F%1$d · %2$s</string>
     <string name="world_shared_media_chip_label">Medien</string>
     <string name="world_shared_media_details_heading">Objekt &amp; Medien Details</string>
+    <string name="world_shared_media_dismiss_banner_cd">Statushinweis schließen</string>
+    <string name="world_shared_media_error_navigation_blocked">Die Navigation wurde durch die Medienberechtigungen oder die Zulassungsliste dieses Objekts blockiert.</string>
+    <string name="world_shared_media_error_navigation_disabled">Die Navigation ist durch die Medienberechtigungen dieses Objekts deaktiviert.</string>
+    <string name="world_shared_media_error_no_browser">Keine Browser-App zum Öffnen dieses Links verfügbar.</string>
+    <string name="world_shared_media_error_non_public_address">Diese Medienadresse wurde blockiert, da sie auf ein privates oder lokales Netzwerk verweist.</string>
+    <string name="world_shared_media_error_page_load_failed">Diese Seite konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.</string>
+    <string name="world_shared_media_error_playback_denied">Die Wiedergabesteuerung ist durch die Berechtigungen dieses Objekts eingeschränkt.</string>
+    <string name="world_shared_media_error_touch_rlva">Berühren ist durch RLVa über %1$.1f m hinaus gesperrt.</string>
+    <string name="world_shared_media_error_unsupported_scheme">Dieser Link verwendet einen nicht unterstützten Adresstyp und wurde blockiert.</string>
+    <string name="world_shared_media_error_video_generic">Dieser Medienstream konnte nicht abgespielt werden. Tippe auf „Erneut versuchen“.</string>
+    <string name="world_shared_media_error_video_http_auth">Für diesen Medienstream ist eine Berechtigung erforderlich oder der Zugriff wurde verweigert (HTTP %1$d).</string>
+    <string name="world_shared_media_error_video_http_not_found">Dieser Medienstream wurde nicht gefunden (HTTP %1$d).</string>
+    <string name="world_shared_media_error_video_http_other">Dieser Medienstream ist derzeit nicht verfügbar (HTTP %1$d).</string>
+    <string name="world_shared_media_error_video_http_server">Der Medienserver hat derzeit ein Problem (HTTP %1$d). Tippe auf „Erneut versuchen“.</string>
+    <string name="world_shared_media_error_video_network">Verbindung zum Medienstream fehlgeschlagen. Prüfe dein Netzwerk und tippe auf „Erneut versuchen“.</string>
+    <string name="world_shared_media_error_video_timeout">Zeitüberschreitung beim Medienstream. Prüfe deine Verbindung und tippe auf „Erneut versuchen“.</string>
+    <string name="world_shared_media_error_video_unsupported_format">Dieses Medienformat wird auf deinem Gerät nicht unterstützt. Versuche, es extern zu öffnen.</string>
+    <string name="world_shared_media_error_whitelist_bounce">Dieser Link ist in der Medien-Zulassungsliste des Objekts nicht erlaubt. Rückkehr zur zulässigen Seite.</string>
     <string name="world_shared_media_face_chip">Gesicht %1$d</string>
     <string name="world_shared_media_forward_cd">Vorwärts</string>
     <string name="world_shared_media_hud_subtitle">Eigentümer: %1$s · HUD · Gesicht %2$d</string>
     <string name="world_shared_media_live">LEBEND</string>
     <string name="world_shared_media_no_url">Keine Medien-URL konfiguriert auf Face %1$d</string>
     <string name="world_shared_media_probing">Medien untersuchen…</string>
+    <string name="world_shared_media_recovery_video_title">Videowiedergabe unterbrochen</string>
+    <string name="world_shared_media_recovery_webview_body">Der Web-Renderer wurde unerwartet geschlossen. Tippe auf „Erneut versuchen“, um die Seite neu zu laden.</string>
+    <string name="world_shared_media_recovery_webview_title">Webansicht reagiert nicht mehr</string>
+    <string name="world_shared_media_reload_cd">Medien neu laden</string>
     <string name="world_shared_media_scrubber_cd">Position der Medienwiedergabe</string>
     <string name="world_shared_media_scrubber_state">%1$s von %2$s</string>
+    <string name="world_shared_media_status_touched_face">Fläche %1$d berührt.</string>
     <string name="world_shared_media_subtitle">Eigentümer: %1$s · %2$.1f m · Gesicht %3$d</string>
     <string name="world_shared_media_unsupported">Nicht unterstützter Medientyp</string>
     <string name="world_shared_media_url_label">Medien-URL</string>
@@ -1311,20 +1631,28 @@
     <string name="world_shared_media_video_cd">Videoplayer für geteilte Medien</string>
     <string name="world_shared_media_webview_cd">Webseite für geteilte Medien</string>
     <string name="world_slider_milestone_cd">Markierung %1$s</string>
-    <string name="world_sound_active_nearby_sound_sources">Aktive nahe gelegene Soundquellen</string>
+    <string name="world_sound_3d_ambient_summary">Entfernungsabfall + konstantes Stereo-Panning; Hybrid-Engine spielt kurze Effekte und 10–30-s-Umgebungsschleifen.</string>
+    <string name="world_sound_3d_volume_label">Lautstärke für 3D-Objekte und Umgebung</string>
     <string name="world_sound_clear_sounds">Klare Klänge</string>
     <string name="world_sound_clear_streams">Klare Ströme</string>
     <string name="world_sound_close_player">Enger Spieler</string>
+    <string name="world_sound_custom_override_url">Eigener Stream: %1$s</string>
     <string name="world_sound_custom_stream_url_override_optional">Eigene Stream-URL überschreiben (optional)</string>
+    <string name="world_sound_disk_caches_panel_subtitle">Gesamtbudget: %1$s (bis zu 100 GB in Einstellungen)</string>
+    <string name="world_sound_disk_caches_panel_title">Sound- &amp; Streaming-Festplattencaches</string>
+    <string name="world_sound_ears_avatar_summary">3D-Panning folgt Position &amp; Blickrichtung deines Avatars</string>
+    <string name="world_sound_ears_camera_summary">3D-Panning folgt Position &amp; Blickrichtung deiner Kamera</string>
     <string name="world_sound_enter_an_http_or_https">Geben Sie eine http:// oder https://stream-URL ein.</string>
     <string name="world_sound_explorer_blacklist_perm">Dauerhaft sperren</string>
     <string name="world_sound_explorer_blacklist_temp">Für Sitzung sperren</string>
     <string name="world_sound_explorer_blacklisted">Gesperrt</string>
     <string name="world_sound_explorer_category_avatar">Avatar</string>
     <string name="world_sound_explorer_category_object">Objekt</string>
+    <string name="world_sound_explorer_collapse_details">Details einklappen</string>
     <string name="world_sound_explorer_copy_uuid">Ton-UUID kopieren</string>
     <string name="world_sound_explorer_empty">Keine aktuellen Töne in dieser Region aufgezeichnet.</string>
     <string name="world_sound_explorer_empty_filtered">Keine Töne entsprechen dem aktuellen Filter.</string>
+    <string name="world_sound_explorer_expand_details">Details ausklappen</string>
     <string name="world_sound_explorer_filter_all">Alle</string>
     <string name="world_sound_explorer_filter_avatars">Avatare</string>
     <string name="world_sound_explorer_filter_objects">Objekte</string>
@@ -1340,12 +1668,32 @@
     <string name="world_sound_explorer_stop">Stoppen</string>
     <string name="world_sound_explorer_stop_all">Alle Töne stoppen</string>
     <string name="world_sound_explorer_stop_locally">Lokal stoppen</string>
-    <string name="world_sound_explorer_summary">%1$d aktiv · %2$d protokolliert</string>
+    <plurals name="world_sound_explorer_summary">
+        <item quantity="one">%1$d aktiv · %2$d protokolliert</item>
+        <item quantity="other">%1$d aktiv · %2$d protokolliert</item>
+    </plurals>
     <string name="world_sound_explorer_title">Ton-Explorer</string>
     <string name="world_sound_head_tracked_spatial_audio">Kopfverfolgtes Raumklang-Audio</string>
+    <plurals name="world_sound_local_3d_panel_subtitle_active">
+        <item quantity="one">%1$d aktiver Kanal · Kurz- &amp; 30-s-Schleifen</item>
+        <item quantity="other">%1$d aktive Kanäle · Kurz- &amp; 30-s-Schleifen</item>
+    </plurals>
+    <string name="world_sound_local_3d_panel_title">Lokale 3D-Klänge in der Welt</string>
     <string name="world_sound_local_sounds">Lokale Sounds: %1$s / %2$s</string>
+    <string name="world_sound_media_kind_audio">Audio</string>
+    <string name="world_sound_media_kind_video_or_web">Video oder Webseite</string>
+    <string name="world_sound_media_meta_loops">%1$s · Schleife</string>
+    <string name="world_sound_music_volume_label">Musikstream-Lautstärke</string>
     <string name="world_sound_mute_world_audio">Welt-Audio stummschalten</string>
+    <string name="world_sound_no_music_stream_hint">Diese Parzelle hat keine Musikstream-URL. Gib unten einen eigenen Stream ein, um jederzeit zu hören.</string>
     <string name="world_sound_open_externally">Extern offen</string>
+    <string name="world_sound_parcel_media_none_subtitle">Keine auf der Parzelle</string>
+    <string name="world_sound_parcel_media_panel_title">Parzellenmedien (Audio &amp; Video)</string>
+    <string name="world_sound_parcel_media_volume_label">Parzellenmedien-Lautstärke</string>
+    <string name="world_sound_parcel_music_title">Parzellenmusik &amp; Live-Radio</string>
+    <string name="world_sound_parcel_stream_url">Parzellenstream: %1$s</string>
+    <string name="world_sound_parcel_video_stream_title">Parzellen-Videostream</string>
+    <string name="world_sound_play_media">Medien abspielen</string>
     <string name="world_sound_play_stream">Stream abspielen</string>
     <string name="world_sound_region_command">Kommandobereich Region: %1$s</string>
     <string name="world_sound_region_command_at_seconds">\" bei %1$.0f s\"</string>
@@ -1359,8 +1707,10 @@
     <string name="world_sound_state_playing">Spielen</string>
     <string name="world_sound_state_stopped">Halt</string>
     <string name="world_sound_stereo_test">Stereo-Test L→R</string>
+    <string name="world_sound_stop_media">Medien stoppen</string>
     <string name="world_sound_stream_status">Stream-Status: %1$s</string>
     <string name="world_sound_streaming_media">Streaming-Medien: %1$s / %2$s</string>
+    <string name="world_sound_texture_only_no_url">(nur Textur, keine URL)</string>
     <string name="world_sound_this_parcel_has_no_media">Dieses Paket hat keinen Media Stream.</string>
     <string name="world_sound_unmute_world_audio">Welt-Audio einschalten</string>
     <string name="world_sound_use_parcel_stream">Parzellenstrom verwenden</string>
@@ -1370,6 +1720,14 @@
     <string name="world_sound_world_master_note">Schaltet 3D-Sound, Parzellenmusik und Parzellenmedien stumm. UI-Töne bleiben unabhängig.</string>
     <string name="world_sound_world_master_percent">Welt-Master %1$d%%</string>
     <string name="world_sound_world_master_volume">Welt-Master-Lautstärke</string>
+    <string name="world_teleport_destination_fallback">Ziel</string>
+    <string name="world_teleport_failed_destination">Teleport fehlgeschlagen · %1$s</string>
+    <string name="world_teleport_history_empty">Noch keine Orte besucht</string>
+    <plurals name="world_teleport_history_recent_summary">
+        <item quantity="one">%1$d kürzlich · %2$s</item>
+        <item quantity="other">%1$d kürzlich · %2$s</item>
+    </plurals>
+    <string name="world_teleporting_to_destination">Teleportiere nach %1$s</string>
     <string name="world_theater_mode_cd">3D-Welt im Kinomodus auf externem Display anzeigen</string>
     <string name="world_theater_mode_chip">Kino</string>
     <string name="world_tool_dock_collapse">Kollaps-Werkzeugtafel</string>
@@ -1378,6 +1736,7 @@
     <string name="world_tool_dock_detent_peek">Kopfzeilen-Vorschau</string>
     <string name="world_tool_dock_drag_handle_cd">Größe der angedockten Werkzeugleiste ändern</string>
     <string name="world_tool_dock_expand">Werkzeugleiste erweitern</string>
+    <string name="world_tools_animation_explorer">Animations-Explorer</string>
     <string name="world_tools_avatar_health">Avatar-Status</string>
     <string name="world_tools_category_avatar_appearance">Avatar &amp; Aussehen</string>
     <string name="world_tools_category_camera_photo">Kamera &amp; Foto</string>
@@ -1400,7 +1759,6 @@
     <string name="world_tools_quick_routines">Schnellroutinen</string>
     <string name="world_tools_quick_touch">Schnell-Berühren</string>
     <string name="world_tools_rlva_count">RLVa (%1$d)</string>
-    <string name="world_tools_section_daily">Täglich In-World</string>
     <string name="world_tools_section_more">Offen in Mehr</string>
     <string name="world_tools_section_safety">Sicherheit &amp; Integrationen</string>
     <string name="world_tools_sheet_title">Weltweite Werkzeuge</string>

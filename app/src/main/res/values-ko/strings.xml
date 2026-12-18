@@ -168,8 +168,10 @@
     <string name="group_action_unban">차단 해제</string>
     <string name="group_active_role_label">활동 역할</string>
     <string name="group_assign_roles_empty">그룹 역할 불러오는 중…</string>
+    <string name="group_assign_roles_failed">구성원 역할을 업데이트하지 못했습니다.</string>
     <string name="group_assign_roles_locked_everyone">모든 멤버의 기본 역할</string>
     <string name="group_assign_roles_locked_owner">소유자 역할은 여기에서 제거할 수 없습니다</string>
+    <string name="group_assign_roles_rejected">역할 변경 사항을 적용할 수 없습니다.</string>
     <string name="group_assign_roles_save">역할 저장</string>
     <string name="group_assign_roles_subtitle">이 멤버에게 할당된 역할을 전환합니다.</string>
     <string name="group_assign_roles_title">역할 할당 · %1$s</string>
@@ -215,6 +217,7 @@
     <string name="group_create_submit">검토 및 만들기</string>
     <string name="group_create_title">그룹 만들기</string>
     <string name="group_edit_info_save">정보 저장</string>
+    <string name="group_edit_info_save_failed">그룹 정보를 저장하지 못했습니다.</string>
     <string name="group_edit_info_title">%1$s 편집</string>
     <string name="group_eject_confirm_action">Eject 회원</string>
     <string name="group_eject_confirm_body">이것은 %2$s에서 %1$s를 즉각 제거할 것입니다.</string>
@@ -227,6 +230,7 @@
     <string name="group_filter_roles_cd">필터 멤버 by 역할</string>
     <string name="group_filter_roles_state_active">%1$s 필터 적용됨</string>
     <string name="group_invite_candidates_empty">친구를 선택, 가까운 아바타, 또는 이름으로 검색.</string>
+    <string name="group_invite_failed">그룹 초대를 보내지 못했습니다.</string>
     <string name="group_invite_role_everyone">- 한국어</string>
     <string name="group_invite_role_label">역할 할당</string>
     <string name="group_invite_search_action">검색</string>
@@ -288,7 +292,6 @@
     <string name="group_members_loading">로드 멤버 roster …</string>
     <string name="group_membership_default_title">그룹 회원</string>
     <string name="group_meta_summary">%1$s · %2$s · %3$s</string>
-    <string name="group_mute_chip_cd">그룹 채팅 음소거 또는 일시 중지</string>
     <string name="group_mute_chip_label">음소거</string>
     <string name="group_mute_option_15m">15분 일시 중지</string>
     <string name="group_mute_option_1h">1시간 일시 중지</string>
@@ -302,6 +305,8 @@
     <string name="group_mute_status_until_relog">재로그인까지</string>
     <string name="group_notice_attachment_picker_close_cd">첨부 파일 선택기 닫기</string>
     <string name="group_notice_attachment_picker_title">인벤토리 항목 첨부</string>
+    <string name="group_notice_load_failed">공지 본문을 불러올 수 없습니다.</string>
+    <string name="group_notice_load_timeout">공지 불러오기 시간이 초과되었습니다.</string>
     <string name="group_post_notice_attachment_label">Inventory 부착 (선택 사항)</string>
     <string name="group_post_notice_attachment_none">ᄋᄋᄋ</string>
     <string name="group_post_notice_body">메시지</string>
@@ -310,6 +315,7 @@
     <string name="group_post_notice_no_items">첫 번째 Inventory를 사용하여 첨부 가능한 항목을로드하십시오.</string>
     <string name="group_post_notice_pick_attachment">제품 선택</string>
     <string name="group_post_notice_send">공지사항</string>
+    <string name="group_post_notice_send_failed">그룹 공지를 보내지 못했습니다.</string>
     <string name="group_post_notice_subject">제목</string>
     <string name="group_post_notice_title">포스트 그룹 공지</string>
     <string name="group_pref_mute_chat">그룹 채팅 음소거</string>
@@ -324,6 +330,7 @@
     <string name="group_pref_receive_notices_desc">이 그룹에서 들어오는 알림 및 첨부 파일을 전달하십시오.</string>
     <string name="group_pref_show_in_profile">자주 묻는 질문</string>
     <string name="group_pref_show_in_profile_desc">이 그룹은 거주지 프로파일에 공개합니다.</string>
+    <string name="group_preference_update_failed">그룹 환경설정을 업데이트하지 못했습니다.</string>
     <string name="group_preferences_subtitle">이 그룹에 대한 알림 및 프로필 목록 관리</string>
     <string name="group_preferences_title">계정 설정</string>
     <string name="group_role_abilities_heading">권한</string>
@@ -335,6 +342,8 @@
     <string name="group_role_delete_confirm_action">역할 삭제</string>
     <string name="group_role_delete_confirm_body">%2$s에서 %1$s 역할이 영구적으로 제거됩니다.</string>
     <string name="group_role_delete_confirm_title">%1$s을(를) 삭제하시겠습니까?</string>
+    <string name="group_role_delete_failed">그룹 역할을 삭제하지 못했습니다.</string>
+    <string name="group_role_delete_rejected">이 역할은 삭제할 수 없습니다.</string>
     <string name="group_role_description_label">설명</string>
     <string name="group_role_editor_create_title">새 역할</string>
     <string name="group_role_editor_edit_title">역할 편집</string>
@@ -345,12 +354,17 @@
     <string name="group_role_name_required">저장하기 전에 역할 이름을 입력하세요.</string>
     <string name="group_role_owners_locked_hint">소유자 역할 권한은 Second Life에서 관리하며 제거할 수 없습니다.</string>
     <string name="group_role_save">역할 저장</string>
+    <string name="group_role_save_failed">그룹 역할을 저장하지 못했습니다.</string>
     <string name="group_role_title_label">역할 칭호</string>
+    <string name="group_role_title_load_failed">역할 칭호를 불러올 수 없습니다.</string>
+    <string name="group_role_title_load_timeout">역할 칭호 불러오기 시간이 초과되었습니다.</string>
     <string name="group_role_title_loading">적재 가능 역할 제목 …</string>
     <string name="group_role_title_prefix">직함: %1$s</string>
     <string name="group_role_title_section">Active 역할 제목</string>
     <string name="group_roles_empty">이 그룹에 불러온 역할이 아직 없습니다.</string>
     <string name="group_roles_empty_hint">그룹에 가입하여 활성 그룹 역할과 직함을 확인하세요.</string>
+    <string name="group_roles_load_failed">그룹 역할을 불러올 수 없습니다.</string>
+    <string name="group_roles_load_timeout">그룹 역할 불러오기 시간이 초과되었습니다.</string>
     <string name="group_roles_loading_hint">%1$s의 역할이 아직 로드되지 않았습니다.</string>
     <string name="group_roles_panel_subtitle">역할 칭호, 설명 및 멤버 권한 관리</string>
     <string name="group_roles_panel_title">그룹 역할</string>
@@ -372,6 +386,7 @@
     <string name="group_tab_notices">의논하기</string>
     <string name="group_tab_overview">- 연혁</string>
     <string name="group_tab_roles">역할</string>
+    <string name="group_title_update_failed">그룹 칭호를 업데이트하지 못했습니다.</string>
     <string name="group_unban_failed">그룹 차단 목록에서 주민을 제거하지 못했습니다.</string>
     <string name="hover_height_decrease_cd">0.01 미터에 의하여 낮은 hover 고도</string>
     <string name="hover_height_increase_cd">0.01 미터에 의하여 hover 고도를 절상하십시오</string>
@@ -394,12 +409,15 @@
     <string name="inbound_share_from_app_label">%1$s에서 공유됨</string>
     <string name="inbound_share_login_dismiss_cd">대기 중인 작업 닫기</string>
     <string name="inbound_share_login_ready_direct_chat">로그인 후 공유 메시지가 채팅에 준비됩니다.</string>
+    <string name="inbound_share_login_ready_friend_im">로그인 직후 %1$s님과의 IM을 엽니다.</string>
+    <string name="inbound_share_login_ready_friend_profile">로그인 직후 %1$s님의 프로필을 엽니다.</string>
     <string name="inbound_share_login_ready_home">로그인 직후 홈으로 텔레포트합니다.</string>
     <string name="inbound_share_login_ready_image">로그인 후 업로드할 공유 사진 준비됨: %1$s</string>
     <plurals name="inbound_share_login_ready_image_batch">
         <item quantity="other">로그인 후 공유 사진 %1$d장을 업로드할 수 있습니다.</item>
     </plurals>
     <string name="inbound_share_login_ready_landmark">로그인 직후 %1$s(으)로 텔레포트합니다.</string>
+    <string name="inbound_share_login_ready_outfit">로그인 직후 %1$s 의상을 착용합니다.</string>
     <string name="inbound_share_login_ready_text">로그인 후 업로드할 공유 노트가 준비되었습니다.</string>
     <string name="inbound_share_login_ready_text_choose">로그인 후 공유 텍스트의 대상을 선택할 수 있습니다.</string>
     <string name="inbound_share_login_ready_texture_mode">로그인 후 텍스처 업로드 스튜디오가 열립니다.</string>
@@ -412,11 +430,19 @@
     <string name="inbound_share_sheet_close_cd">공유 시트 닫기</string>
     <string name="inbound_share_sheet_title">Linkpoint로 공유</string>
     <string name="inbound_share_text_banner">공유된 텍스트 · 노트카드 (.txt) 준비 완료</string>
+    <string name="inventory_action_change_thumbnail">썸네일 변경</string>
+    <string name="inventory_action_change_thumbnail_subtitle">동기화된 AISv3 썸네일 설정 또는 지우기</string>
+    <string name="inventory_action_cleanup_broken_links">깨진 링크 정리…</string>
+    <string name="inventory_action_cleanup_broken_links_subtitle">매달린 의상 또는 인벤토리 링크를 검사하고 제거합니다</string>
     <string name="inventory_action_copy_to_my_inventory">내 인벤토리로 복사…</string>
+    <string name="inventory_action_find_all_links">모든 링크 찾기</string>
+    <string name="inventory_action_find_all_links_subtitle">이 항목에 연결된 모든 의상과 폴더를 나열합니다</string>
     <string name="inventory_action_find_original">원본 찾기</string>
     <string name="inventory_action_find_original_subtitle">인벤토리의 원본 항목 또는 폴더로 이동</string>
     <string name="inventory_action_properties">의 특징</string>
     <string name="inventory_action_properties_subtitle">권한, 제작자 및 판매 설정</string>
+    <string name="inventory_action_replace_links">링크 교체…</string>
+    <string name="inventory_action_replace_links_subtitle">저장된 의상의 링크를 바꾸거나 삭제합니다</string>
     <string name="inventory_action_share">공유하기 …</string>
     <string name="inventory_action_share_disabled_link">발명 링크는 공유 할 수 없습니다</string>
     <string name="inventory_action_share_disabled_no_transfer">전송할 수 없습니다 — 공유할 수 없습니다</string>
@@ -605,6 +631,79 @@
     <string name="inventory_tab_recent">최근</string>
     <string name="inventory_tab_worn">착용 중</string>
     <string name="inventory_takeoff_failed">%1$s을(를) 벗을 수 없습니다. 다시 시도해 주세요.</string>
+    <string name="link_manager_action_clean_up">정리</string>
+    <string name="link_manager_affected_folders">영향을 받는 의상 및 폴더 (%1$d)</string>
+    <string name="link_manager_broken_reason_cycle">순환 링크</string>
+    <string name="link_manager_broken_reason_missing">원본 항목이 삭제되었거나 없음</string>
+    <string name="link_manager_broken_reason_null">빈 대상 UUID</string>
+    <string name="link_manager_cancel">취소</string>
+    <string name="link_manager_change">변경</string>
+    <string name="link_manager_choose_replacement">교체 항목 선택</string>
+    <string name="link_manager_choose_replacement_subtitle">기존 링크를 교체할 항목을 인벤토리에서 선택하세요</string>
+    <string name="link_manager_choose_source">원본 항목 선택</string>
+    <string name="link_manager_close_cd">링크 관리자 닫기</string>
+    <string name="link_manager_cof_skipped_note">현재 의상 폴더는 자동으로 건너뜁니다.</string>
+    <plurals name="link_manager_cof_skipped_note_with_count">
+        <item quantity="other">현재 의상 폴더는 자동으로 건너뜁니다(보호됨: %1$d).</item>
+    </plurals>
+    <string name="link_manager_confirm_delete_action">링크 삭제</string>
+    <plurals name="link_manager_confirm_delete_body">
+        <item quantity="other">선택한 링크 %1$d개를 영구적으로 삭제하시겠습니까? 원본 항목에는 영향을 주지 않으며 현재 의상 폴더는 건너뜁니다.</item>
+    </plurals>
+    <string name="link_manager_confirm_delete_title">선택한 링크를 삭제하시겠습니까?</string>
+    <plurals name="link_manager_delete_cta">
+        <item quantity="other">링크 %1$d개 삭제</item>
+    </plurals>
+    <string name="link_manager_delete_links_only">링크만 삭제</string>
+    <string name="link_manager_delete_links_only_subtitle">교체 항목을 만들지 않고 원본 항목으로의 모든 링크를 제거합니다</string>
+    <string name="link_manager_delete_selected_cta">선택 항목 삭제 (%1$d)</string>
+    <string name="link_manager_empty_broken">확인된 깨진 링크가 없습니다.</string>
+    <string name="link_manager_empty_broken_partial">아직 확인된 깨진 링크가 없습니다. 남은 폴더를 검사하여 해결되지 않은 링크를 확인하세요.</string>
+    <string name="link_manager_empty_find">로드된 링크 중 이 항목을 가리키는 링크가 없습니다.</string>
+    <string name="link_manager_empty_find_no_source">원본 항목을 선택하면 이를 가리키는 모든 링크가 나열됩니다.</string>
+    <string name="link_manager_empty_replace">현재 의상 폴더 밖에 교체 가능한 링크가 없습니다.</string>
+    <string name="link_manager_jump">이동</string>
+    <string name="link_manager_picker_empty">일치하는 항목이 없습니다.</string>
+    <string name="link_manager_picker_replacement_title">교체 항목 선택</string>
+    <string name="link_manager_picker_search_hint">항목 검색…</string>
+    <string name="link_manager_picker_source_title">원본 항목 선택</string>
+    <string name="link_manager_preserves_layer_order">%1$s · 착용 레이어 순서를 유지합니다</string>
+    <plurals name="link_manager_progress_running">
+        <item quantity="other">폴더 %1$d/%2$d 업데이트 중(%3$d개 성공, %4$d개 건너뜀, %5$d개 실패)…</item>
+    </plurals>
+    <string name="link_manager_protected_cof">현재 의상(건너뜀)</string>
+    <string name="link_manager_protected_library">라이브러리(읽기 전용)</string>
+    <plurals name="link_manager_replace_cta">
+        <item quantity="other">링크 %1$d개 교체</item>
+    </plurals>
+    <string name="link_manager_replace_source">원본 교체</string>
+    <string name="link_manager_replacement_item">교체 항목</string>
+    <string name="link_manager_scan_remaining_folders">남은 폴더 검사</string>
+    <string name="link_manager_scope_all_inventory">전체 인벤토리</string>
+    <string name="link_manager_scope_my_outfits">내 의상</string>
+    <plurals name="link_manager_source_broken_summary">
+        <item quantity="other">깨진 링크 원본 · 링크 %1$d개 발견</item>
+    </plurals>
+    <string name="link_manager_source_item">원본 항목</string>
+    <plurals name="link_manager_source_summary">
+        <item quantity="other">%1$s · 링크 %2$d개 발견</item>
+    </plurals>
+    <plurals name="link_manager_status_cancelled">
+        <item quantity="other">취소됨: %1$d개 성공, %2$d개 건너뜀, %3$d개 실패.</item>
+    </plurals>
+    <plurals name="link_manager_status_done">
+        <item quantity="other">완료: %1$d개 성공, %2$d개 건너뜀, %3$d개 실패.</item>
+    </plurals>
+    <string name="link_manager_tab_broken">깨진 링크</string>
+    <string name="link_manager_tab_broken_count">깨진 링크 (%1$d)</string>
+    <string name="link_manager_tab_find">링크 찾기</string>
+    <string name="link_manager_tab_find_count">링크 찾기 (%1$d)</string>
+    <string name="link_manager_tab_replace">교체</string>
+    <string name="link_manager_title">링크 관리자</string>
+    <string name="link_manager_unloaded_crawling">남은 폴더 검사 중(%1$d/%2$d)…</string>
+    <plurals name="link_manager_unloaded_warning">
+        <item quantity="other">일부 폴더가 아직 로드되지 않았습니다(남음: %1$d). 결과가 불완전할 수 있습니다.</item>
+    </plurals>
     <string name="loading_folder_contents">폴더 내용 불러오는 중</string>
     <string name="loading_pay_price">판매 가격 불러오는 중…</string>
     <string name="loading_profile">로딩 …</string>
@@ -698,14 +797,7 @@
     <string name="notecard_copy_unknown_error">알 수 없는 오류</string>
     <string name="notecard_copying_item">복사 중…</string>
     <string name="notecard_editor_attach_item">항목 첨부</string>
-    <plurals name="notecard_editor_preserved_items_count">
-        <item quantity="other">포함된 항목 %1$d개 — 저장 시 유지됩니다.</item>
-    </plurals>
-    <plurals name="notecard_editor_preserved_items_named">
-        <item quantity="other">포함된 항목 %1$d개 — 저장 시 유지됩니다: %2$s</item>
-    </plurals>
     <string name="notecard_editor_remove_item">제거</string>
-    <string name="notecard_editor_remove_item_cd">%1$s 제거</string>
     <string name="notecard_embedded_items_header">포함된 항목 (%1$d)</string>
     <string name="notecard_embedded_slurls_header">포함된 SLurl 목적지</string>
     <string name="notecard_empty_body">이 노트카드는 비어 있습니다.</string>
@@ -752,6 +844,7 @@
     <string name="outfits_empty_contents">이 의상에 웨어러블이나 부착물이 없습니다.</string>
     <string name="outfits_expand_contents_cd">의상 구성 보기</string>
     <string name="outfits_item_added">%1$s 추가됨</string>
+    <string name="outfits_item_badge_in_trash">휴지통에 있음</string>
     <string name="outfits_item_detached">%1$s 분리됨</string>
     <string name="outfits_item_remove_from_outfit">의상에서 제거</string>
     <string name="outfits_item_remove_from_outfit_failed">의상에서 %1$s을(를) 제거할 수 없습니다</string>
@@ -1048,6 +1141,36 @@
     <string name="system_dialog_unblock_object">오브젝트 차단 해제</string>
     <string name="system_dialog_unblock_owner">소유자 차단 해제</string>
     <string name="system_dialog_unknown_fallback">알 수 없음</string>
+    <string name="thumbnail_picker_dialog_title">썸네일 텍스처 선택</string>
+    <string name="thumbnail_sheet_ais_unavailable_caption">이 그리드에서는 AISv3 썸네일 동기화를 사용할 수 없음 · 로컬 미리보기 전용</string>
+    <string name="thumbnail_sheet_capture_upload_subtitle">3D 뷰포트 또는 기기 사진 · 업로드 수수료 L$10</string>
+    <string name="thumbnail_sheet_capture_upload_title">스냅샷 캡처 및 업로드</string>
+    <string name="thumbnail_sheet_clear_action">썸네일 지우기</string>
+    <string name="thumbnail_sheet_close_cd">썸네일 변경 닫기</string>
+    <string name="thumbnail_sheet_pick_inventory_subtitle">기존 텍스처 사용 · 무료</string>
+    <string name="thumbnail_sheet_pick_inventory_title">인벤토리 텍스처 선택</string>
+    <string name="thumbnail_sheet_save_local_subtitle">이 기기에만 저장됨 · 무료</string>
+    <string name="thumbnail_sheet_save_local_title">로컬 미리보기만 저장</string>
+    <string name="thumbnail_sheet_synced_caption">Second Life 뷰어 간 동기화됨</string>
+    <string name="thumbnail_sheet_title">썸네일 변경: %1$s</string>
+    <string name="thumbnail_status_ais_unavailable">이 그리드에서는 AISv3 썸네일 동기화를 사용할 수 없습니다. 로컬 미리보기 캡처는 계속 작동합니다.</string>
+    <string name="thumbnail_status_cleared">%1$s의 썸네일을 지웠습니다.</string>
+    <string name="thumbnail_status_cleared_local_only">%1$s의 로컬 썸네일을 지웠습니다(이 그리드에서는 AISv3 동기화를 사용할 수 없음).</string>
+    <string name="thumbnail_status_synced">%1$s의 썸네일을 동기화했습니다.</string>
+    <string name="thumbnail_status_update_failed">%1$s의 썸네일을 업데이트하지 못했습니다: %2$s</string>
+    <string name="thumbnail_status_upload_cap_unavailable">이 지역에서는 텍스처 업로드 기능을 사용할 수 없습니다.</string>
+    <string name="thumbnail_upload_confirm_balance">잔액: L$%1$d · 남음: L$%2$d</string>
+    <string name="thumbnail_upload_confirm_body_fee">이 썸네일 텍스처를 Second Life에 업로드하는 데 L$%1$d가 필요합니다. 업로드하고 뷰어 간에 동기화하려면 확인하세요.</string>
+    <string name="thumbnail_upload_confirm_body_free">이 썸네일 텍스처 업로드는 무료(L$0)입니다. 업로드하고 뷰어 간에 동기화하려면 확인하세요.</string>
+    <string name="thumbnail_upload_confirm_btn_fee">L$%1$d에 업로드</string>
+    <string name="thumbnail_upload_confirm_btn_free">업로드 (무료)</string>
+    <string name="thumbnail_upload_confirm_insufficient">L$ 잔액이 부족합니다(L$%1$d 부족).</string>
+    <string name="thumbnail_upload_confirm_title">썸네일 업로드 확인</string>
+    <string name="thumbnail_upload_quoting">업로드 수수료 견적 요청 중…</string>
+    <string name="thumbnail_upload_source_device">기기 사진 선택</string>
+    <string name="thumbnail_upload_source_title">스냅샷 원본</string>
+    <string name="thumbnail_upload_source_viewport">3D 뷰포트 캡처</string>
+    <string name="thumbnail_upload_uploading">썸네일 업로드 및 동기화 중…</string>
     <string name="transactions_buy_linden">L$ 구매</string>
     <string name="transactions_buy_lindex_error">LindeX 결제 페이지를 열 수 없습니다.</string>
     <string name="transactions_no_matches">현재 필터와 일치하는 거래가 없습니다.</string>
@@ -1139,7 +1262,6 @@
     <string name="uri_parcel_inspector_unavailable">소포 세부사항은 적재될 수 없습니다.</string>
     <string name="voice_action_call_back">다시 걸기</string>
     <string name="voice_action_earpiece">수화기</string>
-    <string name="voice_action_hang_up">통화 종료</string>
     <string name="voice_action_mute">음소거</string>
     <string name="voice_action_speaker">스피커</string>
     <string name="voice_action_unmute">음소거 해제</string>
