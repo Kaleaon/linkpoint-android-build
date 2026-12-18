@@ -1,5 +1,7 @@
+import com.sun.management.OperatingSystemMXBean
 import org.gradle.process.CommandLineArgumentProvider
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.time.Duration
 
 plugins {
@@ -27,6 +29,7 @@ android {
 
     buildTypes {
         debug {
+            isPseudoLocalesEnabled = true
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
@@ -45,6 +48,10 @@ android {
         compose = true
     }
 
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     packaging {
         resources {
             excludes +=
@@ -58,6 +65,40 @@ android {
                 )
         }
     }
+
+    fun resolveConfiguredMaxTestForks(moduleProp: String): Int? {
+        val raw =
+            providers.gradleProperty(moduleProp).orNull
+                ?: providers.gradleProperty("linkpoint.maxTestForks").orNull
+                ?: return null
+        val trimmed = raw.trim()
+        val parsed =
+            trimmed.toIntOrNull()
+                ?: throw org.gradle.api.GradleException(
+                    "Invalid integer value '$raw' for $moduleProp / linkpoint.maxTestForks.",
+                )
+        if (parsed < 1) {
+            throw org.gradle.api.GradleException(
+                "$moduleProp / linkpoint.maxTestForks must be >= 1, got $parsed.",
+            )
+        }
+        return parsed
+    }
+
+    // alongside the Gradle and Kotlin daemons. Default to 1 worker fork on
+    // memory-constrained hosts (<= 10 GiB, evaluated at execution time so host
+    // CPU/RAM values are not baked into the configuration cache), cap larger
+    // hosts at defaultCap (2), and allow explicit override via
+    // -Plinkpoint.wearTestMaxParallelForks=<N> or -Plinkpoint.maxTestForks=<N>.
+    val wearTestDefaultMaxForksCap = 2
+    val configuredWearTestMaxParallelForks = resolveConfiguredMaxTestForks("linkpoint.wearTestMaxParallelForks")
+    val wearTestMaxHeapSize =
+        providers
+            .gradleProperty("linkpoint.wearTestMaxHeapSize")
+            .orNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "1536m"
 
 
     lint {
