@@ -104,6 +104,15 @@ jobs:
           fi
           test -f "$HOME/.android/debug.keystore"
 
+      # :app:compileFilamentMaterials needs the pinned Filament matc
+      # toolchain; upstream installs it via the setup-filament-matc
+      # composite action (stripped here with the other actions), so run
+      # the underlying script directly. It installs to
+      # $RUNNER_TEMP/filament-<version>/filament/bin/matc, where the
+      # Gradle task looks. Missing step broke build run 50236425196.
+      - name: Set up Filament matc
+        run: bash tools/ci/setup_filament_matc.sh
+
       # Debug and release assemble in SEPARATE Gradle invocations:
       # running both in one invocation compiles both variants' Kotlin
       # in parallel and OOMs the compiler heap (first build run,
