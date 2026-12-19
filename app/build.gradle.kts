@@ -381,9 +381,9 @@ android {
                 emptyList()
             }
     val rawBenchmarkAbis = providers.gradleProperty("linkpoint.benchmarkAbis").orNull
-    val benchmarkAbis =
+    val explicitBenchmarkAbis =
         if (rawBenchmarkAbis == null) {
-            listOf("arm64-v8a", "x86_64")
+            null
         } else {
             val parsed =
                 rawBenchmarkAbis
@@ -406,6 +406,13 @@ android {
             }
             parsed
         }
+    val benchmarkAbis =
+        explicitBenchmarkAbis
+            ?: if (injectedBuildAbi == null) {
+                listOf("arm64-v8a", "x86_64")
+            } else {
+                emptyList()
+            }
 
     buildTypes {
         debug {
@@ -474,10 +481,14 @@ android {
             isShrinkResources = false
             ndk {
                 // Override release ARM-only ABIs so benchmark builds target
-                // arm64-v8a physical devices and x86_64 managed emulators.
+                // arm64-v8a physical devices and x86_64 managed emulators by
+                // default; Android Studio single-ABI deploys
+                // (android.injected.build.abi) pass through untouched.
                 abiFilters.clear()
-                //noinspection ChromeOsAbiSupport
-                abiFilters += benchmarkAbis
+                if (benchmarkAbis.isNotEmpty()) {
+                    //noinspection ChromeOsAbiSupport
+                    abiFilters += benchmarkAbis
+                }
             }
         }
     }
@@ -570,12 +581,14 @@ android {
         return parsed
     }
 
-    // alongside the Gradle (-Xmx3584m) and Kotlin (-Xmx4g) daemons. On <= 10 GiB
-    // alone (6.81 GiB container cgroup peak with swap thrashing). Default to 1
-    // worker fork on memory-constrained hosts (evaluated at execution time so
-    // host CPU/RAM values are not baked into the configuration cache), cap larger
-    // hosts at defaultCap (2), and allow explicit override via
-    // -Plinkpoint.appTestMaxParallelForks=<N> or -Plinkpoint.maxTestForks=<N>.
+    // alongside the Gradle (-Xmx5120m) and Kotlin (-Xmx4g) daemons (verified
+    // 5.31 GiB testDebugUnitTest peak RSS / 5.42 GiB overall peak RSS vs 7.20 GiB
+    // budget, 0 MiB swap). On <= 10 GiB containers, two parallel -Xmx2g
+    // peak with swap thrashing). Default to 1 worker fork on memory-constrained
+    // hosts (evaluated at execution time so host CPU/RAM values are not baked
+    // into the configuration cache), cap larger hosts at defaultCap (2), and
+    // allow explicit override via -Plinkpoint.appTestMaxParallelForks=<N> or
+    // -Plinkpoint.maxTestForks=<N>.
     val appTestDefaultMaxForksCap = 2
     val configuredAppTestMaxParallelForks = resolveConfiguredMaxTestForks("linkpoint.appTestMaxParallelForks")
     val appUnitTestTimeoutMinutes = resolveConfiguredUnitTestTimeoutMinutes()
@@ -610,9 +623,10 @@ if (isImportBuild) {
 abstract class LintAnalysisLimiter : BuildService<BuildServiceParameters.None>
 
 val lintAnalysisLimiter =
-    gradle.sharedServices.registerIfAbsent("appLintAnalysisLimiter", LintAnalysisLimiter::class.java) {
-        maxParallelUsages.set(1)
-    }
+    gradle.sharedServices.registrations.findByName("appLintAnalysisLimiter")?.service
+        ?: gradle.sharedServices.registerIfAbsent("appLintAnalysisLimiter", LintAnalysisLimiter::class.java) {
+            maxParallelUsages.set(1)
+        }
 
 tasks.matching { it.name.startsWith("lintAnalyze") || it.name.startsWith("lintReport") }.configureEach {
     usesService(lintAnalysisLimiter)
@@ -1326,23 +1340,81 @@ constructor(
     }
 }
 
-interface CompileOpenJpegObjectParams : org.gradle.workers.WorkParameters {
+interface CompileVorbisObjectParams : org.gradle.workers.WorkParameters {
     val cCompiler: org.gradle.api.provider.Property<String>
-    val openjpegDir: org.gradle.api.file.DirectoryProperty
+    val includeDirs: org.gradle.api.provider.ListProperty<String>
     val sourceFile: org.gradle.api.file.RegularFileProperty
     val objectFile: org.gradle.api.file.RegularFileProperty
 }
 
-abstract class CompileOpenJpegObjectWorkAction
+abstract class CompileVorbisObjectWorkAction
 @javax.inject.Inject
 constructor(
     private val execOperations: org.gradle.process.ExecOperations,
-) : org.gradle.workers.WorkAction<CompileOpenJpegObjectParams> {
+) : org.gradle.workers.WorkAction<CompileVorbisObjectParams> {
     override fun execute() {
         val cc = parameters.cCompiler.get()
-        val opjDir = parameters.openjpegDir.get().asFile
         val cFile = parameters.sourceFile.get().asFile
         val objFile = parameters.objectFile.get().asFile
+        objFile.delete()
+        val cmd = mutableListOf(cc, "-O2", "-fvisibility=hidden", "-c")
+        parameters.includeDirs.get().forEach { cmd.add("-I$it") }
+        cmd.add(cFile.absolutePath)
+        cmd.add("-o")
+        cmd.add(objFile.absolutePath)
+        val cResult =
+            try {
+                execOperations.exec {
+                    commandLine(cmd)
+                    isIgnoreExitValue = true
+                }
+            } catch (e: Exception) {
+                throw org.gradle.api.GradleException(
+                    "C compiler '$cc' was not found on PATH or could not be executed. " +
+                        "Install a host C compiler (cc) or set the CC environment variable.",
+                    e,
+                )
+            }
+        if (cResult.exitValue != 0) {
+            throw org.gradle.api.GradleException(
+                "Failed to compile ${cFile.name} with '$cc' (exit code ${cResult.exitValue}).",
+            )
+        }
+    }
+}
+
+@org.gradle.api.tasks.CacheableTask
+abstract class CompileNativeOpenJpegHostTask
+@javax.inject.Inject
+constructor(
+    private val execOperations: org.gradle.process.ExecOperations,
+) : org.gradle.api.DefaultTask() {
+    @get:org.gradle.api.tasks.InputDirectory
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val openjpegDir: org.gradle.api.file.DirectoryProperty
+
+    @get:org.gradle.api.tasks.Input
+    abstract val cCompilerExecutable: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val cCompilerVersion: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val hostOsName: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val hostOsArch: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.OutputFile
+    abstract val objectFile: org.gradle.api.file.RegularFileProperty
+
+    @org.gradle.api.tasks.TaskAction
+    fun compileOpenJpeg() {
+        val opjDir = openjpegDir.get().asFile
+        val cc = cCompilerExecutable.get()
+        val cFile = opjDir.resolve("openjp2_amalgam.c")
+        val objFile = objectFile.get().asFile
+        objFile.parentFile?.mkdirs()
         objFile.delete()
         val cResult =
             try {
@@ -1371,6 +1443,65 @@ constructor(
                 "Failed to compile OpenJPEG source '${cFile.name}' with '$cc' (exit code ${cResult.exitValue}).",
             )
         }
+    }
+}
+
+@org.gradle.api.tasks.CacheableTask
+abstract class CompileNativeVorbisHostTask
+@javax.inject.Inject
+constructor(
+    private val workerExecutor: org.gradle.workers.WorkerExecutor,
+) : org.gradle.api.DefaultTask() {
+    @get:org.gradle.api.tasks.InputDirectory
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val oggDir: org.gradle.api.file.DirectoryProperty
+
+    @get:org.gradle.api.tasks.InputDirectory
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    abstract val vorbisDir: org.gradle.api.file.DirectoryProperty
+
+    @get:org.gradle.api.tasks.Input
+    abstract val cCompilerExecutable: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val cCompilerVersion: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val hostOsName: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val hostOsArch: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.OutputFile
+    abstract val oggObjectFile: org.gradle.api.file.RegularFileProperty
+
+    @get:org.gradle.api.tasks.OutputFile
+    abstract val vorbisObjectFile: org.gradle.api.file.RegularFileProperty
+
+    @org.gradle.api.tasks.TaskAction
+    fun compileVorbis() {
+        val ogg = oggDir.get().asFile
+        val vorbis = vorbisDir.get().asFile
+        val cc = cCompilerExecutable.get()
+        val oggObj = oggObjectFile.get().asFile
+        val vorbisObj = vorbisObjectFile.get().asFile
+        oggObj.parentFile?.mkdirs()
+        vorbisObj.parentFile?.mkdirs()
+
+        val workQueue = workerExecutor.noIsolation()
+        workQueue.submit(CompileVorbisObjectWorkAction::class.java) {
+            cCompiler.set(cc)
+            includeDirs.set(listOf(ogg.absolutePath))
+            sourceFile.set(ogg.resolve("ogg_amalgam.c"))
+            objectFile.set(oggObj)
+        }
+        workQueue.submit(CompileVorbisObjectWorkAction::class.java) {
+            cCompiler.set(cc)
+            includeDirs.set(listOf(ogg.absolutePath, vorbis.absolutePath))
+            sourceFile.set(vorbis.resolve("vorbis_amalgam.c"))
+            objectFile.set(vorbisObj)
+        }
+        workQueue.await()
     }
 }
 
@@ -1439,6 +1570,40 @@ val hostCxxCompilerVersionProvider =
     }
 
 
+val compileNativeOpenJpegHost =
+    if (hasNativeJ2kTestSource) {
+        tasks.register<CompileNativeOpenJpegHostTask>("compileNativeOpenJpegHost") {
+            group = "verification"
+            description = "Compiles host OpenJPEG amalgamated C object for linkpoint_j2k tests using CC or cc."
+            openjpegDir.set(layout.projectDirectory.dir("src/main/cpp/third_party/openjpeg"))
+            cCompilerExecutable.set(hostCCompilerProvider)
+            cCompilerVersion.set(hostCCompilerVersionProvider)
+            hostOsName.set(hostOsNameProvider)
+            hostOsArch.set(hostOsArchProvider)
+            objectFile.set(layout.buildDirectory.file("native-tests/j2k-obj/openjp2_amalgam.o"))
+        }
+    } else {
+        null
+    }
+
+
+val compileNativeVorbisHost =
+    if (hasNativeVorbisTestSource) {
+        tasks.register<CompileNativeVorbisHostTask>("compileNativeVorbisHost") {
+            group = "verification"
+            description = "Compiles host libogg/libvorbisenc amalgamated C objects for linkpoint_vorbis tests using CC or cc."
+            oggDir.set(layout.projectDirectory.dir("src/main/cpp/third_party/ogg"))
+            vorbisDir.set(layout.projectDirectory.dir("src/main/cpp/third_party/vorbis"))
+            cCompilerExecutable.set(hostCCompilerProvider)
+            cCompilerVersion.set(hostCCompilerVersionProvider)
+            hostOsName.set(hostOsNameProvider)
+            hostOsArch.set(hostOsArchProvider)
+            oggObjectFile.set(layout.buildDirectory.file("native-tests/vorbis-obj/ogg_amalgam.o"))
+            vorbisObjectFile.set(layout.buildDirectory.file("native-tests/vorbis-obj/vorbis_amalgam.o"))
+        }
+    } else {
+        null
+    }
 
 
 tasks.named("check") {

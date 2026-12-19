@@ -263,7 +263,9 @@ internal object StaticInstancingPolicy {
         hasAttachRoot: Boolean,
         isWaterHidden: Boolean,
         isAnimesh: Boolean = o.isAnimesh,
+        staticInstancingSupported: Boolean = true,
     ): Boolean {
+        if (!staticInstancingSupported) return false
         if (o.isAvatar || (o.pcode != PCode.PRIM && !PCode.isFoliage(o.pcode))) return false
         if (hasOwnerAvatar || hasAttachRoot) return false
         if (o.flexible != null || isAnimesh) return false
@@ -2184,6 +2186,20 @@ class WorldRenderer(
             RenderBackendProbe.isPostProcessingSupportedOnOpenGlEs(context)
 
     /**
+     * User dynamic-sky IBL toggle, hard-gated off where post-processing cannot
+     * run (Publish #650): the reflections cubemap rebuild, its GPU GGX
+     * prefilter passes, the local-probe capture, and the custom water
+     * refraction pass are all offscreen multi-pass renders through the same
+     * translator that wedged the soak at teleport-cycle-1 with shadows,
+     * post-processing, and GPU skinning already gated. The flat-colour
+     * skybox, ambient/directional lighting, and analytic water paths -- the
+     * existing dynamicSkyIbl-off / shadowDetail-0 fallbacks -- stand alone
+     * there; Vulkan and real GPUs keep every pass.
+     */
+    private val effectiveDynamicSkyIbl: Boolean
+        get() = dynamicSkyIbl && postProcessingSupported
+
+    /**
      * False only on software OpenGL ES renderers (SwiftShader/llvmpipe/Android
      * emulator), where Filament's GPU-skinning variant -- first reached through
      * the built-in depth/shadow material, "Filament Default Material" -- exceeds
@@ -2196,6 +2212,14 @@ class WorldRenderer(
     private val gpuSkinningSupported: Boolean =
         activeFilamentApi != FilamentBackendApi.OPENGL_ES ||
             RenderBackendProbe.isGpuSkinningSupportedOnOpenGlEs(context)
+
+    /**
+     * False only on software OpenGL ES renderers, where `CONFIG_MAX_INSTANCES` uniform arrays can
+     * exceed the 256 vertex uniform vector cap; static prims render individually instead.
+     */
+    private val staticInstancingSupported: Boolean =
+        activeFilamentApi != FilamentBackendApi.OPENGL_ES ||
+            RenderBackendProbe.isStaticInstancingSupportedOnOpenGlEs(context)
 
     /** User GPU-skinning toggle, hard-gated off where the variant cannot compile. */
     private val effectiveGpuSkinningEnabled: Boolean
@@ -3626,7 +3650,7 @@ class WorldRenderer(
                 !currentBudget.allowWaterRefraction ||
                 !powerPolicy.allowWaterRefraction
         val moderateLoad = currentBudget.tier == AdaptiveFrameGovernor.BudgetTier.BALANCED ||
-            shadowDetail <= 1
+            effectiveShadowDetail <= 1
         val activeWaterBounds = waterPrimRenderer.activeWaterPrimBounds
         val waterBoundsCount = activeWaterBounds.size
         val runRefraction = FilamentRenderPolicy.shouldRunRefractionPass(
@@ -3637,12 +3661,12 @@ class WorldRenderer(
             cameraZ = camPos[2],
             regionWaterHeight = environmentRenderer.currentRegionWaterHeight,
             cameraForwardZ = camForward.z,
-            shadowDetail = shadowDetail,
+            shadowDetail = effectiveShadowDetail,
             batterySaver = effectiveBatterySaver,
             gpuOverloaded = lowBudgetOrOverloaded,
             deviceTier = deviceTier,
             powerPolicy = powerPolicy,
-        ) &&
+        ) && postProcessingSupported &&
             refractionPass.hasViewportSize &&
             FilamentRenderPolicy.isWaterVisibleInFrustum(
                 pose = lastCameraPose,
@@ -3682,7 +3706,7 @@ class WorldRenderer(
                     refractionPassActiveNow = false
                     monoRefractionFramesSinceRedraw = 0
                     monoRefractionLastWaterBoundsCount = waterBoundsCount
-                    if (FilamentRenderPolicy.shouldReleaseRefractionTarget(shadowDetail, powerPolicy)) {
+                    if (FilamentRenderPolicy.shouldReleaseRefractionTarget(effectiveShadowDetail, powerPolicy)) {
                         releaseRefractionTargets()
                     }
                 }
@@ -3690,7 +3714,7 @@ class WorldRenderer(
             renderLocalProbePass = {
                 // Amortized local reflection probe cubemap capture (1 face/frame into double-buffered staging).
                 val allowLocalProbe = FilamentRenderPolicy.shouldRunLocalProbeCapture(
-                    dynamicSkyIbl = dynamicSkyIbl,
+                    dynamicSkyIbl = effectiveDynamicSkyIbl,
                     isolatedObject = renderDebugFilter.isolatedLocalId != null,
                     deviceTier = deviceTier,
                     powerPolicy = powerPolicy,
@@ -3735,7 +3759,7 @@ class WorldRenderer(
                 } else {
                     detachLocalProbeFromIbl()
                     if (FilamentRenderPolicy.shouldReleaseLocalProbeTargets(
-                            dynamicSkyIbl = dynamicSkyIbl,
+                            dynamicSkyIbl = effectiveDynamicSkyIbl,
                             deviceTier = deviceTier,
                             powerPolicy = powerPolicy,
                             allowLocalProbeCapture = currentBudget.allowLocalProbeCapture,
@@ -3748,9 +3772,9 @@ class WorldRenderer(
             },
             renderPlanarMirrorPass = {
                 // Dedicated half-res planar mirror reflection pass (MIRROR_LAYER excluded on pass view).
-                val allowPlanarMirror = FilamentRenderPolicy.shouldRunPlanarMirrorPass(
+                val allowPlanarMirror = postProcessingSupported && FilamentRenderPolicy.shouldRunPlanarMirrorPass(
                     isolatedObject = renderDebugFilter.isolatedLocalId != null,
-                    shadowDetail = shadowDetail,
+                    shadowDetail = effectiveShadowDetail,
                     deviceTier = deviceTier,
                     powerPolicy = powerPolicy,
                     allowPlanarMirrors = currentBudget.allowPlanarMirrors,
@@ -4281,8 +4305,8 @@ class WorldRenderer(
                             !powerPolicy.allowWaterRefraction
                     val effectiveWaterDrawDist = effectiveDrawDistanceMeters()
                     val moderateLoad = currentBudget.tier == AdaptiveFrameGovernor.BudgetTier.BALANCED ||
-                        shadowDetail <= 1
-                    val runStereoRefractionBase = FilamentRenderPolicy.shouldRunRefractionPass(
+                        effectiveShadowDetail <= 1
+                    val runStereoRefractionBase = postProcessingSupported && FilamentRenderPolicy.shouldRunRefractionPass(
                         showWater = renderDebugFilter.showWater,
                         isolatedObject = renderDebugFilter.isolatedLocalId != null,
                         isUnderwater = environmentRenderer.isEyeUnderwater,
@@ -4290,13 +4314,13 @@ class WorldRenderer(
                         cameraZ = camPos[2],
                         regionWaterHeight = environmentRenderer.currentRegionWaterHeight,
                         cameraForwardZ = stereoForward.z,
-                        shadowDetail = shadowDetail,
+                        shadowDetail = effectiveShadowDetail,
                         batterySaver = effectiveBatterySaver,
                         gpuOverloaded = lowBudgetOrOverloaded,
                         deviceTier = deviceTier,
                         powerPolicy = powerPolicy,
                     )
-                    if (!runStereoRefractionBase && FilamentRenderPolicy.shouldReleaseRefractionTarget(shadowDetail, powerPolicy)) {
+                    if (!runStereoRefractionBase && FilamentRenderPolicy.shouldReleaseRefractionTarget(effectiveShadowDetail, powerPolicy)) {
                         releaseRefractionTargets()
                     }
                     val waterHeight = environmentRenderer.currentRegionWaterHeight
@@ -4916,7 +4940,7 @@ class WorldRenderer(
             includeMirrors = false,
         )
         enclosingLocalProbeObj = enclosingProbe
-        if (localProbeAmbiance.update(enclosingProbe, dt) && dynamicSkyIbl) {
+        if (localProbeAmbiance.update(enclosingProbe, dt) && effectiveDynamicSkyIbl) {
             val _ = ibl.updateLocalProbeAmbiance(localProbeAmbiance.currentAmbiance)
         }
         syncEnvironment(now)
@@ -5448,6 +5472,7 @@ class WorldRenderer(
                     hasAttachRoot = c.attachRoot != null,
                     isWaterHidden = o.localId in waterHiddenLocalIds,
                     isAnimesh = animeshRoot != null,
+                    staticInstancingSupported = staticInstancingSupported,
                 )
             ) {
                 visibleStaticCandidateIds += o.localId
@@ -10752,7 +10777,7 @@ class WorldRenderer(
     }
 
     private fun applyReadyReflections(renderer: Renderer?) {
-        if (!dynamicSkyIbl || !currentPowerLoadPolicy().allowDynamicIblRebuilds) return
+        if (!effectiveDynamicSkyIbl || !currentPowerLoadPolicy().allowDynamicIblRebuilds) return
         val installed = reflections.pollAndInstall(
             engine,
             scene,
@@ -10781,7 +10806,7 @@ class WorldRenderer(
     }
 
     private fun syncEnvironment(now: Long) {
-        val currentDynamicSkyIbl = dynamicSkyIbl
+        val currentDynamicSkyIbl = effectiveDynamicSkyIbl
         if (shouldThrottleEnvironmentSync(
                 nowNanos = now,
                 lastEnvNanos = lastEnv,
@@ -10896,7 +10921,7 @@ class WorldRenderer(
         val activeMonoRefraction = if (refractionPassActiveNow) refractionPass.texture else null
         val activeMonoRefractionDepth = if (refractionPassActiveNow) refractionPass.depthTexture else null
         bindWaterRefractionMap(activeMonoRefraction, activeMonoRefractionDepth)
-        stats = stats.copy(dynamicSkyIbl = dynamicSkyIbl)
+        stats = stats.copy(dynamicSkyIbl = effectiveDynamicSkyIbl)
         // Apply tinted ambient for unlit materials (uAmbientColor) and update
         // dynamic adaptive exposure directly on the Filament Camera so lighting
         // transitions never rebuild the 3D ColorGrading LUT.
@@ -11464,7 +11489,16 @@ class WorldRenderer(
             conserveMode = powerPolicy.conserveMode,
             gpuOverloaded = powerPolicy.gpuOverloaded,
         )
-        if (materials.setAnisotropy(targetAnisotropy)) {
+        // Publish #651: anisotropic sampling is per-fragment software work
+        // on SwiftShader/llvmpipe; the preset's 4-8x taps over terrain/water
+        // at grazing angles are a frame-time multiplier there. Off where
+        // post-processing cannot run; real GPUs keep the preset level.
+        val effectiveAnisotropy = if (postProcessingSupported) {
+            targetAnisotropy
+        } else {
+            WorldRenderOptimization.MIN_ANISOTROPY_LEVEL
+        }
+        if (materials.setAnisotropy(effectiveAnisotropy)) {
             terrain.rebindDetailSamplers()
             environmentRenderer.rebindWaterSamplers()
             waterPrimRenderer.rebindWaterSamplers()
@@ -11543,6 +11577,12 @@ class WorldRenderer(
             powerPolicy = powerPolicy,
             deviceTier = deviceTier,
         ).toFilamentViewQualityLevel()
+        // Publish #651: with post-processing off there is no HDR chain to
+        // feed, and a float color buffer is per-pixel software conversion
+        // work on SwiftShader/llvmpipe. LOW there; real GPUs unchanged.
+        if (!postProcessingSupported) {
+            renderQuality.hdrColorBuffer = View.QualityLevel.LOW
+        }
         view.renderQuality = renderQuality
 
         view.dithering = when (resolvedDithering) {
@@ -12131,13 +12171,13 @@ class WorldRenderer(
         lightSyncGate.invalidate()
         forceSync = true
         val powerPolicy = currentPowerLoadPolicy()
-        if (FilamentRenderPolicy.shouldReleaseLocalProbeTargets(dynamicSkyIbl, nextTier, powerPolicy)) {
+        if (FilamentRenderPolicy.shouldReleaseLocalProbeTargets(effectiveDynamicSkyIbl, nextTier, powerPolicy)) {
             detachLocalProbeFromIbl()
             if (localProbeCapturePass.hasAllocatedTargets) {
                 localProbeCapturePass.releaseTargets()
             }
         }
-        if (FilamentRenderPolicy.shouldReleasePlanarMirrorTarget(shadowDetail, nextTier, powerPolicy)) {
+        if (FilamentRenderPolicy.shouldReleasePlanarMirrorTarget(effectiveShadowDetail, nextTier, powerPolicy)) {
             materials.bindPlanarMirrorMap(null, null)
             planarMirrorWasActive = false
             planarMirrorLastLocalId = null
