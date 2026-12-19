@@ -31580,11 +31580,9 @@ class ViewerSession(
      */
     @Volatile private var groundSitRequestedDuringTeleport = false
 
-    private fun teleportOrHandoffInFlight(): Boolean {
-        return teleportProtocolStage != TeleportProtocolStage.IDLE ||
-            _teleportSession.value != null ||
-            regionHandoffCoordinator.inFlightDestination() != null
-    }
+    private fun teleportOrHandoffInFlight(): Boolean = teleportProtocolStage != TeleportProtocolStage.IDLE ||
+        _teleportSession.value != null ||
+        regionHandoffCoordinator.inFlightDestination() != null
 
     private var wasObjectSeated = false
     private var lastUnparentedRegionHandle = 0L
@@ -31824,8 +31822,8 @@ class ViewerSession(
             // sitOnGround()/haltMovement() there (Publish #648 core failure).
             pendingGroundSitAfterStand =
                 clearSeatedState &&
-                    pendingSitTarget == PendingSitTarget.GROUND &&
-                    groundSitRequestedDuringTeleport
+                pendingSitTarget == PendingSitTarget.GROUND &&
+                groundSitRequestedDuringTeleport
             groundSitRequestedDuringTeleport = false
             setStandUpLatchUntilMs(0L)
             sitOnGroundLatchUntilMs = 0L
@@ -31942,13 +31940,15 @@ class ViewerSession(
     ): Boolean = !seated && !groundSitting && agentZ != null && waterHeight != null && agentZ < waterHeight
 
     private fun refreshSwimmingState(agentZ: Float? = _agentPosition.value?.z) {
-        val nextSwimming = computeIsSwimming(
-            agentZ = agentZ,
-            waterHeight = _region.value?.waterHeight,
-            seated = _isSeated.value,
-            groundSitting = _isGroundSitting.value,
-        )
+        // Recompute inside the update: a ground sit landing between a
+        // precomputed value and its apply must not resurrect isSwimming.
         _locomotion.update { cur ->
+            val nextSwimming = computeIsSwimming(
+                agentZ = agentZ,
+                waterHeight = _region.value?.waterHeight,
+                seated = cur.isSeated || _isSeated.value,
+                groundSitting = cur.isGroundSitting || _isGroundSitting.value,
+            )
             if (cur.isSwimming == nextSwimming) cur else cur.copy(isSwimming = nextSwimming)
         }
     }
@@ -31997,7 +31997,9 @@ class ViewerSession(
         val posture = AvatarAnimations.inferPostureState(animations)
         if (posture == null) {
             _locomotion.update { cur ->
-                if (cur.isSwimming == nextSwimming) cur else cur.copy(isSwimming = nextSwimming)
+                val effectiveSwimming = nextSwimming && !cur.isSeated && !cur.isGroundSitting &&
+                    !_isSeated.value && !_isGroundSitting.value
+                if (cur.isSwimming == effectiveSwimming) cur else cur.copy(isSwimming = effectiveSwimming)
             }
             return
         }
@@ -32012,6 +32014,8 @@ class ViewerSession(
         val nextCrouchWalking = !suppressPosture && posture.isCrouchWalking
         val nextTyping = posture.isTyping
         _locomotion.update { cur ->
+            val effectiveSwimming = nextSwimming && !cur.isSeated && !cur.isGroundSitting &&
+                !_isSeated.value && !_isGroundSitting.value
             if (cur.isFalling == nextFalling &&
                 cur.isPreJumping == nextPreJumping &&
                 cur.isJumping == nextJumping &&
@@ -32021,7 +32025,7 @@ class ViewerSession(
                 cur.isCrouching == nextCrouching &&
                 cur.isCrouchWalking == nextCrouchWalking &&
                 cur.isTyping == nextTyping &&
-                cur.isSwimming == nextSwimming
+                cur.isSwimming == effectiveSwimming
             ) {
                 cur
             } else {
@@ -32035,7 +32039,7 @@ class ViewerSession(
                     isCrouching = nextCrouching,
                     isCrouchWalking = nextCrouchWalking,
                     isTyping = nextTyping,
-                    isSwimming = nextSwimming,
+                    isSwimming = effectiveSwimming,
                 )
             }
         }
