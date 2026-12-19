@@ -197,11 +197,14 @@ object RenderBackendProbe {
 
     /**
      * `GL_RENDERER` substrings for software OpenGL ES rasterizers on which Filament's
-     * built-in FXAA post-processing program fails to compile (Publish #645: SwiftShader
-     * rejects the FXAA fragment shader with a structure-constructor error and Filament
-     * aborts the process via an uncaught `PostconditionPanic`, so there is no Java
-     * exception to catch after the fact). FXAA must be gated off before
-     * `View.antiAliasing` is set to `FXAA` on these renderers; real GPUs are unaffected.
+     * built-in post-processing programs fail to compile (Publish #645: SwiftShader
+     * rejects the FXAA fragment shader with a structure-constructor error; Publish
+     * #646: the `blitLow` program used by low-quality dynamic-resolution upscaling
+     * and by Filament's final-blit path fails identically). Filament aborts the
+     * process via an uncaught `PostconditionPanic`, so there is no Java exception
+     * to catch after the fact: post-processing (and every pass that schedules a
+     * post-processing blit) must be gated off before it is enabled on these
+     * renderers; real GPUs are unaffected.
      */
     internal val SOFTWARE_GL_RENDERER_TOKENS: List<String> = listOf(
         "swiftshader",
@@ -503,8 +506,8 @@ object RenderBackendProbe {
     }
 
     /**
-     * Pure classifier: true when Filament's FXAA program must not be enabled on this
-     * OpenGL ES renderer, either because [gpuRenderer] names a software rasterizer
+     * Pure classifier: true when Filament post-processing programs must not be
+     * enabled on this OpenGL ES renderer, either because [gpuRenderer] names a software rasterizer
      * ([SOFTWARE_GL_RENDERER_TOKENS]) or because the build identity names an Android
      * emulator image ([EMULATOR_BUILD_TOKENS]), which renders through SwiftShader.
      * Unknown/blank inputs return false so real GPUs keep FXAA.
@@ -544,6 +547,33 @@ object RenderBackendProbe {
             product = Build.PRODUCT.orEmpty(),
         )
     }
+
+    /**
+     * Resolve whether Filament post-processing may be enabled on this device's
+     * OpenGL ES driver. Same software-renderer gate as [isFxaaSupportedOnOpenGlEs]:
+     * Publish #646 proved the `blitLow` post-processing program aborts on
+     * SwiftShader exactly like FXAA did in Publish #645, so the whole
+     * post-processing stage (dynamic-resolution upscaling, final blit, bloom,
+     * color grading, TAA/SSAO/SSR) must stay off there, not just FXAA.
+     */
+    fun isPostProcessingSupportedOnOpenGlEs(context: Context): Boolean = isFxaaSupportedOnOpenGlEs(context)
+
+    /**
+     * Resolve whether Filament GPU bone skinning may be enabled on this
+     * device's OpenGL ES driver. Same software-renderer gate as
+     * [isFxaaSupportedOnOpenGlEs]: Publish #648 proved the skinning variant
+     * of Filament's built-in depth/shadow material ("Filament Default
+     * Material") aborts on SwiftShader with "Vertex shader active uniforms
+     * exceed GL_MAX_VERTEX_UNIFORM_VECTORS (256)" -- the dynamically indexed
+     * bone-transform array alone exceeds the 256-vector vertex uniform
+     * budget the emulator translator reports, and Filament aborts via an
+     * uncaught `PostconditionPanic`, so there is no Java exception to catch.
+     * Skinned renderables must therefore never be built on these renderers;
+     * the CPU skinning path renders the same posed geometry instead. Real
+     * GPUs (and Vulkan, which never consults this gate) keep GPU skinning.
+     */
+    fun isGpuSkinningSupportedOnOpenGlEs(context: Context): Boolean =
+        isFxaaSupportedOnOpenGlEs(context)
 
     /**
      * Pure-Kotlin pre-flight decision for whether [requested] can proceed directly or must fall
