@@ -2833,7 +2833,6 @@ class ViewerSession(
         val deferred: CompletableDeferred<UdpLinkReply>,
     )
     private val pendingLinkRequests = java.util.concurrent.ConcurrentHashMap<Long, PendingLinkRequest>()
-    private val inventoryLinkCallbackId = java.util.concurrent.atomic.AtomicInteger(1)
     internal var udpLinkReplyTimeoutMs: Long = 3_000L
     internal var udpFolderFetchTimeoutMs: Long = 15_000L
     internal var folderFetchCapWaitTimeoutMs: Long = 5_000L
@@ -10158,7 +10157,7 @@ class ViewerSession(
             description: String,
         ): String? {
             val activeCircuit = requireActiveCircuit()
-            val callbackId = nextInventoryLinkCallbackId()
+            val callbackId = nextInventoryCallbackId()
             val transactionId = UUID.randomUUID()
             val deferred = CompletableDeferred<UdpLinkReply>()
             val request = PendingLinkRequest(
@@ -10204,14 +10203,6 @@ class ViewerSession(
         }
     }
 
-    private fun nextInventoryLinkCallbackId(): Long {
-        while (true) {
-            val raw = inventoryLinkCallbackId.getAndIncrement()
-            val unsigned = raw.toLong() and 0xFFFFFFFFL
-            if (unsigned != 0L) return unsigned
-        }
-    }
-
     private fun resolvePendingLinkRequests(m: Incoming.UpdateCreateInventoryItem) {
         if (pendingLinkRequests.isEmpty()) return
         if (m.items.isEmpty()) {
@@ -10227,7 +10218,9 @@ class ViewerSession(
         for ((index, item) in m.items.withIndex()) {
             val itemCallbackId = m.callbackIds.getOrNull(index) ?: 0L
             val matched = when {
-                itemCallbackId != 0L -> pendingLinkRequests[itemCallbackId]
+                itemCallbackId != 0L -> pendingLinkRequests[itemCallbackId]?.takeIf { req ->
+                    m.transactionId == Messages.NULL_UUID || req.transactionId == m.transactionId
+                }
 
                 m.transactionId != Messages.NULL_UUID -> pendingLinkRequests.values.firstOrNull {
                     it.transactionId == m.transactionId
@@ -18869,9 +18862,7 @@ class ViewerSession(
                 persisted = true
                 val previousShapeId = shapeItem?.id ?: wornShape?.itemId?.takeUnless { it == Messages.NULL_UUID }
                 val replacedIds = previousShapeId?.takeIf { it != newItem.id }?.let { setOf(it) }.orEmpty()
-                // Equip locally before COF sync (Publish #670 core): a
-                // COF-sync failure after upload must not leave the old
-                // shape shown as worn when the new copy is persisted.
+                syncWearableCofLinks(newItem, replacedIds)
                 val updatedWearables = LinkedHashMap(_wornWearables.value)
                 updatedWearables[WearableType.SHAPE] = listOf(
                     WornWearable(
@@ -18883,7 +18874,6 @@ class ViewerSession(
                 )
                 _wornWearables.value = updatedWearables
                 transmitWornWearables(updatedWearables)
-                syncWearableCofLinks(newItem, replacedIds)
             }
             persisted = true
 
