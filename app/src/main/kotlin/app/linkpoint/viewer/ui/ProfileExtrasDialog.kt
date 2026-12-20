@@ -3,7 +3,6 @@ package app.linkpoint.viewer.ui
 import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -79,6 +78,7 @@ import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointFieldError
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
@@ -126,6 +126,7 @@ private class ProfileExtrasDialogState {
     var inspectedGroup by mutableStateOf<AvatarGroupEntry?>(null)
     var showGroupInviteDialog by mutableStateOf(false)
     var showFriendControlsDialog by mutableStateOf(false)
+    var pendingTeleportPrompt by mutableStateOf<PendingTeleportPrompt?>(null)
 
     var picks by mutableStateOf<List<AvatarPickSummary>>(emptyList())
     var picksState by mutableStateOf<AsyncLoadState<List<AvatarPickSummary>>>(AsyncLoadState.Idle)
@@ -725,6 +726,38 @@ fun ProfileExtrasDialog(
             )
         }
 
+        pendingTeleportPrompt?.let { prompt ->
+            HostTeleportMessageDialog(
+                host = host,
+                prompt = prompt,
+                onConfirm = { msg ->
+                    pendingTeleportPrompt = null
+                    val res = runCatching {
+                        when (prompt.mode) {
+                            TeleportMessageMode.OFFER -> host.session.offerTeleport(prompt.targetId, msg)
+                            TeleportMessageMode.REQUEST -> host.session.requestTeleport(prompt.targetId, msg)
+                        }
+                    }
+                    if (res.isSuccess) {
+                        val successRes = when (prompt.mode) {
+                            TeleportMessageMode.OFFER -> R.string.social_profile_status_sent_tp_offer
+                            TeleportMessageMode.REQUEST -> R.string.social_profile_request_tp_sent
+                        }
+                        setStatus(context.getString(successRes, resolvedTitle))
+                    } else {
+                        val err = res.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        val fallbackRes = when (prompt.mode) {
+                            TeleportMessageMode.OFFER -> R.string.social_profile_error_send_tp_offer
+                            TeleportMessageMode.REQUEST -> R.string.social_profile_request_tp_failed
+                        }
+                        setStatus(err?.message ?: context.getString(fallbackRes), isError = true)
+                    }
+                },
+                onDismiss = { pendingTeleportPrompt = null },
+            )
+        }
+
         if (showFriendControlsDialog && !isOwnProfile && friendRecord != null) {
             ProfileFriendControlsDialog(
                 host = host,
@@ -1136,12 +1169,12 @@ private fun ProfileExtrasDialogState.AboutTabContent(
                         onClick = {
                             val parsedSlImg = parseOptionalUuid(editImageId).getOrElse {
                                 showAdvancedUuidFields = true
-                                slImageUuidError = "Second Life Portrait UUID is not a valid UUID."
+                                slImageUuidError = context.getString(R.string.social_profile_err_sl_portrait_uuid)
                                 return@ThemedButton
                             }
                             val parsedFlImg = parseOptionalUuid(editFlImageId).getOrElse {
                                 showAdvancedUuidFields = true
-                                flImageUuidError = "First Life Photo UUID is not a valid UUID."
+                                flImageUuidError = context.getString(R.string.social_profile_err_fl_photo_uuid)
                                 return@ThemedButton
                             }
                             slImageUuidError = null
@@ -1259,7 +1292,7 @@ private fun ProfileExtrasDialogState.GroupsTabContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
-                        .clickable(role = Role.Button) {
+                        .audioClickable(role = Role.Button) {
                             inspectedGroup = group
                         }
                         .testTag("profile_group_item_${group.groupId}"),
@@ -1499,7 +1532,7 @@ private fun ProfileExtrasDialogState.PicksTabContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
-                        .clickable(role = Role.Button) {
+                        .audioClickable(role = Role.Button) {
                             scope.launch {
                                 pickDetailLoading = true
                                 statusText = null
@@ -1787,7 +1820,7 @@ private fun ProfileExtrasDialogState.ClassifiedsTabContent(
                     onClick = {
                         val parsedFee = adFeeInput.toIntOrNull()
                         if (parsedFee == null || parsedFee < 0) {
-                            adFeeError = "Enter a valid non-negative L$ listing fee."
+                            adFeeError = context.getString(R.string.social_profile_classified_err_invalid_fee)
                             return@ThemedButton
                         }
                         adFeeError = null
@@ -1893,7 +1926,7 @@ private fun ProfileExtrasDialogState.ClassifiedsTabContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
-                        .clickable(role = Role.Button) {
+                        .audioClickable(role = Role.Button) {
                             scope.launch {
                                 classifiedDetailLoading = true
                                 statusText = null
@@ -2184,12 +2217,12 @@ private fun ProfileExtrasDialogState.QuickActionsBar(
             ThemedButton(
                 enabled = isConnected,
                 onClick = {
-                    val res = runCatching { host.session.offerTeleport(id) }
-                    if (res.isSuccess) {
-                        setStatus(context.getString(R.string.social_profile_status_sent_tp_offer, resolvedTitle))
-                    } else {
-                        setStatus(res.exceptionOrNull()?.message ?: context.getString(R.string.social_profile_error_send_tp_offer), isError = true)
-                    }
+                    pendingTeleportPrompt = PendingTeleportPrompt(
+                        targetId = id,
+                        recipientName = resolvedTitle,
+                        mode = TeleportMessageMode.OFFER,
+                        isFriend = friendRecord != null,
+                    )
                 },
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("profile_offer_tp_btn"),
                 variant = ThemedButtonVariant.OUTLINED,
@@ -2201,15 +2234,12 @@ private fun ProfileExtrasDialogState.QuickActionsBar(
             ThemedButton(
                 enabled = isConnected,
                 onClick = {
-                    val res = runCatching { host.session.requestTeleport(id) }
-                    if (res.isSuccess) {
-                        setStatus(context.getString(R.string.social_profile_request_tp_sent, resolvedTitle))
-                    } else {
-                        setStatus(
-                            res.exceptionOrNull()?.message ?: context.getString(R.string.social_profile_request_tp_failed),
-                            isError = true,
-                        )
-                    }
+                    pendingTeleportPrompt = PendingTeleportPrompt(
+                        targetId = id,
+                        recipientName = resolvedTitle,
+                        mode = TeleportMessageMode.REQUEST,
+                        isFriend = friendRecord != null,
+                    )
                 },
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("profile_request_tp_btn"),
                 variant = ThemedButtonVariant.OUTLINED,

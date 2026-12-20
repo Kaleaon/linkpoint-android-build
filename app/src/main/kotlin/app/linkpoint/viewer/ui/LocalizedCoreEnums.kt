@@ -26,13 +26,17 @@ import app.linkpoint.core.model.WearableCategory
 import app.linkpoint.core.model.WearableType
 import app.linkpoint.core.scene.AssetBlacklistType
 import app.linkpoint.core.scene.CameraMode
+import app.linkpoint.core.scene.CameraRailEasing
 import app.linkpoint.core.scene.CameraSnapPreset
 import app.linkpoint.core.scene.PhotoLookFilter
 import app.linkpoint.core.scene.PoseBoneGroup
+import app.linkpoint.core.scene.PoseJointSpec
 import app.linkpoint.core.scene.StudioBackdropMode
 import app.linkpoint.core.scene.StudioLightPlacement
 import app.linkpoint.core.scene.ToneMapperCurve
+import app.linkpoint.core.tools.AoSitOverrideMode
 import app.linkpoint.core.tools.AoSlot
+import app.linkpoint.core.tools.LinkService
 import app.linkpoint.viewer.R
 
 /**
@@ -135,6 +139,20 @@ fun AoSlot.shortLabelRes(): Int = when (this) {
     AoSlot.SWIM_UP -> R.string.enum_ao_slot_swim_up_short_label
     AoSlot.SWIM_DOWN -> R.string.enum_ao_slot_swim_down_short_label
     AoSlot.TYPING -> R.string.enum_ao_slot_typing_short_label
+}
+
+@StringRes
+fun AoSitOverrideMode.labelRes(): Int = when (this) {
+    AoSitOverrideMode.OFF -> R.string.world_ao_sit_mode_off
+    AoSitOverrideMode.SMART -> R.string.world_ao_sit_mode_smart
+    AoSitOverrideMode.ALWAYS -> R.string.world_ao_sit_mode_always
+}
+
+@StringRes
+fun AoSitOverrideMode.summaryRes(): Int = when (this) {
+    AoSitOverrideMode.OFF -> R.string.world_ao_sit_mode_off_summary
+    AoSitOverrideMode.SMART -> R.string.world_ao_sit_mode_smart_summary
+    AoSitOverrideMode.ALWAYS -> R.string.world_ao_sit_mode_always_summary
 }
 
 @StringRes
@@ -377,6 +395,68 @@ fun PoseBoneGroup.labelRes(): Int = when (this) {
 }
 
 @StringRes
+fun CameraRailEasing.labelRes(): Int = when (this) {
+    CameraRailEasing.LINEAR -> R.string.enum_camera_rail_easing_linear
+    CameraRailEasing.EASE_IN_OUT -> R.string.enum_camera_rail_easing_ease_in_out
+    CameraRailEasing.EASE_IN -> R.string.enum_camera_rail_easing_ease_in
+    CameraRailEasing.EASE_OUT -> R.string.enum_camera_rail_easing_ease_out
+}
+
+@StringRes
+fun LinkService.labelRes(): Int = when (this) {
+    LinkService.TELEGRAM -> R.string.enum_link_service_telegram
+    LinkService.DISCORD -> R.string.enum_link_service_discord
+    LinkService.WEB -> R.string.enum_link_service_web
+}
+
+@StringRes
+fun PoseJointSpec.labelRes(): Int = when (boneName) {
+    "mHead" -> R.string.enum_pose_joint_head
+    "mNeck" -> R.string.enum_pose_joint_neck
+    "mChest" -> R.string.enum_pose_joint_chest
+    "mTorso" -> R.string.enum_pose_joint_torso
+    "mPelvis" -> R.string.enum_pose_joint_pelvis
+    "mFaceJaw" -> R.string.enum_pose_joint_face_jaw
+    "mFaceLipCornerLeft" -> R.string.enum_pose_joint_face_lip_corner_left
+    "mFaceLipCornerRight" -> R.string.enum_pose_joint_face_lip_corner_right
+    "mFaceLipUpperCenter" -> R.string.enum_pose_joint_face_lip_upper_center
+    "mFaceLipLowerCenter" -> R.string.enum_pose_joint_face_lip_lower_center
+    "mFaceEyeLidUpperLeft" -> R.string.enum_pose_joint_face_eyelid_upper_left
+    "mFaceEyeLidUpperRight" -> R.string.enum_pose_joint_face_eyelid_upper_right
+    "mFaceEyeLidLowerLeft" -> R.string.enum_pose_joint_face_eyelid_lower_left
+    "mFaceEyeLidLowerRight" -> R.string.enum_pose_joint_face_eyelid_lower_right
+    "mFaceEyebrowInnerLeft" -> R.string.enum_pose_joint_face_eyebrow_inner_left
+    "mFaceEyebrowInnerRight" -> R.string.enum_pose_joint_face_eyebrow_inner_right
+    "mFaceEyebrowCenterLeft" -> R.string.enum_pose_joint_face_eyebrow_center_left
+    "mFaceEyebrowCenterRight" -> R.string.enum_pose_joint_face_eyebrow_center_right
+    "mFaceEyebrowOuterLeft" -> R.string.enum_pose_joint_face_eyebrow_outer_left
+    "mFaceEyebrowOuterRight" -> R.string.enum_pose_joint_face_eyebrow_outer_right
+    "mFaceCheekUpperLeft" -> R.string.enum_pose_joint_face_cheek_upper_left
+    "mFaceCheekUpperRight" -> R.string.enum_pose_joint_face_cheek_upper_right
+    "mFaceCheekLowerLeft" -> R.string.enum_pose_joint_face_cheek_lower_left
+    "mFaceCheekLowerRight" -> R.string.enum_pose_joint_face_cheek_lower_right
+    "mCollarLeft" -> R.string.enum_pose_joint_collar_left
+    "mShoulderLeft" -> R.string.enum_pose_joint_shoulder_left
+    "mElbowLeft" -> R.string.enum_pose_joint_elbow_left
+    "mWristLeft" -> R.string.enum_pose_joint_wrist_left
+    "mCollarRight" -> R.string.enum_pose_joint_collar_right
+    "mShoulderRight" -> R.string.enum_pose_joint_shoulder_right
+    "mElbowRight" -> R.string.enum_pose_joint_elbow_right
+    "mWristRight" -> R.string.enum_pose_joint_wrist_right
+    "mHipLeft" -> R.string.enum_pose_joint_hip_left
+    "mKneeLeft" -> R.string.enum_pose_joint_knee_left
+    "mAnkleLeft" -> R.string.enum_pose_joint_ankle_left
+    "mHipRight" -> R.string.enum_pose_joint_hip_right
+    "mKneeRight" -> R.string.enum_pose_joint_knee_right
+    "mAnkleRight" -> R.string.enum_pose_joint_ankle_right
+    "mHandIndex1Left" -> R.string.enum_pose_joint_hand_index_left
+    "mHandThumb1Left" -> R.string.enum_pose_joint_hand_thumb_left
+    "mHandIndex1Right" -> R.string.enum_pose_joint_hand_index_right
+    "mHandThumb1Right" -> R.string.enum_pose_joint_hand_thumb_right
+    else -> R.string.enum_pose_joint_head
+}
+
+@StringRes
 fun PrimPreset.labelRes(): Int = when (this) {
     PrimPreset.BOX -> R.string.enum_prim_preset_box
     PrimPreset.CYLINDER -> R.string.enum_prim_preset_cylinder
@@ -394,6 +474,7 @@ fun StudioBackdropMode.labelRes(): Int = when (this) {
     StudioBackdropMode.STUDIO_WHITE -> R.string.enum_studio_backdrop_mode_studio_white
     StudioBackdropMode.CHROMA_GREEN -> R.string.enum_studio_backdrop_mode_chroma_green
     StudioBackdropMode.SOFT_SLATE -> R.string.enum_studio_backdrop_mode_soft_slate
+    StudioBackdropMode.CAMERA_PASSTHROUGH -> R.string.enum_studio_backdrop_mode_camera_passthrough
 }
 
 @StringRes
@@ -419,6 +500,10 @@ fun ToneMapperCurve.labelRes(): Int = when (this) {
     ToneMapperCurve.NEUTRAL -> R.string.enum_tone_mapper_curve_neutral
     ToneMapperCurve.ACES -> R.string.enum_tone_mapper_curve_aces
     ToneMapperCurve.FILMIC -> R.string.enum_tone_mapper_curve_filmic
+    ToneMapperCurve.AGX -> R.string.enum_tone_mapper_curve_agx
+    ToneMapperCurve.AGX_PUNCHY -> R.string.enum_tone_mapper_curve_agx_punchy
+    ToneMapperCurve.AGX_GOLDEN -> R.string.enum_tone_mapper_curve_agx_golden
+    ToneMapperCurve.PBR_NEUTRAL -> R.string.enum_tone_mapper_curve_pbr_neutral
     ToneMapperCurve.LINEAR -> R.string.enum_tone_mapper_curve_linear
 }
 

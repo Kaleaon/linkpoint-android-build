@@ -14,14 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -44,7 +47,6 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,14 +61,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.linkpoint.core.DeviceTier
 import app.linkpoint.core.env.Env
 import app.linkpoint.core.env.EnvironmentSerializer
 import app.linkpoint.core.env.Sky
@@ -107,13 +113,20 @@ import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedLabeledSlider
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedSegmentedSubViewBar
+import app.linkpoint.viewer.ui.components.ThemedSurface
+import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.ThemedToolPanelCollapseButton
+import app.linkpoint.viewer.ui.components.audioSelectable
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import app.linkpoint.viewer.world.AntiAliasingMode
+import app.linkpoint.viewer.world.CameraPassthroughLens
+import app.linkpoint.viewer.world.CameraPassthroughPolicy
+import app.linkpoint.viewer.world.CameraPassthroughState
+import app.linkpoint.viewer.world.CustomSnapshotSize
 import app.linkpoint.viewer.world.RenderBackendStatus
 import app.linkpoint.viewer.world.RenderEngineBackend
 import app.linkpoint.viewer.world.SavedVideoClip
@@ -128,6 +141,9 @@ import app.linkpoint.viewer.world.ViewportVideoMediaStore
 import app.linkpoint.viewer.xr.GyroViewfinderState
 import app.linkpoint.viewer.xr.HandheldGyroViewfinderController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -145,6 +161,16 @@ enum class PhototoolsTab(
     ENVIRONMENT("Sky", labelRes = R.string.enum_phototools_tab_environment),
     LOOK("Look", labelRes = R.string.enum_phototools_tab_look),
     CAMERA("Camera", labelRes = R.string.enum_phototools_tab_camera),
+}
+
+enum class CompositionGuideMode(
+    val label: String,
+    @param:StringRes val labelRes: Int,
+) {
+    OFF("Off", labelRes = R.string.enum_composition_guide_off),
+    RULE_OF_THIRDS("Thirds", labelRes = R.string.enum_composition_guide_thirds),
+    GOLDEN_RATIO("Golden", labelRes = R.string.enum_composition_guide_golden),
+    CENTER_CROSSHAIR("Crosshair", labelRes = R.string.enum_composition_guide_crosshair),
 }
 
 internal enum class PhototoolsCapabilityMode {
@@ -218,6 +244,12 @@ fun PhototoolsDrawer(
     selectedResolution: SnapshotResolution = SnapshotResolution.NATIVE,
     onSelectFormat: (SnapshotFormat) -> Unit = {},
     onSelectResolution: (SnapshotResolution) -> Unit = {},
+    compositionGuideMode: CompositionGuideMode = CompositionGuideMode.OFF,
+    onSelectCompositionGuideMode: (CompositionGuideMode) -> Unit = {},
+    showAspectFrameMask: Boolean = false,
+    onToggleAspectFrameMask: (Boolean) -> Unit = {},
+    customSnapshotSize: CustomSnapshotSize = CustomSnapshotSize(),
+    onCustomSnapshotSizeChange: (CustomSnapshotSize) -> Unit = {},
     onCapture2d: () -> Unit = {},
     onUploadSnapshotToSl: () -> Unit = {},
     onCapture360: () -> Unit = {},
@@ -239,6 +271,7 @@ fun PhototoolsDrawer(
     onSelectCaptureMode: (PhototoolsCaptureMode) -> Unit = {},
     videoRecordingSupported: Boolean = true,
     videoRecordingState: VideoRecordingSnapshot = VideoRecordingSnapshot(),
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>? = null,
     selectedVideoResolution: VideoResolution = VideoResolution.HD_720P,
     onSelectVideoResolution: (VideoResolution) -> Unit = {},
     selectedVideoAudioMode: VideoAudioMode = VideoAudioMode.WORLD_AUDIO,
@@ -256,8 +289,14 @@ fun PhototoolsDrawer(
     onStopCameraRail: () -> Unit = {},
     studioLightThermalCapActive: Boolean = false,
     liveDofFocusDistanceMeters: Float? = null,
+    liveDofFocusDistanceMetersFlow: StateFlow<Float>? = null,
     freezeFrameEnabled: Boolean = false,
     onToggleFreezeFrame: (Boolean) -> Unit = {},
+    cameraPassthroughState: CameraPassthroughState = CameraPassthroughState(),
+    cameraPassthroughNotice: String? = null,
+    onSelectStudioBackdrop: ((StudioBackdropMode) -> Unit)? = null,
+    onToggleCameraPassthroughLens: () -> Unit = {},
+    onRecenterCameraPassthrough: () -> Unit = {},
 ) {
     val renderBackendStatus by host.renderBackendStatus.collectAsState()
     val deviceTier by host.deviceTierState.collectAsState()
@@ -303,7 +342,9 @@ fun PhototoolsDrawer(
 
     var fovDeg by remember(cameraRig) { mutableFloatStateOf(cameraRig?.fovDegrees ?: 60f) }
     var rollDeg by remember(cameraRig) { mutableFloatStateOf(cameraRig?.rollDegrees ?: 0f) }
-    var camMode by remember(cameraRig) { mutableStateOf(cameraRig?.mode ?: CameraMode.ORBIT) }
+    val camMode by remember(cameraRig) {
+        cameraRig?.modeFlow
+    }?.collectAsState() ?: remember { mutableStateOf(CameraMode.ORBIT) }
     LaunchedEffect(cameraRig, gyroViewfinderState.enabled, gyroViewfinderState.dutchRollEnabled, gyroViewfinderState.deltaRollDeg) {
         if (cameraRig != null && gyroViewfinderState.enabled && gyroViewfinderState.dutchRollEnabled) {
             rollDeg = cameraRig.rollDegrees
@@ -394,11 +435,13 @@ fun PhototoolsDrawer(
                 .weight(1f, fill = false)
                 .verticalScroll(tabScrollState)
                 .testTag("phototools_tab_body"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             when (effectiveTab) {
                 PhototoolsTab.CAPTURE -> {
                     PhototoolsCaptureTabContent(
+                        host = host,
+                        deviceTier = deviceTier,
                         backendCapability = backendCapability,
                         offscreenPostEnabled = offscreenPostEnabled,
                         capturing = capturing,
@@ -411,8 +454,15 @@ fun PhototoolsDrawer(
                         allowedSnapshotResolutions = allowedSnapshotResolutions,
                         effectiveSnapshotResolution = effectiveSnapshotResolution,
                         onSelectResolution = onSelectResolution,
+                        compositionGuideMode = compositionGuideMode,
+                        onSelectCompositionGuideMode = onSelectCompositionGuideMode,
+                        showAspectFrameMask = showAspectFrameMask,
+                        onToggleAspectFrameMask = onToggleAspectFrameMask,
+                        customSnapshotSize = customSnapshotSize,
+                        onCustomSnapshotSizeChange = onCustomSnapshotSizeChange,
                         videoRecordingSupported = videoRecordingSupported,
                         videoRecordingState = videoRecordingState,
+                        videoRecordingStateFlow = videoRecordingStateFlow,
                         allowedVideoResolutions = allowedVideoResolutions,
                         effectiveVideoResolution = effectiveVideoResolution,
                         onSelectVideoResolution = onSelectVideoResolution,
@@ -445,6 +495,12 @@ fun PhototoolsDrawer(
                         onLookPresetNameChange = { lookPresetName = it },
                         studioLightThermalCapActive = studioLightThermalCapActive,
                         liveDofFocusDistanceMeters = liveDofFocusDistanceMeters,
+                        liveDofFocusDistanceMetersFlow = liveDofFocusDistanceMetersFlow,
+                        cameraPassthroughState = cameraPassthroughState,
+                        cameraPassthroughNotice = cameraPassthroughNotice,
+                        onSelectStudioBackdrop = onSelectStudioBackdrop,
+                        onToggleCameraPassthroughLens = onToggleCameraPassthroughLens,
+                        onRecenterCameraPassthrough = onRecenterCameraPassthrough,
                     )
                 }
 
@@ -453,7 +509,6 @@ fun PhototoolsDrawer(
                         host = host,
                         cameraRig = cameraRig,
                         camMode = camMode,
-                        onCamModeChange = { camMode = it },
                         fovDeg = fovDeg,
                         onFovDegChange = { fovDeg = it },
                         rollDeg = rollDeg,
@@ -468,6 +523,7 @@ fun PhototoolsDrawer(
                         onGyroDutchRollChange = onGyroDutchRollChange,
                         videoRecordingSupported = videoRecordingSupported,
                         videoRecordingState = videoRecordingState,
+                        videoRecordingStateFlow = videoRecordingStateFlow,
                         onCameraChanged = onCameraChanged,
                         onPreviewCameraRail = onPreviewCameraRail,
                         onRecordCameraRail = onRecordCameraRail,
@@ -482,48 +538,23 @@ fun PhototoolsDrawer(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("phototools_pinned_capture_bar"),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
             if (captureMode != PhototoolsCaptureMode.VIDEO) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ThemedHudChip(
-                        label = stringResource(
-                            if (freezeFrameEnabled) {
-                                R.string.phototools_action_freeze_frame_on
-                            } else {
-                                R.string.phototools_action_freeze_frame
-                            },
-                        ),
-                        icon = Icons.Filled.AcUnit,
-                        checked = freezeFrameEnabled,
-                        accent = cs.secondary,
-                        enabled = !videoRecordingState.isRecording && !videoRecordingState.isBusy,
-                        onClick = { onToggleFreezeFrame(!freezeFrameEnabled) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("phototools_freeze_frame"),
-                    )
-                    ThemedHudChip(
-                        label = stringResource(R.string.phototools_action_hide_hud),
-                        icon = Icons.Filled.VisibilityOff,
-                        onClick = onHideHud,
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("phototools_hide_hud"),
-                    )
-                }
+                PhototoolsFreezeFrameAndHideHudRow(
+                    freezeFrameEnabled = freezeFrameEnabled,
+                    videoRecordingState = videoRecordingState,
+                    videoRecordingStateFlow = videoRecordingStateFlow,
+                    onToggleFreezeFrame = onToggleFreezeFrame,
+                    onHideHud = onHideHud,
+                )
             }
             when (captureMode) {
                 PhototoolsCaptureMode.PHOTO -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ThemedFlowActionRow(
+                        horizontalSpacing = 6.dp,
+                        verticalSpacing = 6.dp,
                     ) {
                         ThemedHudChip(
                             label =
@@ -534,7 +565,6 @@ fun PhototoolsDrawer(
                             active = true,
                             onClick = { if (!capturing) onCapture2d() },
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("phototools_capture_2d"),
                         )
@@ -552,7 +582,6 @@ fun PhototoolsDrawer(
                             accent = cs.tertiary,
                             onClick = { if (!capturing) onCapture360() },
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("phototools_capture_360"),
                         )
@@ -568,7 +597,6 @@ fun PhototoolsDrawer(
                             icon = Icons.Filled.CloudUpload,
                             onClick = { if (!capturing) onUploadSnapshotToSl() },
                             modifier = Modifier
-                                .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("phototools_upload_sl"),
                         )
@@ -591,6 +619,7 @@ fun PhototoolsDrawer(
                     PhototoolsVideoCaptureBarRow(
                         videoRecordingSupported = videoRecordingSupported,
                         videoRecordingState = videoRecordingState,
+                        videoRecordingStateFlow = videoRecordingStateFlow,
                         onStartVideoRecording = onStartVideoRecording,
                         onStopVideoRecording = onStopVideoRecording,
                         onArmReplayBuffer = onArmReplayBuffer,
@@ -606,6 +635,8 @@ fun PhototoolsDrawer(
 
 @Composable
 private fun PhototoolsCaptureTabContent(
+    host: ViewerHost,
+    deviceTier: DeviceTier,
     backendCapability: PhototoolsBackendCapability,
     offscreenPostEnabled: Boolean,
     capturing: Boolean,
@@ -618,8 +649,15 @@ private fun PhototoolsCaptureTabContent(
     allowedSnapshotResolutions: List<SnapshotResolution>,
     effectiveSnapshotResolution: SnapshotResolution,
     onSelectResolution: (SnapshotResolution) -> Unit,
+    compositionGuideMode: CompositionGuideMode,
+    onSelectCompositionGuideMode: (CompositionGuideMode) -> Unit,
+    showAspectFrameMask: Boolean,
+    onToggleAspectFrameMask: (Boolean) -> Unit,
+    customSnapshotSize: CustomSnapshotSize,
+    onCustomSnapshotSizeChange: (CustomSnapshotSize) -> Unit,
     videoRecordingSupported: Boolean,
     videoRecordingState: VideoRecordingSnapshot,
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>?,
     allowedVideoResolutions: List<VideoResolution>,
     effectiveVideoResolution: VideoResolution,
     onSelectVideoResolution: (VideoResolution) -> Unit,
@@ -667,9 +705,10 @@ private fun PhototoolsCaptureTabContent(
             title = stringResource(R.string.world_phototools_section_capture_export),
             modifier = Modifier.weight(1f),
         )
-        Surface(
+        ThemedSurface(
+            role = ThemedSurfaceRole.BADGE,
             shape = LocalLinkpointLook.current.badgeShape,
-            color =
+            containerColor =
             if (offscreenPostEnabled) {
                 cs.primaryContainer.copy(alpha = 0.18f)
             } else {
@@ -677,7 +716,7 @@ private fun PhototoolsCaptureTabContent(
             },
             border =
             BorderStroke(
-                width = 1.dp,
+                width = LocalLinkpointLook.current.controlBorderWidth,
                 color =
                 if (offscreenPostEnabled) {
                     cs.subtleContainerTint(ContainerTone.PRIMARY)
@@ -704,6 +743,8 @@ private fun PhototoolsCaptureTabContent(
         )
     }
     PhototoolsCaptureModeSection(
+        host = host,
+        deviceTier = deviceTier,
         captureMode = captureMode,
         capturing = capturing,
         onSelectCaptureMode = onSelectCaptureMode,
@@ -713,8 +754,15 @@ private fun PhototoolsCaptureTabContent(
         allowedSnapshotResolutions = allowedSnapshotResolutions,
         effectiveSnapshotResolution = effectiveSnapshotResolution,
         onSelectResolution = onSelectResolution,
+        compositionGuideMode = compositionGuideMode,
+        onSelectCompositionGuideMode = onSelectCompositionGuideMode,
+        showAspectFrameMask = showAspectFrameMask,
+        onToggleAspectFrameMask = onToggleAspectFrameMask,
+        customSnapshotSize = customSnapshotSize,
+        onCustomSnapshotSizeChange = onCustomSnapshotSizeChange,
         videoRecordingSupported = videoRecordingSupported,
         videoRecordingState = videoRecordingState,
+        videoRecordingStateFlow = videoRecordingStateFlow,
         allowedVideoResolutions = allowedVideoResolutions,
         effectiveVideoResolution = effectiveVideoResolution,
         onSelectVideoResolution = onSelectVideoResolution,
@@ -739,6 +787,7 @@ private fun PhototoolsEnvironmentTabContent(
     val weatherSettings by host.weatherSettings.collectAsState()
     val skyState by host.phototoolsSkyState.collectAsState()
     val glowOn by host.glowOn.collectAsState()
+    val cinematicLook by host.cinematicLook.collectAsState()
     val backendCap = controlCap.backend
     val cs = MaterialTheme.colorScheme
 
@@ -756,41 +805,40 @@ private fun PhototoolsEnvironmentTabContent(
         host.session.setFixedEnvironment(sky, Env.DEFAULT_WATER)
     }
     // Live EEP Sky Presets & Sun Positioning
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    ThemedSectionTitle(
+        title = stringResource(R.string.world_phototools_section_eep_sky),
+        fillMaxWidth = true,
+    )
+    ThemedFlowActionRow(
+        horizontalSpacing = 6.dp,
+        verticalSpacing = 6.dp,
     ) {
-        ThemedSectionTitle(stringResource(R.string.world_phototools_section_eep_sky))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ThemedHudChip(
-                label = stringResource(R.string.phototools_action_my_environments),
-                icon = Icons.Filled.WbSunny,
-                selected = skyState.activeAssetId != null,
-                enabled = !envLockedByRlva,
-                onClick = { if (!envLockedByRlva) onShowMyEnvironmentsChange(true) },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("phototools_my_environments"),
-            )
-            ThemedHudChip(
-                label =
-                stringResource(
-                    if (envLockedByRlva) {
-                        R.string.phototools_action_locked_rlva
-                    } else {
-                        R.string.phototools_action_full_eep_studio
-                    },
-                ),
-                icon = Icons.Filled.Tune,
-                enabled = !envLockedByRlva,
-                onClick = { if (!envLockedByRlva) onOpenEepEditor() },
-                modifier = Modifier.testTag("phototools_open_eep_studio"),
-            )
-        }
+        ThemedHudChip(
+            label = stringResource(R.string.phototools_action_my_environments),
+            icon = Icons.Filled.WbSunny,
+            selected = skyState.activeAssetId != null,
+            enabled = !envLockedByRlva,
+            onClick = { if (!envLockedByRlva) onShowMyEnvironmentsChange(true) },
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("phototools_my_environments"),
+        )
+        ThemedHudChip(
+            label =
+            stringResource(
+                if (envLockedByRlva) {
+                    R.string.phototools_action_locked_rlva
+                } else {
+                    R.string.phototools_action_full_eep_studio
+                },
+            ),
+            icon = Icons.Filled.Tune,
+            enabled = !envLockedByRlva,
+            onClick = { if (!envLockedByRlva) onOpenEepEditor() },
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("phototools_open_eep_studio"),
+        )
     }
     if (envLockedByRlva) {
         Text(
@@ -901,11 +949,10 @@ private fun PhototoolsEnvironmentTabContent(
         }
     }
     controlCap.phototoolsPostFxNoticeKey?.let { noticeKey ->
-        Surface(
-            shape = MaterialTheme.shapes.small,
-            color = cs.surfaceContainerLow.copy(alpha = 0.85f),
+        ThemedSurface(
+            role = ThemedSurfaceRole.TILE,
+            containerColor = cs.surfaceContainerLow.copy(alpha = 0.85f),
             contentColor = cs.onSurfaceVariant,
-            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
             modifier =
             Modifier
                 .fillMaxWidth()
@@ -1036,13 +1083,25 @@ private fun PhototoolsEnvironmentTabContent(
             { BackendCapabilityBadge(badgeLabel) }
         },
     )
+    val filamentBloomEnabled = controlCap.isFilamentBloomOptionsEnabled(glowOn)
+    val filamentBloomBadgeLabel = controlCap.filamentBloomOptionsBadgeKey?.localizedLabel()
+    ThemedSwitchRow(
+        title = stringResource(R.string.world_phototools_bloom_lens_flare),
+        summary = stringResource(R.string.world_phototools_bloom_lens_flare_summary),
+        checked = controlCap.effectiveBloomLensFlareChecked(glowOn, cinematicLook.bloomLensFlare),
+        onCheckedChange = { host.updateCinematicLook(cinematicLook.copy(bloomLensFlare = it)) },
+        enabled = filamentBloomEnabled,
+        titleAccessory = filamentBloomBadgeLabel?.let { badgeLabel ->
+            { BackendCapabilityBadge(badgeLabel) }
+        },
+        modifier = Modifier.testTag("phototools_bloom_lens_flare"),
+    )
 
     if (backendCap.phototoolsGlesNotice != null) {
-        Surface(
-            shape = MaterialTheme.shapes.small,
-            color = cs.surfaceContainerLow.copy(alpha = 0.85f),
+        ThemedSurface(
+            role = ThemedSurfaceRole.TILE,
+            containerColor = cs.surfaceContainerLow.copy(alpha = 0.85f),
             contentColor = cs.onSurfaceVariant,
-            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
             modifier =
             Modifier
                 .fillMaxWidth()
@@ -1137,6 +1196,12 @@ private fun PhototoolsLookTabContent(
     onLookPresetNameChange: (String) -> Unit,
     studioLightThermalCapActive: Boolean,
     liveDofFocusDistanceMeters: Float?,
+    liveDofFocusDistanceMetersFlow: StateFlow<Float>?,
+    cameraPassthroughState: CameraPassthroughState,
+    cameraPassthroughNotice: String?,
+    onSelectStudioBackdrop: ((StudioBackdropMode) -> Unit)?,
+    onToggleCameraPassthroughLens: () -> Unit,
+    onRecenterCameraPassthrough: () -> Unit,
 ) {
     val cinematicLook by host.cinematicLook.collectAsState()
     val savedLookPresets by host.savedLookPresets.collectAsState()
@@ -1156,7 +1221,10 @@ private fun PhototoolsLookTabContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ThemedSectionTitle(stringResource(R.string.world_phototools_cinematic_look_studio))
+            ThemedSectionTitle(
+                title = stringResource(R.string.world_phototools_cinematic_look_studio),
+                modifier = Modifier.weight(1f, fill = false),
+            )
             backendCap.cinematicLookBadge?.let { BackendCapabilityBadge(it) }
         }
         ThemedHudChip(
@@ -1314,6 +1382,7 @@ private fun PhototoolsLookTabContent(
             PhototoolsDofControls(
                 cinematicLook = cinematicLook,
                 liveDofFocusDistanceMeters = liveDofFocusDistanceMeters,
+                liveDofFocusDistanceMetersFlow = liveDofFocusDistanceMetersFlow,
                 enabled = offscreenPostEnabled,
                 onUpdateLook = { host.updateCinematicLook(it) },
             )
@@ -1406,11 +1475,56 @@ private fun PhototoolsLookTabContent(
             for (backdrop in StudioBackdropMode.entries) {
                 ThemedChip(
                     selected = cinematicLook.studioBackdrop == backdrop,
-                    onClick = { host.updateCinematicLook(cinematicLook.copy(studioBackdrop = backdrop)) },
+                    onClick = {
+                        if (onSelectStudioBackdrop != null) {
+                            onSelectStudioBackdrop(backdrop)
+                        } else {
+                            host.updateCinematicLook(
+                                CameraPassthroughPolicy.resolveBackdropSelection(
+                                    current = cinematicLook,
+                                    backdrop = backdrop,
+                                    hasExplicitObjectIsolation = host.renderDebugFilter.value.isolatedLocalId != null,
+                                ),
+                            )
+                        }
+                    },
                     label = { Text(stringResource(backdrop.labelRes())) },
                     modifier = Modifier.testTag("phototools_backdrop_${backdrop.name.lowercase()}"),
                 )
             }
+        }
+        if (cameraPassthroughState.active) {
+            ThemedFlowActionRow(horizontalSpacing = 6.dp) {
+                val lensLabelRes = if (cameraPassthroughState.lens == CameraPassthroughLens.FRONT) {
+                    R.string.world_phototools_passthrough_switch_camera_front
+                } else {
+                    R.string.world_phototools_passthrough_switch_camera_rear
+                }
+                ThemedHudChip(
+                    label = stringResource(lensLabelRes),
+                    onClick = onToggleCameraPassthroughLens,
+                    modifier = Modifier.testTag("phototools_passthrough_switch_camera"),
+                )
+                ThemedHudChip(
+                    label = stringResource(R.string.world_phototools_passthrough_recenter),
+                    onClick = onRecenterCameraPassthrough,
+                    modifier = Modifier.testTag("phototools_passthrough_recenter"),
+                )
+            }
+            Text(
+                text = stringResource(R.string.world_phototools_passthrough_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.testTag("phototools_passthrough_hint"),
+            )
+        }
+        if (!cameraPassthroughNotice.isNullOrBlank()) {
+            Text(
+                text = cameraPassthroughNotice,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.error,
+                modifier = Modifier.testTag("phototools_passthrough_notice"),
+            )
         }
         ThemedSwitchRow(
             title = stringResource(R.string.world_phototools_studio_light_title),
@@ -1606,7 +1720,6 @@ private fun PhototoolsCameraTabContent(
     host: ViewerHost,
     cameraRig: CameraRig?,
     camMode: CameraMode,
-    onCamModeChange: (CameraMode) -> Unit,
     fovDeg: Float,
     onFovDegChange: (Float) -> Unit,
     rollDeg: Float,
@@ -1621,6 +1734,7 @@ private fun PhototoolsCameraTabContent(
     onGyroDutchRollChange: (Boolean) -> Unit,
     videoRecordingSupported: Boolean,
     videoRecordingState: VideoRecordingSnapshot,
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>?,
     onCameraChanged: () -> Unit,
     onPreviewCameraRail: (CameraRail) -> Unit,
     onRecordCameraRail: (CameraRail) -> Unit,
@@ -1643,8 +1757,7 @@ private fun PhototoolsCameraTabContent(
                 ThemedChip(
                     selected = camMode == m,
                     onClick = {
-                        onCamModeChange(m)
-                        cameraRig.mode = m
+                        cameraRig.selectMode(m, host.session.bodyYawRadians)
                         onCameraChanged()
                     },
                     label = { Text(stringResource(m.labelRes())) },
@@ -1806,7 +1919,6 @@ private fun PhototoolsCameraTabContent(
                     cameraRig.rollDegrees = 0f
                     onFovDegChange(60f)
                     onRollDegChange(0f)
-                    onCamModeChange(cameraRig.mode)
                     if (gyroViewfinderState.enabled) {
                         onRecenterGyroViewfinder()
                     }
@@ -1830,7 +1942,6 @@ private fun PhototoolsCameraTabContent(
                             cameraRig.applyBookmark(b)
                             onFovDegChange(cameraRig.fovDegrees)
                             onRollDegChange(cameraRig.rollDegrees)
-                            onCamModeChange(cameraRig.mode)
                             if (gyroViewfinderState.enabled) {
                                 onRecenterGyroViewfinder()
                             }
@@ -1866,12 +1977,17 @@ private fun PhototoolsCameraTabContent(
             }
         }
 
+        val videoRecordingBusy = rememberVideoRecordingBusyState(
+            videoRecordingState = videoRecordingState,
+            videoRecordingStateFlow = videoRecordingStateFlow,
+            includeReplayArmed = true,
+        )
         PhototoolsCameraRailSection(
             bookmarks = bookmarks,
             savedRails = savedRails,
             railPlaybackState = railPlaybackState,
             videoRecordingSupported = videoRecordingSupported,
-            videoRecordingBusy = videoRecordingState.isBusy || videoRecordingState.isRecording || videoRecordingState.isReplayArmed,
+            videoRecordingBusy = videoRecordingBusy,
             onSaveRail = { rail -> host.addCameraRail(rail) },
             onDeleteRail = { id -> host.removeCameraRail(id) },
             onPreviewRail = { rail ->
@@ -1888,9 +2004,82 @@ private fun PhototoolsCameraTabContent(
 }
 
 @Composable
+private fun rememberVideoRecordingBusyState(
+    videoRecordingState: VideoRecordingSnapshot,
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>?,
+    includeReplayArmed: Boolean,
+): Boolean {
+    if (videoRecordingStateFlow == null) {
+        return videoRecordingState.isBusy ||
+            videoRecordingState.isRecording ||
+            (includeReplayArmed && videoRecordingState.isReplayArmed)
+    }
+    val initial = remember(videoRecordingStateFlow, includeReplayArmed) {
+        val current = videoRecordingStateFlow.value
+        current.isBusy || current.isRecording || (includeReplayArmed && current.isReplayArmed)
+    }
+    val busyFlow = remember(videoRecordingStateFlow, includeReplayArmed) {
+        videoRecordingStateFlow
+            .map { it.isBusy || it.isRecording || (includeReplayArmed && it.isReplayArmed) }
+            .distinctUntilChanged()
+    }
+    val busy by busyFlow.collectAsState(initial = initial)
+    return busy
+}
+
+@Composable
+private fun PhototoolsFreezeFrameAndHideHudRow(
+    freezeFrameEnabled: Boolean,
+    videoRecordingState: VideoRecordingSnapshot,
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>?,
+    onToggleFreezeFrame: (Boolean) -> Unit,
+    onHideHud: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val recordingOrBusy = rememberVideoRecordingBusyState(
+        videoRecordingState = videoRecordingState,
+        videoRecordingStateFlow = videoRecordingStateFlow,
+        includeReplayArmed = false,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+    ) {
+        ThemedHudChip(
+            label = stringResource(
+                if (freezeFrameEnabled) {
+                    R.string.phototools_action_freeze_frame_on
+                } else {
+                    R.string.phototools_action_freeze_frame
+                },
+            ),
+            icon = Icons.Filled.AcUnit,
+            checked = freezeFrameEnabled,
+            accent = cs.secondary,
+            enabled = !recordingOrBusy,
+            onClick = { onToggleFreezeFrame(!freezeFrameEnabled) },
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("phototools_freeze_frame"),
+        )
+        ThemedHudChip(
+            label = stringResource(R.string.phototools_action_hide_hud),
+            icon = Icons.Filled.VisibilityOff,
+            onClick = onHideHud,
+            modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("phototools_hide_hud"),
+        )
+    }
+}
+
+@Composable
 private fun PhototoolsVideoCaptureBarRow(
     videoRecordingSupported: Boolean,
     videoRecordingState: VideoRecordingSnapshot,
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>?,
     onStartVideoRecording: () -> Unit,
     onStopVideoRecording: () -> Unit,
     onArmReplayBuffer: () -> Unit,
@@ -1898,82 +2087,81 @@ private fun PhototoolsVideoCaptureBarRow(
     onSaveReplayClip: () -> Unit,
     onHideHud: () -> Unit,
 ) {
+    val activeVideoState = videoRecordingStateFlow?.collectAsState()?.value ?: videoRecordingState
     val cs = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ThemedFlowActionRow(
+        horizontalSpacing = 6.dp,
+        verticalSpacing = 6.dp,
     ) {
-        if (videoRecordingState.isReplayArmed) {
+        if (activeVideoState.isReplayArmed) {
             ThemedHudChip(
                 label = stringResource(R.string.phototools_video_replay_armed),
                 icon = Icons.Filled.History,
                 checked = true,
-                enabled = videoRecordingSupported && !videoRecordingState.isBusy,
+                enabled = videoRecordingSupported && !activeVideoState.isBusy,
                 accent = cs.tertiary,
                 onClick = onDisarmReplayBuffer,
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("phototools_video_replay_toggle"),
             )
             ThemedHudChip(
                 label = stringResource(
-                    if (videoRecordingState.isSavingReplay) {
+                    if (activeVideoState.isSavingReplay) {
                         R.string.phototools_video_replay_saving
                     } else {
                         R.string.phototools_video_replay_save
                     },
                 ),
                 icon = Icons.Filled.Save,
-                enabled = videoRecordingSupported && !videoRecordingState.isSavingReplay,
+                enabled = videoRecordingSupported && !activeVideoState.isSavingReplay,
                 accent = cs.primary,
                 onClick = onSaveReplayClip,
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("phototools_video_replay_save"),
             )
         } else {
             val recordLabel = when {
-                videoRecordingState.isBusy -> stringResource(R.string.phototools_video_stopping)
-                videoRecordingState.isRecording -> stringResource(R.string.phototools_video_stop)
+                activeVideoState.isBusy -> stringResource(R.string.phototools_video_stopping)
+                activeVideoState.isRecording -> stringResource(R.string.phototools_video_stop)
                 else -> stringResource(R.string.phototools_video_record)
             }
             ThemedHudChip(
                 label = recordLabel,
-                icon = if (videoRecordingState.isRecording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
-                checked = videoRecordingState.isRecording,
-                enabled = videoRecordingSupported && !videoRecordingState.isBusy,
-                accent = if (videoRecordingState.isRecording) cs.error else cs.primary,
+                icon = if (activeVideoState.isRecording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
+                checked = activeVideoState.isRecording,
+                enabled = videoRecordingSupported && !activeVideoState.isBusy,
+                accent = if (activeVideoState.isRecording) cs.error else cs.primary,
                 onClick = {
-                    if (videoRecordingState.isRecording) {
+                    if (activeVideoState.isRecording) {
                         onStopVideoRecording()
-                    } else if (!videoRecordingState.isBusy) {
+                    } else if (!activeVideoState.isBusy) {
                         onStartVideoRecording()
                     }
                 },
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("phototools_video_record_toggle"),
             )
-            Surface(
+            ThemedSurface(
+                role = ThemedSurfaceRole.BADGE,
                 shape = LocalLinkpointLook.current.badgeShape,
-                color = if (videoRecordingState.isRecording) {
+                containerColor = if (activeVideoState.isRecording) {
                     cs.subtleContainerTint(ContainerTone.ERROR)
                 } else {
                     cs.surfaceVariant.copy(alpha = 0.65f)
                 },
                 border = BorderStroke(
-                    width = 1.dp,
-                    color = if (videoRecordingState.isRecording) cs.error else cs.outlineVariant,
+                    width = LocalLinkpointLook.current.controlBorderWidth,
+                    color = if (activeVideoState.isRecording) cs.error else cs.outlineVariant,
                 ),
+                modifier = Modifier.align(Alignment.CenterVertically),
             ) {
                 Text(
-                    text = ViewportVideoMediaStore.formatDurationLabel(videoRecordingState.elapsedMs),
+                    text = ViewportVideoMediaStore.formatDurationLabel(activeVideoState.elapsedMs),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (videoRecordingState.isRecording) cs.error else cs.onSurfaceVariant,
+                    color = if (activeVideoState.isRecording) cs.error else cs.onSurfaceVariant,
                     modifier = Modifier
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         .linkpointPoliteStatus()
@@ -1984,11 +2172,10 @@ private fun PhototoolsVideoCaptureBarRow(
                 label = stringResource(R.string.phototools_video_replay_arm),
                 icon = Icons.Filled.History,
                 checked = false,
-                enabled = videoRecordingSupported && !videoRecordingState.isBusy && !videoRecordingState.isRecording,
+                enabled = videoRecordingSupported && !activeVideoState.isBusy && !activeVideoState.isRecording,
                 accent = cs.tertiary,
                 onClick = onArmReplayBuffer,
                 modifier = Modifier
-                    .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("phototools_video_replay_toggle"),
             )
@@ -2011,6 +2198,7 @@ private fun PhototoolsVideoCaptureBarRow(
 private fun PhototoolsVideoSettingsSection(
     videoRecordingSupported: Boolean,
     videoRecordingState: VideoRecordingSnapshot,
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>?,
     allowedVideoResolutions: List<VideoResolution>,
     effectiveVideoResolution: VideoResolution,
     onSelectVideoResolution: (VideoResolution) -> Unit,
@@ -2020,11 +2208,12 @@ private fun PhototoolsVideoSettingsSection(
     onSelectReplayWindowSeconds: (Int) -> Unit,
     onShareVideoClip: (SavedVideoClip) -> Unit,
 ) {
+    val activeVideoState = videoRecordingStateFlow?.collectAsState()?.value ?: videoRecordingState
     val cs = MaterialTheme.colorScheme
     val videoControlsEditable = videoRecordingSupported &&
-        !videoRecordingState.isRecording &&
-        !videoRecordingState.isReplayArmed &&
-        !videoRecordingState.isBusy
+        !activeVideoState.isRecording &&
+        !activeVideoState.isReplayArmed &&
+        !activeVideoState.isBusy
     ThemedFlowActionRow(
         horizontalSpacing = 6.dp,
     ) {
@@ -2100,11 +2289,11 @@ private fun PhototoolsVideoSettingsSection(
             )
         }
     }
-    if (videoRecordingState.isReplayArmed) {
+    if (activeVideoState.isReplayArmed) {
         Text(
             text = stringResource(
                 R.string.phototools_video_replay_status,
-                (videoRecordingState.replayBufferedMs / 1_000L).toInt(),
+                (activeVideoState.replayBufferedMs / 1_000L).toInt(),
             ),
             style = MaterialTheme.typography.labelSmall,
             color = cs.primary,
@@ -2112,9 +2301,9 @@ private fun PhototoolsVideoSettingsSection(
                 .linkpointPoliteStatus()
                 .testTag("phototools_video_replay_status"),
         )
-    } else if (videoRecordingState.lastBlockReason != null) {
+    } else if (activeVideoState.lastBlockReason != null) {
         Text(
-            text = videoRecordingState.lastBlockReason.statusMessage,
+            text = activeVideoState.lastBlockReason.statusMessage,
             style = MaterialTheme.typography.labelSmall,
             color = cs.error,
             modifier = Modifier
@@ -2122,8 +2311,8 @@ private fun PhototoolsVideoSettingsSection(
                 .testTag("phototools_video_block_reason"),
         )
     }
-    val savedClip = videoRecordingState.lastSavedClip
-    if (savedClip != null && !videoRecordingState.isRecording && !videoRecordingState.isBusy) {
+    val savedClip = activeVideoState.lastSavedClip
+    if (savedClip != null && !activeVideoState.isRecording && !activeVideoState.isBusy) {
         ThemedHudChip(
             label = stringResource(R.string.phototools_video_share_clip),
             icon = Icons.Filled.Share,
@@ -2217,14 +2406,19 @@ private fun PhototoolsCameraRailSection(
                 ThemedChip(
                     selected = selectedEasing == easing,
                     onClick = { selectedEasing = easing },
-                    label = { Text(easing.label) },
+                    label = { Text(stringResource(easing.labelRes())) },
                     modifier = Modifier.testTag("phototools_rail_easing_${easing.name.lowercase()}"),
                 )
             }
         }
+        val draftRailName = stringResource(
+            R.string.phototools_camera_rail_default_name,
+            savedRails.size + 1,
+            durationSeconds.roundToInt(),
+        )
         fun buildDraftRail(recordOnPlay: Boolean): CameraRail = CameraRail(
             id = UUID.randomUUID().toString(),
-            name = "Rail ${savedRails.size + 1} (${durationSeconds.roundToInt()}s)",
+            name = draftRailName,
             keyframes = selectedKeyframes,
             durationSeconds = durationSeconds,
             easing = selectedEasing,
@@ -2335,6 +2529,8 @@ private fun formatSignedDegrees(value: Float): String {
 
 @Composable
 private fun PhototoolsCaptureModeSection(
+    host: ViewerHost,
+    deviceTier: DeviceTier,
     captureMode: PhototoolsCaptureMode,
     capturing: Boolean,
     onSelectCaptureMode: (PhototoolsCaptureMode) -> Unit,
@@ -2344,8 +2540,15 @@ private fun PhototoolsCaptureModeSection(
     allowedSnapshotResolutions: List<SnapshotResolution>,
     effectiveSnapshotResolution: SnapshotResolution,
     onSelectResolution: (SnapshotResolution) -> Unit,
+    compositionGuideMode: CompositionGuideMode,
+    onSelectCompositionGuideMode: (CompositionGuideMode) -> Unit,
+    showAspectFrameMask: Boolean,
+    onToggleAspectFrameMask: (Boolean) -> Unit,
+    customSnapshotSize: CustomSnapshotSize,
+    onCustomSnapshotSizeChange: (CustomSnapshotSize) -> Unit,
     videoRecordingSupported: Boolean,
     videoRecordingState: VideoRecordingSnapshot,
+    videoRecordingStateFlow: StateFlow<VideoRecordingSnapshot>?,
     allowedVideoResolutions: List<VideoResolution>,
     effectiveVideoResolution: VideoResolution,
     onSelectVideoResolution: (VideoResolution) -> Unit,
@@ -2356,6 +2559,11 @@ private fun PhototoolsCaptureModeSection(
     onShareVideoClip: (SavedVideoClip) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val recordingOrBusy = rememberVideoRecordingBusyState(
+        videoRecordingState = videoRecordingState,
+        videoRecordingStateFlow = videoRecordingStateFlow,
+        includeReplayArmed = false,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2364,7 +2572,7 @@ private fun PhototoolsCaptureModeSection(
     ) {
         ThemedChip(
             selected = captureMode == PhototoolsCaptureMode.PHOTO,
-            enabled = !videoRecordingState.isRecording && !videoRecordingState.isBusy,
+            enabled = !recordingOrBusy,
             onClick = { onSelectCaptureMode(PhototoolsCaptureMode.PHOTO) },
             label = { Text(stringResource(R.string.phototools_mode_photo)) },
             modifier = Modifier.testTag("phototools_mode_photo"),
@@ -2378,7 +2586,7 @@ private fun PhototoolsCaptureModeSection(
         )
         ThemedChip(
             selected = captureMode == PhototoolsCaptureMode.LENS,
-            enabled = !capturing && !videoRecordingState.isRecording && !videoRecordingState.isBusy,
+            enabled = !capturing && !recordingOrBusy,
             onClick = { onSelectCaptureMode(PhototoolsCaptureMode.LENS) },
             label = { Text(stringResource(R.string.phototools_mode_lens)) },
             modifier = Modifier.testTag("phototools_mode_lens"),
@@ -2393,6 +2601,22 @@ private fun PhototoolsCaptureModeSection(
                 allowedSnapshotResolutions = allowedSnapshotResolutions,
                 effectiveSnapshotResolution = effectiveSnapshotResolution,
                 onSelectResolution = onSelectResolution,
+            )
+            if (effectiveSnapshotResolution == SnapshotResolution.CUSTOM) {
+                CustomSnapshotDimensionsRow(
+                    customSize = customSnapshotSize,
+                    deviceTier = deviceTier,
+                    enabled = !capturing,
+                    onCustomSizeChange = onCustomSnapshotSizeChange,
+                    testTagPrefix = "phototools",
+                    host = host,
+                )
+            }
+            PhototoolsCompositionGuidesRow(
+                guideMode = compositionGuideMode,
+                onSelectGuideMode = onSelectCompositionGuideMode,
+                showAspectFrameMask = showAspectFrameMask,
+                onToggleAspectFrameMask = onToggleAspectFrameMask,
             )
         }
 
@@ -2409,6 +2633,7 @@ private fun PhototoolsCaptureModeSection(
             PhototoolsVideoSettingsSection(
                 videoRecordingSupported = videoRecordingSupported,
                 videoRecordingState = videoRecordingState,
+                videoRecordingStateFlow = videoRecordingStateFlow,
                 allowedVideoResolutions = allowedVideoResolutions,
                 effectiveVideoResolution = effectiveVideoResolution,
                 onSelectVideoResolution = onSelectVideoResolution,
@@ -2588,13 +2813,22 @@ private fun dofFocusModeLabelRes(mode: DofFocusMode): Int = when (mode) {
 private fun PhototoolsDofControls(
     cinematicLook: CinematicLookSettings,
     liveDofFocusDistanceMeters: Float?,
+    liveDofFocusDistanceMetersFlow: StateFlow<Float>?,
     enabled: Boolean,
     onUpdateLook: (CinematicLookSettings) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
+    val effectiveLiveDofFocusDistanceMeters = if (
+        cinematicLook.dofFocusMode == DofFocusMode.AUTO &&
+        liveDofFocusDistanceMetersFlow != null
+    ) {
+        liveDofFocusDistanceMetersFlow.collectAsState().value
+    } else {
+        liveDofFocusDistanceMeters
+    }
     val resolvedDisplayDistance = when (cinematicLook.dofFocusMode) {
-        DofFocusMode.AUTO -> (liveDofFocusDistanceMeters ?: cinematicLook.dofFocusDistanceMeters)
+        DofFocusMode.AUTO -> (effectiveLiveDofFocusDistanceMeters ?: cinematicLook.dofFocusDistanceMeters)
             .coerceIn(CinematicLook.MIN_DOF_FOCUS_DISTANCE_METERS, CinematicLook.MAX_DOF_FOCUS_DISTANCE_METERS)
 
         DofFocusMode.LOCKED, DofFocusMode.MANUAL ->
@@ -2602,9 +2836,10 @@ private fun PhototoolsDofControls(
                 .coerceIn(CinematicLook.MIN_DOF_FOCUS_DISTANCE_METERS, CinematicLook.MAX_DOF_FOCUS_DISTANCE_METERS)
     }
 
-    Surface(
+    ThemedSurface(
+        role = ThemedSurfaceRole.TILE,
         shape = look.segShape,
-        color = look.segInactiveContainer,
+        containerColor = look.segInactiveContainer,
         border = look.cardBorder ?: BorderStroke(look.controlBorderWidth, cs.outlineVariant.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -2620,14 +2855,16 @@ private fun PhototoolsDofControls(
         ) {
             for (mode in DofFocusMode.entries) {
                 val selected = cinematicLook.dofFocusMode == mode
-                Surface(
+                ThemedSurface(
+                    role = ThemedSurfaceRole.TILE,
                     shape = look.segShape,
-                    color = if (selected) look.segActiveContainer else look.segInactiveContainer,
+                    containerColor = if (selected) look.segActiveContainer else look.segInactiveContainer,
+                    useDefaultBorder = false,
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(look.segShape)
-                        .selectable(
+                        .audioSelectable(
                             selected = selected,
                             enabled = enabled,
                             role = Role.RadioButton,
@@ -2676,9 +2913,10 @@ private fun PhototoolsDofControls(
         DofFocusMode.LOCKED -> R.string.world_phototools_dof_locked_focus
         DofFocusMode.MANUAL -> R.string.world_phototools_focus_distance_label
     }
-    Surface(
+    ThemedSurface(
+        role = ThemedSurfaceRole.CARD,
         shape = look.cardShape,
-        color = cs.surfaceContainer,
+        containerColor = cs.surfaceContainer,
         border = look.cardBorder ?: BorderStroke(look.controlBorderWidth, cs.outlineVariant.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -2799,12 +3037,13 @@ private fun PhototoolsSnapshotFormatAndResolutionRow(
     effectiveSnapshotResolution: SnapshotResolution,
     onSelectResolution: (SnapshotResolution) -> Unit,
 ) {
-    ThemedFlowActionRow(
-        horizontalSpacing = 6.dp,
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
+        ThemedFlowActionRow(
             modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalSpacing = 6.dp,
         ) {
             allowedSnapshotFormats.forEach { fmt ->
                 ThemedChip(
@@ -2815,9 +3054,9 @@ private fun PhototoolsSnapshotFormatAndResolutionRow(
                 )
             }
         }
-        Row(
+        ThemedFlowActionRow(
             modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalSpacing = 6.dp,
         ) {
             allowedSnapshotResolutions.forEach { res ->
                 ThemedChip(
@@ -2825,6 +3064,266 @@ private fun PhototoolsSnapshotFormatAndResolutionRow(
                     onClick = { onSelectResolution(res) },
                     label = { Text(stringResource(res.labelRes)) },
                     modifier = Modifier.testTag("phototools_res_${res.name.lowercase()}"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhototoolsCompositionGuidesRow(
+    guideMode: CompositionGuideMode,
+    onSelectGuideMode: (CompositionGuideMode) -> Unit,
+    showAspectFrameMask: Boolean,
+    onToggleAspectFrameMask: (Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.phototools_guides_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        ThemedFlowActionRow(
+            horizontalSpacing = 6.dp,
+        ) {
+            CompositionGuideMode.entries.forEach { mode ->
+                ThemedChip(
+                    selected = guideMode == mode,
+                    onClick = { onSelectGuideMode(mode) },
+                    label = { Text(stringResource(mode.labelRes)) },
+                    modifier = Modifier.testTag("phototools_guide_${mode.name.lowercase()}"),
+                )
+            }
+            ThemedChip(
+                selected = showAspectFrameMask,
+                onClick = { onToggleAspectFrameMask(!showAspectFrameMask) },
+                label = { Text(stringResource(R.string.phototools_frame_mask_label)) },
+                leadingIcon = if (showAspectFrameMask) {
+                    {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
+                modifier = Modifier.testTag("phototools_frame_mask_chip"),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CustomSnapshotDimensionsRow(
+    customSize: CustomSnapshotSize,
+    deviceTier: DeviceTier,
+    enabled: Boolean,
+    onCustomSizeChange: (CustomSnapshotSize) -> Unit,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+    host: ViewerHost? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val clamped = remember(customSize, deviceTier) {
+        SnapshotCapture.clampCustomSizeForTier(customSize, deviceTier)
+    }
+    var widthText by remember(clamped.width) { mutableStateOf(clamped.width.toString()) }
+    var heightText by remember(clamped.height) { mutableStateOf(clamped.height.toString()) }
+
+    fun commitWidthText() {
+        val parsed = widthText.toIntOrNull()
+        if (parsed == null) {
+            widthText = clamped.width.toString()
+            return
+        }
+        val next = SnapshotCapture.constrainCustomDimension(
+            current = clamped,
+            editedWidth = parsed,
+            deviceTier = deviceTier,
+        )
+        widthText = next.width.toString()
+        heightText = next.height.toString()
+        if (next != clamped) {
+            onCustomSizeChange(next)
+        }
+    }
+
+    fun commitHeightText() {
+        val parsed = heightText.toIntOrNull()
+        if (parsed == null) {
+            heightText = clamped.height.toString()
+            return
+        }
+        val next = SnapshotCapture.constrainCustomDimension(
+            current = clamped,
+            editedHeight = parsed,
+            deviceTier = deviceTier,
+        )
+        widthText = next.width.toString()
+        heightText = next.height.toString()
+        if (next != clamped) {
+            onCustomSizeChange(next)
+        }
+    }
+
+    val fieldModifierBase = if (host != null) {
+        Modifier.worldTextInputFocus(host.worldInput)
+    } else {
+        Modifier
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("${testTagPrefix}_custom_dimensions_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ThemedTextField(
+            value = widthText,
+            onValueChange = { raw ->
+                val digits = raw.filter(Char::isDigit).take(4)
+                widthText = digits
+                val parsed = digits.toIntOrNull()
+                if (parsed != null && (parsed >= SnapshotCapture.MIN_CUSTOM_DIMENSION_PX || parsed == 0)) {
+                    val next = SnapshotCapture.constrainCustomDimension(
+                        current = clamped,
+                        editedWidth = parsed,
+                        deviceTier = deviceTier,
+                    )
+                    if (next != clamped) {
+                        onCustomSizeChange(next)
+                    }
+                    if (parsed > SnapshotCapture.maxCustomDimensionForTier(deviceTier) || parsed == 0) {
+                        widthText = next.width.toString()
+                    }
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .then(fieldModifierBase)
+                .onFocusChanged { if (!it.isFocused) commitWidthText() }
+                .testTag("${testTagPrefix}_custom_width"),
+            enabled = enabled,
+            label = { Text(stringResource(R.string.snapshot_custom_width_label)) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { commitWidthText() }),
+            singleLine = true,
+        )
+
+        val lockCd = stringResource(
+            if (clamped.lockAspectRatio) {
+                R.string.snapshot_custom_unlock_aspect_cd
+            } else {
+                R.string.snapshot_custom_lock_aspect_cd
+            },
+        )
+        ThemedSurface(
+            role = ThemedSurfaceRole.TILE,
+            shape = look.chipShape,
+            containerColor = if (clamped.lockAspectRatio) {
+                cs.primaryContainer.copy(alpha = 0.20f)
+            } else {
+                cs.surfaceContainerLow
+            },
+            border = BorderStroke(
+                width = look.controlBorderWidth,
+                color = if (clamped.lockAspectRatio) cs.primaryContainer else cs.outlineVariant.copy(alpha = 0.65f),
+            ),
+            modifier = Modifier.size(48.dp),
+        ) {
+            ThemedIconButton(
+                onClick = {
+                    onCustomSizeChange(clamped.copy(lockAspectRatio = !clamped.lockAspectRatio))
+                },
+                enabled = enabled,
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { stateDescription = lockCd }
+                    .testTag("${testTagPrefix}_custom_lock_aspect"),
+            ) {
+                Icon(
+                    imageVector = if (clamped.lockAspectRatio) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                    contentDescription = lockCd,
+                    tint = if (clamped.lockAspectRatio) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        ThemedTextField(
+            value = heightText,
+            onValueChange = { raw ->
+                val digits = raw.filter(Char::isDigit).take(4)
+                heightText = digits
+                val parsed = digits.toIntOrNull()
+                if (parsed != null && (parsed >= SnapshotCapture.MIN_CUSTOM_DIMENSION_PX || parsed == 0)) {
+                    val next = SnapshotCapture.constrainCustomDimension(
+                        current = clamped,
+                        editedHeight = parsed,
+                        deviceTier = deviceTier,
+                    )
+                    if (next != clamped) {
+                        onCustomSizeChange(next)
+                    }
+                    if (parsed > SnapshotCapture.maxCustomDimensionForTier(deviceTier) || parsed == 0) {
+                        heightText = next.height.toString()
+                    }
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .then(fieldModifierBase)
+                .onFocusChanged { if (!it.isFocused) commitHeightText() }
+                .testTag("${testTagPrefix}_custom_height"),
+            enabled = enabled,
+            label = { Text(stringResource(R.string.snapshot_custom_height_label)) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { commitHeightText() }),
+            singleLine = true,
+        )
+
+        val swapCd = stringResource(R.string.snapshot_custom_swap_orientation_cd)
+        ThemedSurface(
+            role = ThemedSurfaceRole.TILE,
+            shape = look.chipShape,
+            containerColor = cs.surfaceContainerLow,
+            border = BorderStroke(look.controlBorderWidth, cs.outlineVariant.copy(alpha = 0.65f)),
+            modifier = Modifier.size(48.dp),
+        ) {
+            ThemedIconButton(
+                onClick = {
+                    val swapped = SnapshotCapture.swapCustomOrientation(clamped, deviceTier)
+                    widthText = swapped.width.toString()
+                    heightText = swapped.height.toString()
+                    onCustomSizeChange(swapped)
+                },
+                enabled = enabled,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("${testTagPrefix}_custom_swap_orientation"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.SwapHoriz,
+                    contentDescription = swapCd,
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

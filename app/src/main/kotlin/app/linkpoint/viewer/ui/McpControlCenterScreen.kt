@@ -37,7 +37,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +85,8 @@ import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedEntityFilterChip
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
+import app.linkpoint.viewer.ui.components.ThemedSurface
+import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
@@ -215,30 +216,7 @@ fun McpControlCenterScreen(
 
         // ---- Curated On-Device Quick Routines ----
         item {
-            ThemedCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("mcp_quick_routines_card"),
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.quick_routines_section_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.quick_routines_mcp_card_summary),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    QuickRoutinesSection(
-                        host = host,
-                        showSectionTitle = false,
-                    )
-                }
-            }
+            QuickRoutinesMcpCard(host = host)
         }
 
         // ---- On-Device AI Agents (Android 17 Platform AppFunctions) ----
@@ -248,6 +226,11 @@ fun McpControlCenterScreen(
                 killEngaged = killEngaged,
                 onToggleEnabled = { host.setAppFunctionsEnabled(it) },
             )
+        }
+
+        // ---- Opt-In External Routine Intent Bridge (API 29-35) ----
+        item {
+            ExternalRoutineIntentSection(host = host, onCopyToken = { label, value -> copyText(label, value, isSensitive = true) })
         }
 
         // ---- Server Endpoint, Internet Access & Security Card ----
@@ -352,9 +335,12 @@ fun McpControlCenterScreen(
                         accessScope == McpAccessScope.REMOTE_PUBLIC ||
                         accessScope == McpAccessScope.INTERNET_RELAY
                     ) {
-                        Surface(
-                            color = cs.opaqueContainerColors(ContainerTone.TERTIARY).container,
+                        ThemedSurface(
+                            role = ThemedSurfaceRole.CARD,
+                            containerColor = cs.opaqueContainerColors(ContainerTone.TERTIARY).container,
+                            contentColor = cs.opaqueContainerColors(ContainerTone.TERTIARY).content,
                             shape = look.cardShape,
+                            useDefaultBorder = false,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
@@ -514,11 +500,7 @@ fun McpControlCenterScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurfaceVariant,
                     )
-                    Surface(
-                        color = cs.surfaceContainerHighest,
-                        shape = look.inputShape,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    McpCodeBlockSurface {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = primaryDisplayUrl,
@@ -548,11 +530,7 @@ fun McpControlCenterScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = cs.onSurfaceVariant,
                         )
-                        Surface(
-                            color = cs.surfaceContainerHighest,
-                            shape = look.inputShape,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
+                        McpCodeBlockSurface {
                             Text(
                                 text = tlsFingerprint,
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
@@ -587,11 +565,7 @@ fun McpControlCenterScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = cs.onSurfaceVariant,
                     )
-                    Surface(
-                        color = cs.surfaceContainerHighest,
-                        shape = look.inputShape,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    McpCodeBlockSurface {
                         Text(
                             text = if (showToken) token else "••••••••••••••••••••••••••••••••",
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -605,11 +579,7 @@ fun McpControlCenterScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = cs.onSurfaceVariant,
                         )
-                        Surface(
-                            color = cs.surfaceContainerHighest,
-                            shape = look.inputShape,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
+                        McpCodeBlockSurface {
                             Text(
                                 text = if (showToken) relayToken else "••••••••••••••••••••••••••••••••",
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -819,11 +789,9 @@ fun McpControlCenterScreen(
         item {
             ThemedCard(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(0.dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     Text(
                         text = stringResource(R.string.settings_mcp_control_center_approval_timeout_title),
@@ -859,11 +827,9 @@ fun McpControlCenterScreen(
         item {
             ThemedCard(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(0.dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     Text(
                         text = stringResource(R.string.settings_mcp_control_center_quick_permission_profiles),
@@ -1048,10 +1014,10 @@ fun McpControlCenterScreen(
 
                         else -> cs.primary
                     }
-                Surface(
-                    color = cs.surfaceContainerLowest,
+                ThemedSurface(
+                    role = ThemedSurfaceRole.CARD,
+                    containerColor = cs.surfaceContainerLowest,
                     shape = look.cardShape,
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -1124,6 +1090,35 @@ fun McpControlCenterScreen(
 }
 
 @Composable
+private fun QuickRoutinesMcpCard(host: ViewerHost) {
+    val cs = MaterialTheme.colorScheme
+    ThemedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mcp_quick_routines_card"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.quick_routines_section_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.quick_routines_mcp_card_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+            QuickRoutinesSection(
+                host = host,
+                showSectionTitle = false,
+            )
+        }
+    }
+}
+
+@Composable
 private fun AppFunctionsControlCard(
     syncState: app.linkpoint.viewer.appfunctions.AppFunctionsSyncSnapshot,
     killEngaged: Boolean,
@@ -1135,15 +1130,13 @@ private fun AppFunctionsControlCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("mcp_app_functions_card"),
-        contentPadding = PaddingValues(0.dp),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
             ) {
                 Icon(Icons.Filled.SmartToy, contentDescription = null, tint = cs.primary)
                 Column(modifier = Modifier.weight(1f)) {
@@ -1178,13 +1171,15 @@ private fun AppFunctionsControlCard(
                         color = if (killEngaged) cs.error else cs.onSurfaceVariant,
                     )
                 }
-                Surface(
-                    color = if (syncState.enabledFunctionCount > 0) {
+                ThemedSurface(
+                    role = ThemedSurfaceRole.BADGE,
+                    containerColor = if (syncState.enabledFunctionCount > 0) {
                         cs.primaryContainer
                     } else {
                         cs.surfaceVariant
                     },
                     shape = look.cardShape,
+                    useDefaultBorder = false,
                 ) {
                     Text(
                         text = pluralStringResource(
@@ -1221,6 +1216,104 @@ private fun AppFunctionsControlCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExternalRoutineIntentSection(
+    host: ViewerHost,
+    onCopyToken: (label: String, token: String) -> Unit,
+) {
+    val context = LocalContext.current
+    val enabled by host.externalRoutineIntentEnabled.collectAsState()
+    val triggerToken by host.externalRoutineTriggerToken.collectAsState()
+    ExternalRoutineIntentCard(
+        enabled = enabled,
+        triggerToken = triggerToken,
+        onToggleEnabled = { host.setExternalRoutineIntentEnabled(it) },
+        onCopyToken = {
+            if (triggerToken.isNotEmpty()) {
+                onCopyToken(context.getString(R.string.external_routine_intent_token_label), triggerToken)
+            }
+        },
+        onRotateToken = { host.rotateExternalRoutineTriggerToken() },
+    )
+}
+
+@Composable
+private fun ExternalRoutineIntentCard(
+    enabled: Boolean,
+    triggerToken: String,
+    onToggleEnabled: (Boolean) -> Unit,
+    onCopyToken: () -> Unit,
+    onRotateToken: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val density = LocalLinkpointLook.current.densityTokens
+    ThemedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mcp_external_routine_intent_card"),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+        ) {
+            Text(
+                text = stringResource(R.string.external_routine_intent_card_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.external_routine_intent_card_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+            ThemedSwitchRow(
+                title = stringResource(R.string.external_routine_intent_toggle_label),
+                checked = enabled,
+                onCheckedChange = onToggleEnabled,
+                modifier = Modifier.testTag("mcp_external_routine_intent_switch"),
+            )
+            if (enabled) {
+                Text(
+                    text = stringResource(R.string.external_routine_intent_token_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
+                val maskedToken = if (triggerToken.length >= 8) {
+                    "${triggerToken.take(4)}••••••••${triggerToken.takeLast(4)}"
+                } else {
+                    "••••••••"
+                }
+                Text(
+                    text = maskedToken,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.testTag("mcp_external_routine_intent_token"),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemedButton(
+                        onClick = onCopyToken,
+                        enabled = triggerToken.isNotEmpty(),
+                        variant = ThemedButtonVariant.TONAL,
+                        modifier = Modifier.testTag("mcp_external_routine_intent_copy"),
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(stringResource(R.string.external_routine_intent_copy_token))
+                    }
+                    ThemedButton(
+                        onClick = onRotateToken,
+                        variant = ThemedButtonVariant.OUTLINED,
+                        modifier = Modifier.testTag("mcp_external_routine_intent_rotate"),
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(stringResource(R.string.external_routine_intent_rotate_token))
+                    }
+                }
             }
         }
     }
@@ -1357,15 +1450,14 @@ private fun McpKillSwitchCard(
         border = if (killEngaged) BorderStroke(width = 2.dp, color = cs.error) else null,
         accentBarColor = if (killEngaged) cs.error else null,
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp),
     ) {
+        val density = LocalLinkpointLook.current.densityTokens
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
             ) {
                 Icon(
                     imageVector = if (killEngaged) Icons.Filled.Dangerous else Icons.Filled.Shield,
@@ -1432,4 +1524,19 @@ private fun McpKillSwitchCard(
             }
         }
     }
+}
+
+@Composable
+private fun McpCodeBlockSurface(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    ThemedSurface(
+        role = ThemedSurfaceRole.TILE,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        shape = LocalLinkpointLook.current.inputShape,
+        useDefaultBorder = false,
+        modifier = modifier.fillMaxWidth(),
+        content = content,
+    )
 }

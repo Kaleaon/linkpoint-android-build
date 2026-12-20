@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.linkpoint.core.image.TextureData
 import app.linkpoint.core.model.ConnectionState
 import app.linkpoint.core.model.InventoryFolder
 import app.linkpoint.core.model.InventoryItem
@@ -73,6 +73,7 @@ import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.ThemedToolPanelCollapseButton
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
 import app.linkpoint.viewer.ui.components.linkpointExpandableState
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
@@ -101,6 +102,7 @@ internal fun resolveOutfitRemoteTextureId(
     val children = inv.items[folder.id].orEmpty()
     for (item in children) {
         val resolved = inv.resolveItem(item)
+        if (resolved.assetType == InventoryActionLogic.ASSET_LINK) continue
         if (inv.effectiveAssetTypeForResolved(resolved) == InventoryActionLogic.ASSET_TEXTURE) {
             val assetId = resolved.assetId?.takeUnless { it == Messages.NULL_UUID }
                 ?: item.assetId?.takeUnless { it == Messages.NULL_UUID }
@@ -130,11 +132,12 @@ internal fun OutfitLookbookThumbnailBox(
     pinButtonTestTag: String,
     activeBadgeTestTag: String,
     modifier: Modifier = Modifier,
+    fetchRemoteTexture: suspend (UUID) -> TextureData? = { id -> host.textures.awaitTexture(id) },
 ) {
     val cs = MaterialTheme.colorScheme
     val inv by host.session.inventory.collectAsState()
     val accountScope = host.activeAccountKey()
-    val remoteTextureId = remember(folder.id, folder.thumbnailId, inv.items[folder.id]) {
+    val remoteTextureId = remember(folder.id, folder.thumbnailId, inv.items) {
         resolveOutfitRemoteTextureId(folder, inv)
     }
     val thumbnailBitmap by produceState<Bitmap?>(
@@ -143,41 +146,13 @@ internal fun OutfitLookbookThumbnailBox(
         key2 = folder.id,
         key3 = Triple(remoteTextureId, thumbnailRevision, folder.thumbnailId),
     ) {
-        if (remoteTextureId != null) {
-            val cachedAssetId = withContext(Dispatchers.IO) {
-                host.outfitLookbookStore.loadSyncedThumbnailAssetId(accountScope, folder.id)
-            }
-            if (cachedAssetId == remoteTextureId) {
-                val cachedBitmap = withContext(Dispatchers.IO) {
-                    host.outfitLookbookStore.loadThumbnailBitmap(accountScope, folder.id)
-                }
-                if (cachedBitmap != null && !cachedBitmap.isRecycled) {
-                    value = cachedBitmap
-                    return@produceState
-                }
-            }
-            val decoded = host.textures.awaitTexture(remoteTextureId)
-            if (decoded != null) {
-                val bounded = withContext(Dispatchers.Default) {
-                    decoded.toBoundedThumbnailBitmap()
-                }
-                if (bounded != null && !bounded.isRecycled) {
-                    withContext(Dispatchers.IO) {
-                        val _ = host.outfitLookbookStore.saveSyncedThumbnail(
-                            accountScope = accountScope,
-                            folderId = folder.id,
-                            assetId = remoteTextureId,
-                            source = bounded,
-                        )
-                    }
-                    value = bounded
-                    return@produceState
-                }
-            }
-        }
-        value = withContext(Dispatchers.IO) {
-            host.outfitLookbookStore.loadThumbnailBitmap(accountScope, folder.id)
-        }
+        value = resolveOutfitThumbnailBitmap(
+            store = host.outfitLookbookStore,
+            accountScope = accountScope,
+            folderId = folder.id,
+            remoteTextureId = remoteTextureId,
+            fetchRemoteTexture = fetchRemoteTexture,
+        )
     }
     val imageBitmap = remember(thumbnailBitmap) {
         thumbnailBitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
@@ -195,7 +170,9 @@ internal fun OutfitLookbookThumbnailBox(
                 bitmap = imageBitmap,
                 contentDescription = folder.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("outfit_thumb_image_${folder.id}"),
             )
         } else {
             Column(
@@ -617,7 +594,7 @@ fun OutfitLookbookSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp)
-                                        .clickable(
+                                        .audioClickable(
                                             role = Role.Button,
                                             onClickLabel = stringResource(
                                                 if (isFolderExpanded) {

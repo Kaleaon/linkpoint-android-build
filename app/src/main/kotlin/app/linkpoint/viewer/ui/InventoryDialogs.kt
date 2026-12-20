@@ -2,7 +2,6 @@ package app.linkpoint.viewer.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -80,6 +79,7 @@ import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedSegmentedSubViewBar
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.delay
@@ -312,13 +312,11 @@ internal fun ResidentPickerDialog(
                         .linkpointPoliteStatus(),
                 )
             }
-            val shareTabs = remember {
-                listOf(
-                    SubViewEntry("friends", "Friends"),
-                    SubViewEntry("nearby", "Nearby"),
-                    SubViewEntry("search", "Search"),
-                )
-            }
+            val shareTabs = listOf(
+                SubViewEntry("friends", stringResource(R.string.commerce_inv_share_tab_friends)),
+                SubViewEntry("nearby", stringResource(R.string.commerce_inv_share_tab_nearby)),
+                SubViewEntry("search", stringResource(R.string.commerce_inv_share_tab_search)),
+            )
             ThemedSegmentedSubViewBar(
                 entries = shareTabs,
                 selectedId = when (selectedTab) {
@@ -423,7 +421,7 @@ internal fun ResidentPickerDialog(
                             Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .alpha(if (canConfirmRecipient) 1f else 0.5f)
-                                .clickable(enabled = canConfirmRecipient, role = Role.Button) {
+                                .audioClickable(enabled = canConfirmRecipient, role = Role.Button) {
                                     selectRecipient(option)
                                 },
                         )

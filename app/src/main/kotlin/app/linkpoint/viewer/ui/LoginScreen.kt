@@ -650,7 +650,7 @@ fun LoginScreen(host: ViewerHost) {
         },
         onConfirmScannedLocalRegion = { scanned ->
             scannedCustomGridUri = scanned.loginUrl
-            scannedCustomGridLabel = scanned.label ?: "Local Region"
+            scannedCustomGridLabel = scanned.label ?: context.getString(R.string.shell_local_region_default_name)
             password = scanned.inviteCode
             passwordEditedManually = true
             showAddGridDialog = true
@@ -2341,7 +2341,7 @@ private fun ColumnScope.LoginStartLocationSection(
                                 Text(
                                     text = fav.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) cs.primary.copy(alpha = 0.8f) else cs.onSurfaceVariant,
+                                    color = if (isSelected) cs.onSurface else cs.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -2403,7 +2403,7 @@ private fun ColumnScope.LoginStartLocationSection(
                                 Text(
                                     text = recent.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) cs.primary.copy(alpha = 0.8f) else cs.onSurfaceVariant,
+                                    color = if (isSelected) cs.onSurface else cs.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -2471,6 +2471,10 @@ private fun ColumnScope.LoginStartLocationSection(
 
                 is PairingPayload.McpClient -> {
                     qrScanNotice = qrContext.getString(R.string.shell_login_qr_mcp_hint)
+                }
+
+                is PairingPayload.RoutineTrigger -> {
+                    qrScanNotice = qrContext.getString(R.string.shell_login_qr_routine_hint)
                 }
             }
         },
