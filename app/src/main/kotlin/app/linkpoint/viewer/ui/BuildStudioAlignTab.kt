@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -57,10 +56,12 @@ import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedClickableSurface
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
+import app.linkpoint.viewer.ui.components.UiInteractionSound
+import app.linkpoint.viewer.ui.components.audioSelectable
 import java.util.UUID
 
 /** Atomic multi-object position change recorded for one-tap batch Undo / Redo. */
-internal data class BuildBatchPositionTransition(
+data class BuildBatchPositionTransition(
     val label: String,
     val beforePositions: Map<Long, Vec3>,
     val afterPositions: Map<Long, Vec3>,
@@ -71,7 +72,7 @@ internal data class BuildBatchPositionTransition(
  * Stores explicit before/after root position maps per transition so changing selections across
  * multiple alignments never corrupts unrelated objects.
  */
-internal class BuildBatchPositionHistory(
+class BuildBatchPositionHistory(
     private val maxCapacity: Int = DEFAULT_CAPACITY,
 ) {
     init {
@@ -145,9 +146,10 @@ internal fun BuildStudioAlignTab(
     val canExecuteEdgeAction = isConnected && hasMultipleLinksets
     val canExecuteDistribute = isConnected && canDistribute
 
+    val density = LocalLinkpointLook.current.densityTokens
     Column(
         modifier = modifier.fillMaxWidth().testTag("build_align_tab"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(density.sectionSpacing),
     ) {
         if (!hasMultipleLinksets) {
             Surface(
@@ -157,9 +159,9 @@ internal fun BuildStudioAlignTab(
                 modifier = Modifier.fillMaxWidth().testTag("build_align_single_guidance"),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = density.cardPadding, vertical = density.rowVerticalPadding),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Info,
@@ -182,9 +184,9 @@ internal fun BuildStudioAlignTab(
                 modifier = Modifier.fillMaxWidth().testTag("build_align_distribute_hint"),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = density.cardPadding, vertical = density.rowVerticalPadding),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Info,
@@ -202,11 +204,11 @@ internal fun BuildStudioAlignTab(
         }
 
         // 1. Alignment Mode
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(density.listSpacing)) {
             ThemedSectionTitle(stringResource(R.string.world_build_align_mode_section))
             Row(
                 modifier = Modifier.fillMaxWidth().selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
             ) {
                 AlignModeChip(
                     label = stringResource(R.string.world_build_align_mode_flush),
@@ -368,10 +370,11 @@ private fun AlignModeChip(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(chipShape)
-            .selectable(
+            .audioSelectable(
                 selected = selected,
-                onClick = onClick,
                 role = Role.Tab,
+                sound = UiInteractionSound.TAB_SWITCH,
+                onClick = onClick,
             ),
     ) {
         Box(
@@ -409,10 +412,10 @@ private fun AlignAxisButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(MaterialTheme.shapes.medium)
-            .selectable(
+            .audioSelectable(
                 selected = selected,
-                onClick = onClick,
                 role = Role.RadioButton,
+                onClick = onClick,
             ),
     ) {
         Row(

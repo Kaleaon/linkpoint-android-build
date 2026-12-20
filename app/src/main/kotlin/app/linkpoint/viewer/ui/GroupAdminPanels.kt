@@ -71,6 +71,7 @@ import app.linkpoint.core.net.Messages
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.ContainerTone
+import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.opaqueContainerColors
 import app.linkpoint.viewer.ui.components.ConfirmDiscardChangesDialog
 import app.linkpoint.viewer.ui.components.LinkpointLoadingLayout
@@ -214,7 +215,7 @@ internal fun GroupInlineLoaderStateView(
             label = loadingText,
             labelStyle = MaterialTheme.typography.bodySmall,
             labelColor = cs.onSurfaceVariant,
-            contentPadding = PaddingValues(0.dp),
+            contentPadding = PaddingValues(0.dp), // guardrail-allow-zero-padding: inline loading indicator inside parent section
             modifier = modifier
                 .fillMaxWidth()
                 .testTag(loadingTestTag),
@@ -224,7 +225,7 @@ internal fun GroupInlineLoaderStateView(
             modifier = modifier
                 .fillMaxWidth()
                 .testTag(errorTestTag),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             ThemedInlineStatusText(
                 text = state.errorMessage.orEmpty(),
@@ -326,6 +327,45 @@ internal fun LazyListScope.groupRolesTabContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+internal fun GroupRoleAbilityChips(
+    powers: Long,
+    modifier: Modifier = Modifier,
+    maxChips: Int? = null,
+) {
+    val activeAbilityLabels = remember(powers) {
+        EDITABLE_GROUP_ABILITIES.filter { GroupPowers.hasPower(powers, it.bit) }
+    }
+    if (activeAbilityLabels.isEmpty()) return
+    val visibleAbilities = if (maxChips != null) {
+        activeAbilityLabels.take(maxChips)
+    } else {
+        activeAbilityLabels
+    }
+    val cs = MaterialTheme.colorScheme
+    val chipColors = cs.opaqueContainerColors(ContainerTone.SECONDARY)
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        visibleAbilities.forEach { desc ->
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = chipColors.container,
+            ) {
+                Text(
+                    text = stringResource(desc.labelRes),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chipColors.content,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun GroupRoleCard(
     role: GroupRoleData,
     canEdit: Boolean,
@@ -334,19 +374,15 @@ private fun GroupRoleCard(
     onDelete: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val activeAbilityLabels = EDITABLE_GROUP_ABILITIES.filter { GroupPowers.hasPower(role.powers, it.bit) }
 
     ThemedCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("group_role_card_${role.roleId}"),
-        contentPadding = PaddingValues(0.dp),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -391,28 +427,10 @@ private fun GroupRoleCard(
                 )
             }
 
-            if (activeAbilityLabels.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val chipColors = cs.opaqueContainerColors(ContainerTone.SECONDARY)
-                    activeAbilityLabels.take(4).forEach { desc ->
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = chipColors.container,
-                        ) {
-                            Text(
-                                text = stringResource(desc.labelRes),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = chipColors.content,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            GroupRoleAbilityChips(
+                powers = role.powers,
+                maxChips = 4,
+            )
 
             if (canEdit || canDelete) {
                 Row(
@@ -585,14 +603,11 @@ internal fun LazyListScope.groupBansTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("group_ban_row_${entry.agentId}"),
-                contentPadding = PaddingValues(0.dp),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(

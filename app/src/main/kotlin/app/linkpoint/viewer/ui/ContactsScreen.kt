@@ -8,7 +8,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -179,6 +178,7 @@ import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.bevel3DFrame
 import app.linkpoint.viewer.ui.components.frutigerAeroGloss
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
@@ -333,7 +333,7 @@ internal fun ContactsScreen(host: ViewerHost) {
                                         ) { Icon(Icons.Filled.Delete, "Delete") }
                                     }
                                 },
-                                modifier = Modifier.clickable(role = Role.Button) { editing = c },
+                                modifier = Modifier.audioClickable(role = Role.Button) { editing = c },
                             )
                             Row(
                                 Modifier.padding(start = 16.dp, bottom = 8.dp),
@@ -394,7 +394,7 @@ private fun ContactEditor(
         Text(stringResource(R.string.shell_more_links), style = MaterialTheme.typography.labelLarge)
         for (l in links) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${l.service.name.lowercase()}: ${l.label}", Modifier.weight(1f))
+                Text("${stringResource(l.service.labelRes())}: ${l.label}", Modifier.weight(1f))
                 ThemedButton({ links = links - l }, variant = ThemedButtonVariant.TEXT) { Text(stringResource(R.string.shell_more_remove)) }
             }
         }
@@ -405,7 +405,7 @@ private fun ContactEditor(
             for (s in LinkService.entries) {
                 ThemedChip(selected = service == s, onClick = {
                     service = s
-                }, label = { Text(s.name.lowercase()) })
+                }, label = { Text(stringResource(s.labelRes())) })
             }
         }
         ThemedTextField(

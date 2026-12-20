@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
@@ -90,6 +89,7 @@ import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedRadioRow
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
+import app.linkpoint.viewer.ui.components.audioSelectable
 import app.linkpoint.viewer.ui.components.rememberHapticPerformer
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -488,7 +488,7 @@ fun VisualGameControllerPanel(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             AnalogStickCard(
-                                stickTitle = "Left Stick",
+                                stickTitle = stringResource(R.string.settings_controller_left_stick),
                                 roleLabel = ControllerMappingLabels.leftStickSummary(config.leftStickMode),
                                 axisX = liveState.leftStickX,
                                 axisY = liveState.leftStickY,
@@ -501,7 +501,7 @@ fun VisualGameControllerPanel(
                             )
 
                             AnalogStickCard(
-                                stickTitle = "Right Stick",
+                                stickTitle = stringResource(R.string.settings_controller_right_stick),
                                 roleLabel = ControllerMappingLabels.rightStickSummary(config),
                                 axisX = liveState.rightStickX,
                                 axisY = liveState.rightStickY,
@@ -648,7 +648,7 @@ private fun ShoulderButtonHotspot(
         modifier = modifier
             .defaultMinSize(minHeight = 52.dp)
             .clip(MaterialTheme.shapes.medium)
-            .selectable(
+            .audioSelectable(
                 selected = selected,
                 role = Role.Button,
             ) {
@@ -907,7 +907,7 @@ private fun PadNodeButton(
         modifier = modifier
             .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
             .clip(MaterialTheme.shapes.medium)
-            .selectable(
+            .audioSelectable(
                 selected = selected,
                 role = Role.Button,
             ) {

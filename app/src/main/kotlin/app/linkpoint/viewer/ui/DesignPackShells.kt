@@ -44,6 +44,7 @@ import app.linkpoint.viewer.theme.LocalLinkpoint
 import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.opaqueContainerColors
 import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.themedLiquidGlass
 import java.util.Locale
 
@@ -318,7 +319,7 @@ internal fun PipBoyConsoleShell(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             PipBoyTelemetryCell(
-                                label = "MOD",
+                                label = stringResource(R.string.shell_pipboy_telemetry_mod),
                                 value = localizedTabLabel(state.selectedDestination, ShellTabLabelCasing.UPPERCASE),
                                 borderWidth = chromeRuleWidth,
                                 modifier = Modifier.weight(1f),
@@ -330,13 +331,13 @@ internal fun PipBoyConsoleShell(
                             )
                             PipBoyTelemetryCell(
                                 label = "L$",
-                                value = state.balance.removePrefix("L$").trim().ifBlank { "—" },
+                                value = formatPipBoyBalanceValue(state.balance),
                                 borderWidth = chromeRuleWidth,
                                 modifier = Modifier.weight(0.9f),
                             )
                             PipBoyTelemetryCell(
-                                label = "CRT",
-                                value = if (crtEnabled) "ON" else "OFF",
+                                label = stringResource(R.string.shell_pipboy_telemetry_crt),
+                                value = stringResource(if (crtEnabled) R.string.shell_state_on else R.string.shell_state_off),
                                 borderWidth = chromeRuleWidth,
                                 modifier = Modifier.weight(0.75f),
                             )
@@ -349,6 +350,13 @@ internal fun PipBoyConsoleShell(
         CrtScanlineOverlay(enabled = crtEnabled)
     }
 }
+
+internal fun formatPipBoyBalanceValue(balance: String): String = balance
+    .filterNot(LocaleFormatters::isDirectionalMark)
+    .trim()
+    .removePrefix("L$")
+    .trim()
+    .ifBlank { "—" }
 
 @Composable
 private fun PipBoyTelemetryCell(

@@ -17,6 +17,9 @@ import app.linkpoint.core.scene.SimObject
 import app.linkpoint.core.scene.TextureEntry
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ui.components.LocaleFormatters
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
@@ -251,6 +254,7 @@ object BomLayerManagerLogic {
         hasPbrOverrides: ((SimObject) -> Boolean)? = null,
         wornAttachmentIds: Set<UUID> = emptySet(),
         resolveTrackedPointId: ((UUID) -> Int?)? = null,
+        context: android.content.Context? = null,
     ): List<WornAttachmentSummary> {
         val sceneSummaries = ArrayList<WornAttachmentSummary>()
         val sceneByAttachItemId = HashMap<UUID, MutableList<WornAttachmentSummary>>()
@@ -298,7 +302,9 @@ object BomLayerManagerLogic {
                 val summary = WornAttachmentSummary(
                     key = "scene_${obj.localId}",
                     detachItemId = attachId,
-                    name = propName ?: "$ptLabel Attachment",
+                    name = propName
+                        ?: context?.getString(app.linkpoint.viewer.R.string.world_attachment_point_fallback, ptLabel)
+                        ?: "$ptLabel Attachment",
                     attachmentPoint = pt,
                     attachmentPointLabel = ptLabel,
                     isHud = AttachmentPoints.isHud(pt),
@@ -568,6 +574,28 @@ object BomLayerManagerLogic {
                 .thenBy { it.wearableType?.code ?: 99 }
                 .thenBy(LocaleFormatters.stringComparator(locale = locale)) { it.resolvedName }
                 .thenBy { it.targetItemId },
+        )
+    }
+
+    /** Runs [collectWardrobeCandidates] off the main thread on [dispatcher] (defaults to [Dispatchers.Default]). */
+    suspend fun collectWardrobeCandidatesOffMainThread(
+        inv: InventoryState,
+        wornWearableIds: Set<UUID>,
+        attachedIds: Set<UUID>,
+        filterSlot: WearableType? = null,
+        category: LayerManagerCategory = LayerManagerCategory.ALL,
+        query: String = "",
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        locale: Locale = Locale.getDefault(),
+    ): List<InventoryWardrobeCandidate> = withContext(dispatcher) {
+        collectWardrobeCandidates(
+            inv = inv,
+            wornWearableIds = wornWearableIds,
+            attachedIds = attachedIds,
+            filterSlot = filterSlot,
+            category = category,
+            query = query,
+            locale = locale,
         )
     }
 

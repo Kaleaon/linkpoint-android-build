@@ -17,7 +17,6 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -37,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -74,6 +74,7 @@ import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.crystal.CrystalLoader
@@ -152,6 +153,7 @@ internal fun rememberGridLiveInfoState(
     host: ViewerHost,
     grid: Grid,
 ): GridLiveInfoState {
+    val context = LocalContext.current
     var liveInfo by remember(grid.key) { mutableStateOf<GridLiveInfo?>(null) }
     var infoError by remember(grid.key) { mutableStateOf<String?>(null) }
     var loadingInfo by remember(grid.key) { mutableStateOf(false) }
@@ -172,7 +174,8 @@ internal fun rememberGridLiveInfoState(
             throw e
         } catch (e: Exception) {
             liveInfo = null
-            infoError = e.message?.takeIf { it.isNotBlank() } ?: "Could not load live grid status."
+            infoError = e.message?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.shell_grid_splash_live_status_load_failed)
         } finally {
             loadingInfo = false
         }
@@ -605,16 +608,16 @@ internal fun GridInfoDetails(
             val passwordUrl = LoginClient.sanitizeOptionalHttpUrl(info?.passwordUrl.orEmpty())
                 .ifBlank { LoginClient.sanitizeOptionalHttpUrl(grid.passwordUrl) }
 
-            InfoKeyValue("Login URI", grid.loginUrl)
+            InfoKeyValue(stringResource(R.string.shell_grid_splash_endpoint_login_uri), grid.loginUrl)
             if (splashUrl.isNotEmpty()) {
-                InfoLinkRow("Splash URL", splashUrl, modifier = Modifier.testTag("grid_info_splash_link"))
+                InfoLinkRow(stringResource(R.string.shell_grid_splash_endpoint_splash_url), splashUrl, modifier = Modifier.testTag("grid_info_splash_link"))
             } else {
-                InfoKeyValue("Splash URL", "—")
+                InfoKeyValue(stringResource(R.string.shell_grid_splash_endpoint_splash_url), "—")
             }
             if (destinationsUrl.isNotEmpty()) {
-                InfoLinkRow("Destinations", destinationsUrl, modifier = Modifier.testTag("grid_info_destinations_link"))
+                InfoLinkRow(stringResource(R.string.shell_grid_splash_endpoint_destinations), destinationsUrl, modifier = Modifier.testTag("grid_info_destinations_link"))
             } else {
-                InfoKeyValue("Destinations", "—")
+                InfoKeyValue(stringResource(R.string.shell_grid_splash_endpoint_destinations), "—")
             }
             if (helpUrl.isNotEmpty()) {
                 InfoLinkRow(
@@ -677,7 +680,7 @@ internal fun InfoLinkRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clip(MaterialTheme.shapes.small)
-            .clickable(role = Role.Button) {
+            .audioClickable(role = Role.Button) {
                 val _ = runCatching { uriHandler.openUri(safeUrl) }
             }
             .padding(vertical = 6.dp),
@@ -825,10 +828,11 @@ internal fun SlurlWebViewErrorFallback(
                                 )
                             }.onFailure { err ->
                                 browserLaunchError = when (err) {
-                                    is ActivityNotFoundException -> "No browser app is available to open this link."
+                                    is ActivityNotFoundException ->
+                                        context.getString(R.string.world_shared_media_error_no_browser)
 
                                     else -> err.message?.takeIf { it.isNotBlank() }
-                                        ?: "Could not open link in an external browser."
+                                        ?: context.getString(R.string.shell_grid_splash_open_link_failed)
                                 }
                             }
                         }
@@ -896,6 +900,7 @@ internal fun SlurlWebView(
     contentDescription: String? = null,
     appLanguageTag: String = "",
 ) {
+    val context = LocalContext.current
     val latestCallback by rememberUpdatedState(onSlurlSelected)
     val resolvedContentDescription = contentDescription?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.shell_slurl_webview_default_cd)
@@ -954,7 +959,8 @@ internal fun SlurlWebView(
 
     if (crashOrErrorMessage != null) {
         SlurlWebViewErrorFallback(
-            errorMessage = crashOrErrorMessage ?: "Web preview unavailable",
+            errorMessage = crashOrErrorMessage
+                ?: stringResource(R.string.shell_slurl_webview_preview_unavailable),
             url = url,
             onReload = {
                 lastLoaded = ""
@@ -1045,7 +1051,9 @@ internal fun SlurlWebView(
                                 if (request?.isForMainFrame == true) {
                                     controller.onError()
                                     val desc = error?.description?.toString().orEmpty()
-                                    crashOrErrorMessage = desc.ifBlank { "Unable to load web preview" }
+                                    crashOrErrorMessage = desc.ifBlank {
+                                        context.getString(R.string.shell_slurl_webview_preview_load_failed)
+                                    }
                                 }
                             }
 
@@ -1056,7 +1064,10 @@ internal fun SlurlWebView(
                             ) {
                                 if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
                                     controller.onError()
-                                    crashOrErrorMessage = "Page returned HTTP ${errorResponse?.statusCode}"
+                                    crashOrErrorMessage = context.getString(
+                                        R.string.shell_slurl_webview_http_error,
+                                        errorResponse?.statusCode ?: 0,
+                                    )
                                 }
                             }
 
@@ -1071,7 +1082,8 @@ internal fun SlurlWebView(
                                 }
                                 if (webViewRef === view) webViewRef = null
                                 controller.onError()
-                                crashOrErrorMessage = "Web preview renderer closed — tap Reload or Open in Browser."
+                                crashOrErrorMessage =
+                                    context.getString(R.string.shell_slurl_webview_renderer_closed)
                                 return true
                             }
                         }
