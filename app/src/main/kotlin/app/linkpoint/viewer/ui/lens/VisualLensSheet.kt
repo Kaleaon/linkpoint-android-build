@@ -14,16 +14,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.HorizontalDivider
@@ -42,9 +43,13 @@ import app.linkpoint.core.tools.PairingPayload
 import app.linkpoint.core.tools.ViewerUriAction
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.lens.VisualLensActionItem
+import app.linkpoint.viewer.lens.VisualLensEngineFailure
 import app.linkpoint.viewer.lens.VisualLensFallbackReason
-import app.linkpoint.viewer.lens.VisualLensScanResult
+import app.linkpoint.viewer.lens.VisualLensScanFailureReason
+import app.linkpoint.viewer.lens.VisualLensScanState
 import app.linkpoint.viewer.lens.VisualLensSourceKind
+import app.linkpoint.viewer.lens.VisualLensStatusNotice
+import app.linkpoint.viewer.lens.VisualLensTranslationErrorReason
 import app.linkpoint.viewer.lens.VisualLensTranslationState
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LocalLinkpointLook
@@ -54,7 +59,9 @@ import app.linkpoint.viewer.ui.components.LinkpointLoadingState
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
+import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
+import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 
 /**
@@ -65,13 +72,14 @@ import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 @Composable
 fun VisualLensSheet(
     title: String,
-    scanning: Boolean,
-    scanResult: VisualLensScanResult?,
+    scanState: VisualLensScanState,
     translationState: VisualLensTranslationState,
     canSwitchToPrimTexture: Boolean,
-    statusMessage: String?,
+    statusNotice: VisualLensStatusNotice?,
     onSwitchToViewportCrop: () -> Unit,
     onSwitchToPrimTexture: () -> Unit,
+    onRetryScan: () -> Unit,
+    onRecaptureViewport: () -> Unit,
     onActionItemClick: (VisualLensActionItem) -> Unit,
     onCopyText: (String) -> Unit,
     onShareText: (String) -> Unit,
@@ -83,7 +91,7 @@ fun VisualLensSheet(
 ) {
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
-    val sourceKind = scanResult?.sourceKind ?: VisualLensSourceKind.VIEWPORT_CROP
+    val sourceKind = scanState.sourceKind
     val sourceLabel = stringResource(
         if (sourceKind == VisualLensSourceKind.PRIM_TEXTURE) {
             R.string.visual_lens_source_prim_texture
@@ -101,116 +109,248 @@ fun VisualLensSheet(
             .fillMaxWidth()
             .testTag("visual_lens_sheet"),
     ) {
+        val density = look.densityTokens
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 460.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
         ) {
             VisualLensSourceControlRow(
                 sourceKind = sourceKind,
                 canSwitchToPrimTexture = canSwitchToPrimTexture,
-                fallbackReason = scanResult?.fallbackReason ?: VisualLensFallbackReason.NONE,
+                fallbackReason = scanState.fallbackReason,
                 onSwitchToViewportCrop = onSwitchToViewportCrop,
                 onSwitchToPrimTexture = onSwitchToPrimTexture,
             )
 
-            if (!statusMessage.isNullOrBlank()) {
-                Text(
-                    text = statusMessage,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = cs.primary,
-                    modifier = Modifier
-                        .linkpointPoliteStatus()
-                        .testTag("visual_lens_status"),
-                )
-            }
-
-            if (scanning) {
-                LinkpointLoadingState(
-                    layout = LinkpointLoadingLayout.Inline,
-                    size = 20.dp,
-                    label = stringResource(R.string.visual_lens_scanning),
-                    labelStyle = MaterialTheme.typography.bodyMedium,
-                    labelColor = cs.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                        .testTag("visual_lens_scanning_indicator"),
-                )
-            } else if (scanResult == null || !scanResult.hasAnyContent) {
-                Surface(
-                    shape = look.cardShape,
-                    color = cs.surfaceContainerLow,
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("visual_lens_empty_state"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.visual_lens_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = cs.onSurfaceVariant,
-                        )
+            if (statusNotice != null && statusNotice.message.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(density.listSpacing / 2)) {
+                    Text(
+                        text = statusNotice.message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (statusNotice.copyableUri != null) cs.error else cs.primary,
+                        modifier = Modifier
+                            .linkpointPoliteStatus()
+                            .testTag("visual_lens_status"),
+                    )
+                    val copyableUri = statusNotice.copyableUri
+                    if (!copyableUri.isNullOrBlank()) {
                         ThemedHudChip(
-                            label = stringResource(
-                                if (sourceKind == VisualLensSourceKind.PRIM_TEXTURE) {
-                                    R.string.visual_lens_try_viewport_crop
-                                } else {
-                                    R.string.visual_lens_adjust_crop
-                                },
-                            ),
-                            icon = Icons.Filled.Crop,
-                            active = true,
-                            onClick = onSwitchToViewportCrop,
+                            label = stringResource(R.string.visual_lens_action_copy_link),
+                            icon = Icons.Filled.ContentCopy,
+                            onClick = { onCopyText(copyableUri) },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .testTag("visual_lens_empty_retry_crop"),
+                                .testTag("visual_lens_status_copy_link"),
                         )
                     }
                 }
-            } else {
-                if (scanResult.actionItems.isNotEmpty()) {
-                    ThemedSectionTitle(stringResource(R.string.visual_lens_section_links))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+            }
+
+            when (scanState) {
+                is VisualLensScanState.Loading -> {
+                    LinkpointLoadingState(
+                        layout = LinkpointLoadingLayout.Inline,
+                        size = 20.dp,
+                        label = stringResource(R.string.visual_lens_scanning),
+                        labelStyle = MaterialTheme.typography.bodyMedium,
+                        labelColor = cs.onSurface,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("visual_lens_links_row"),
+                            .padding(vertical = 12.dp)
+                            .testTag("visual_lens_scanning_indicator"),
+                    )
+                }
+
+                is VisualLensScanState.Error -> {
+                    VisualLensErrorCard(
+                        reason = scanState.reason,
+                        onRetryScan = onRetryScan,
+                        onAdjustCrop = onSwitchToViewportCrop,
+                        onRecaptureViewport = onRecaptureViewport,
+                    )
+                }
+
+                is VisualLensScanState.Empty -> {
+                    if (scanState.failedEngines.isNotEmpty()) {
+                        VisualLensPartialFailureNotice(failedEngines = scanState.failedEngines)
+                    }
+                    Surface(
+                        shape = look.cardShape,
+                        color = cs.surfaceContainerLow,
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("visual_lens_empty_state"),
                     ) {
-                        scanResult.actionItems.forEachIndexed { index, item ->
-                            VisualLensActionChip(
-                                item = item,
-                                index = index,
-                                onClick = { onActionItemClick(item) },
+                        Column(
+                            modifier = Modifier.padding(density.cardContentPadding),
+                            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.visual_lens_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier
+                                    .linkpointPoliteStatus()
+                                    .testTag("visual_lens_empty_notice"),
+                            )
+                            ThemedHudChip(
+                                label = stringResource(
+                                    if (sourceKind == VisualLensSourceKind.PRIM_TEXTURE) {
+                                        R.string.visual_lens_try_viewport_crop
+                                    } else {
+                                        R.string.visual_lens_adjust_crop
+                                    },
+                                ),
+                                icon = Icons.Filled.Crop,
+                                active = true,
+                                onClick = onSwitchToViewportCrop,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("visual_lens_empty_retry_crop"),
                             )
                         }
                     }
                 }
 
-                if (scanResult.extractedText.isNotBlank()) {
-                    if (scanResult.actionItems.isNotEmpty()) {
-                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                is VisualLensScanState.Content -> {
+                    if (scanState.failedEngines.isNotEmpty()) {
+                        VisualLensPartialFailureNotice(failedEngines = scanState.failedEngines)
                     }
-                    VisualLensExtractedTextSection(
-                        extractedText = scanResult.extractedText,
-                        translationState = translationState,
-                        onCopyText = onCopyText,
-                        onShareText = onShareText,
-                        onTranslate = onTranslate,
-                        onToggleShowOriginal = onToggleShowOriginal,
-                        onConfirmModelDownload = onConfirmModelDownload,
-                    )
+                    val scanResult = scanState.result
+                    if (scanResult.actionItems.isNotEmpty()) {
+                        ThemedSectionTitle(stringResource(R.string.visual_lens_section_links))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+                            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("visual_lens_links_row"),
+                        ) {
+                            scanResult.actionItems.forEachIndexed { index, item ->
+                                VisualLensActionChip(
+                                    item = item,
+                                    index = index,
+                                    onClick = { onActionItemClick(item) },
+                                )
+                            }
+                        }
+                    }
+
+                    if (scanResult.extractedText.isNotBlank()) {
+                        if (scanResult.actionItems.isNotEmpty()) {
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                        }
+                        VisualLensExtractedTextSection(
+                            extractedText = scanResult.extractedText,
+                            translationState = translationState,
+                            onCopyText = onCopyText,
+                            onShareText = onShareText,
+                            onTranslate = onTranslate,
+                            onToggleShowOriginal = onToggleShowOriginal,
+                            onConfirmModelDownload = onConfirmModelDownload,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VisualLensErrorCard(
+    reason: VisualLensScanFailureReason,
+    onRetryScan: () -> Unit,
+    onAdjustCrop: () -> Unit,
+    onRecaptureViewport: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val density = look.densityTokens
+    val errorText = when (reason) {
+        VisualLensScanFailureReason.CAPTURE_FAILED -> stringResource(R.string.visual_lens_capture_failed)
+        VisualLensScanFailureReason.CROP_FAILED -> stringResource(R.string.visual_lens_error_crop_failed)
+        VisualLensScanFailureReason.ENGINES_FAILED -> stringResource(R.string.visual_lens_error_scan_failed)
+    }
+
+    ThemedSurface(
+        shape = look.cardShape,
+        containerColor = cs.subtleContainerTint(ContainerTone.ERROR),
+        contentColor = cs.error,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("visual_lens_error_state"),
+    ) {
+        Column(
+            modifier = Modifier.padding(density.cardContentPadding),
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+        ) {
+            Text(
+                text = errorText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.error,
+                modifier = Modifier
+                    .linkpointPoliteStatus()
+                    .testTag("visual_lens_error_message"),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+                verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ThemedHudChip(
+                    label = stringResource(R.string.visual_lens_action_retry),
+                    icon = Icons.Filled.Refresh,
+                    active = true,
+                    accent = cs.primary,
+                    onClick = onRetryScan,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("visual_lens_error_retry"),
+                )
+                ThemedHudChip(
+                    label = stringResource(R.string.visual_lens_adjust_crop),
+                    icon = Icons.Filled.Crop,
+                    onClick = onAdjustCrop,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("visual_lens_error_adjust_crop"),
+                )
+                ThemedHudChip(
+                    label = stringResource(R.string.visual_lens_crop_recapture),
+                    icon = Icons.Filled.CameraAlt,
+                    onClick = onRecaptureViewport,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("visual_lens_error_recapture"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisualLensPartialFailureNotice(
+    failedEngines: Set<VisualLensEngineFailure>,
+) {
+    val cs = MaterialTheme.colorScheme
+    val message = when {
+        VisualLensEngineFailure.OCR in failedEngines -> stringResource(R.string.visual_lens_partial_ocr_failed)
+        VisualLensEngineFailure.QR in failedEngines -> stringResource(R.string.visual_lens_partial_qr_failed)
+        else -> return
+    }
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = cs.error,
+        modifier = Modifier
+            .linkpointPoliteStatus()
+            .testTag("visual_lens_partial_failure_notice"),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -223,10 +363,11 @@ private fun VisualLensSourceControlRow(
     onSwitchToPrimTexture: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val density = LocalLinkpointLook.current.densityTokens
+    Column(verticalArrangement = Arrangement.spacedBy(density.listSpacing)) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+            verticalArrangement = Arrangement.spacedBy(density.rowVerticalPadding),
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (canSwitchToPrimTexture) {
@@ -238,7 +379,9 @@ private fun VisualLensSourceControlRow(
                         }
                     },
                     label = { Text(stringResource(R.string.visual_lens_switch_to_prim_texture)) },
-                    modifier = Modifier.testTag("visual_lens_source_prim"),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("visual_lens_source_prim"),
                 )
             }
             ThemedChip(
@@ -255,7 +398,9 @@ private fun VisualLensSourceControlRow(
                         ),
                     )
                 },
-                modifier = Modifier.testTag("visual_lens_source_crop"),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("visual_lens_source_crop"),
             )
         }
 
@@ -265,7 +410,9 @@ private fun VisualLensSourceControlRow(
                 text = fallbackText,
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant,
-                modifier = Modifier.testTag("visual_lens_fallback_reason"),
+                modifier = Modifier
+                    .linkpointPoliteStatus()
+                    .testTag("visual_lens_fallback_reason"),
             )
         }
     }
@@ -345,6 +492,7 @@ private fun VisualLensActionChip(
                 is PairingPayload.LocalRegion -> payload.label ?: payload.loginUrl
                 is PairingPayload.Slurl -> payload.rawUrl
                 is PairingPayload.McpClient -> payload.endpointUrl
+                is PairingPayload.RoutineTrigger -> payload.routineId
             }
             Triple(
                 stringResource(R.string.visual_lens_action_open_pairing, detail.take(32)),
@@ -506,6 +654,7 @@ private fun VisualLensExtractedTextSection(
         VisualLensTranslationFeedback(
             translationState = translationState,
             onConfirmModelDownload = onConfirmModelDownload,
+            onRetryTranslation = onTranslate,
         )
     }
 }
@@ -514,6 +663,7 @@ private fun VisualLensExtractedTextSection(
 private fun VisualLensTranslationFeedback(
     translationState: VisualLensTranslationState,
     onConfirmModelDownload: () -> Unit,
+    onRetryTranslation: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
@@ -525,6 +675,7 @@ private fun VisualLensTranslationFeedback(
                 border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .linkpointPoliteStatus()
                     .testTag("visual_lens_model_download_prompt"),
             ) {
                 Column(
@@ -546,6 +697,9 @@ private fun VisualLensTranslationFeedback(
                             text = stringResource(R.string.visual_lens_model_download_low_storage),
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.error,
+                            modifier = Modifier
+                                .linkpointAssertiveAlert()
+                                .testTag("visual_lens_model_download_low_storage"),
                         )
                     } else if (translationState.wifiOnlyEnabled && translationState.isMeteredConnection) {
                         Text(
@@ -578,17 +732,38 @@ private fun VisualLensTranslationFeedback(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
-                modifier = Modifier.testTag("visual_lens_translation_notice"),
+                modifier = Modifier
+                    .linkpointPoliteStatus()
+                    .testTag("visual_lens_translation_notice"),
             )
         }
 
         is VisualLensTranslationState.Error -> {
-            Text(
-                text = translationState.message,
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.error,
-                modifier = Modifier.testTag("visual_lens_translation_error"),
-            )
+            val errorMessage = when (translationState.reason) {
+                VisualLensTranslationErrorReason.MODEL_UNAVAILABLE ->
+                    stringResource(R.string.visual_lens_translation_error_model_unavailable)
+
+                VisualLensTranslationErrorReason.TRANSLATION_FAILED ->
+                    stringResource(R.string.visual_lens_translation_error_failed)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.error,
+                    modifier = Modifier
+                        .linkpointAssertiveAlert()
+                        .testTag("visual_lens_translation_error"),
+                )
+                ThemedHudChip(
+                    label = stringResource(R.string.visual_lens_action_retry),
+                    icon = Icons.Filled.Refresh,
+                    onClick = onRetryTranslation,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("visual_lens_translation_retry"),
+                )
+            }
         }
 
         VisualLensTranslationState.Idle,

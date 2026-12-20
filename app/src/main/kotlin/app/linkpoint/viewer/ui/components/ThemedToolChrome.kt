@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -319,7 +317,7 @@ internal fun panelChromeStyle(
         else -> PanelDividerStyle.SINGLE
     }
     val subtitlePlacement = when {
-        look.card == CardStyle.CAP -> PanelSubtitlePlacement.BELOW_HEADER
+        look.card == CardStyle.CAP || pack.navChrome == NavChrome.WINAMP_CLASSIC -> PanelSubtitlePlacement.BELOW_HEADER
         (look.card == CardStyle.BOX || look.card == CardStyle.CRT) && pack.uppercaseHeaders -> PanelSubtitlePlacement.BELOW_HEADER
         else -> PanelSubtitlePlacement.IN_HEADER
     }
@@ -479,7 +477,7 @@ internal fun ToolPanelCloseButton(
 ) {
     val cs = MaterialTheme.colorScheme
     val performUiAudio = rememberUiAudioPerformer()
-    val effectiveTint = if (closeEnabled) tint else tint.copy(alpha = 0.38f)
+    val effectiveTint = if (closeEnabled) tint else tint.copy(alpha = ThemedControlStateTokens.DISABLED_ALPHA)
     val handleClose = {
         if (closeEnabled) {
             if (playInteractionSound) {
@@ -509,26 +507,38 @@ internal fun ToolPanelCloseButton(
             )
         }
 
-        PanelCloseStyle.BEVELED_SQUARE -> Box(
-            modifier = Modifier
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable(enabled = closeEnabled, role = Role.Button, onClick = handleClose)
-                .then(tagModifier),
-            contentAlignment = Alignment.Center,
-        ) {
+        PanelCloseStyle.BEVELED_SQUARE -> {
+            val interactionSource = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(22.dp)
-                    .bevel3DFrame(raised = true, thickness = 1.5.dp)
-                    .background(cs.surfaceContainer),
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .linkpointFocusRingIndicator(interactionSource, shape = RectangleShape)
+                    .audioClickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(bounded = false),
+                        enabled = closeEnabled,
+                        role = Role.Button,
+                        sound = null,
+                        onClick = handleClose,
+                    )
+                    .then(tagModifier),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = contentDescription,
-                    tint = effectiveTint,
-                    modifier = Modifier.size(iconSize ?: 13.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .themedEnabledState(closeEnabled)
+                        .bevel3DFrame(raised = true, thickness = 1.5.dp)
+                        .background(cs.surfaceContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = contentDescription,
+                        tint = tint,
+                        modifier = Modifier.size(iconSize ?: 13.dp),
+                    )
+                }
             }
         }
     }
@@ -677,6 +687,7 @@ internal fun Modifier.themedChromeSurfaceDecoration(
     colorScheme: ColorScheme,
     glassAlpha: Float = 0.82f,
     containerColorOverride: Color? = null,
+    bottomCornerRadius: Dp? = null,
 ): Modifier {
     val treatmentModifier = when (LookResolver.surfaceTreatmentFor(pack)) {
         SurfaceTreatment.FROSTED -> if (containerColorOverride == null) {
@@ -684,15 +695,20 @@ internal fun Modifier.themedChromeSurfaceDecoration(
                 cornerRadius = pack.cornerLarge,
                 alpha = glassAlpha,
                 refractionStrength = 0.95f,
+                bottomCornerRadius = bottomCornerRadius ?: pack.cornerLarge,
             )
         } else {
             this
         }
 
-        SurfaceTreatment.GLOSS -> frutigerAeroGloss(
-            cornerRadius = if (pack.cornerLarge > 0.dp) pack.cornerLarge else 14.dp,
-            tint = containerColorOverride ?: colorScheme.surfaceContainerHigh,
-        )
+        SurfaceTreatment.GLOSS -> {
+            val glossCornerRadius = if (pack.cornerLarge > 0.dp) pack.cornerLarge else 14.dp
+            frutigerAeroGloss(
+                cornerRadius = glossCornerRadius,
+                tint = containerColorOverride ?: colorScheme.surfaceContainerHigh,
+                bottomCornerRadius = bottomCornerRadius ?: glossCornerRadius,
+            )
+        }
 
         SurfaceTreatment.BEVEL -> bevel3DFrame(raised = true, thickness = 2.dp)
 
@@ -1115,7 +1131,6 @@ internal fun PanelChromeHeader(
     topStripTestTag: String? = null,
     leadingHeaderContent: (@Composable () -> Unit)? = null,
 ) {
-    val performUiAudio = rememberUiAudioPerformer()
     val isCollapsible = collapsible && onToggleExpanded != null
     val toggleLabel = if (isCollapsible) {
         if (expanded) {
@@ -1138,15 +1153,15 @@ internal fun PanelChromeHeader(
     val interactiveHeaderModifier = if (isCollapsible) {
         Modifier
             .defaultMinSize(minHeight = 48.dp)
-            .clickable(
+            .audioClickable(
                 role = Role.Button,
                 onClickLabel = toggleLabel,
-                onClick = {
-                    if (playToggleSound) {
-                        LinkpointUiAudio.performToggle(performUiAudio, !expanded)
-                    }
-                    onToggleExpanded()
+                sound = if (playToggleSound) {
+                    if (!expanded) UiInteractionSound.TOGGLE_ON else UiInteractionSound.TOGGLE_OFF
+                } else {
+                    null
                 },
+                onClick = onToggleExpanded,
             )
             .semantics {
                 stateDescription = toggleStateDesc.orEmpty()
@@ -1557,22 +1572,25 @@ fun ThemedHudChip(
         }
     }
     val interactionModifier = when {
-        checked != null -> Modifier.toggleable(
+        checked != null -> Modifier.audioToggleable(
             value = checked,
             enabled = enabled,
             role = if (role == Role.Button) Role.Checkbox else role,
+            sound = { null },
             onValueChange = { hapticClick() },
         )
 
-        selected != null || role == Role.Tab || role == Role.RadioButton -> Modifier.selectable(
+        selected != null || role == Role.Tab || role == Role.RadioButton -> Modifier.audioSelectable(
             selected = isActive,
             enabled = enabled,
+            sound = null,
             onClick = hapticClick,
             role = role,
         )
 
-        else -> Modifier.clickable(
+        else -> Modifier.audioClickable(
             enabled = enabled,
+            sound = null,
             onClick = hapticClick,
             role = role,
         )
@@ -1713,13 +1731,21 @@ fun AudioMuteHudChip(
 fun ThemedSectionTitle(
     title: String,
     modifier: Modifier = Modifier,
+    fillMaxWidth: Boolean = false,
 ) {
     val pack = LocalLinkpointLayout.current
     val cs = MaterialTheme.colorScheme
     val text = if (pack.uppercaseHeaders) title.uppercase() else title
+    val hasDivider = pack.navChrome == NavChrome.BOTTOM_EDITORIAL || pack.navChrome == NavChrome.WIN95_CLASSIC
     Column(
         modifier = modifier
-            .fillMaxWidth()
+            .then(
+                when {
+                    fillMaxWidth -> Modifier.fillMaxWidth()
+                    hasDivider -> Modifier.width(IntrinsicSize.Max)
+                    else -> Modifier
+                },
+            )
             .semantics(mergeDescendants = true) { heading() },
     ) {
         Row(
@@ -1784,7 +1810,7 @@ fun ThemedSectionTitle(
                 },
             )
         }
-        if (pack.navChrome == NavChrome.BOTTOM_EDITORIAL || pack.navChrome == NavChrome.WIN95_CLASSIC) {
+        if (hasDivider) {
             Spacer(Modifier.height(4.dp))
             HorizontalDivider(color = cs.outlineVariant)
         }

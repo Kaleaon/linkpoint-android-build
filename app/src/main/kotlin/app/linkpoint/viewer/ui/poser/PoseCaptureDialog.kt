@@ -1,15 +1,17 @@
 package app.linkpoint.viewer.ui.poser
 
-import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
@@ -34,11 +36,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +61,8 @@ import app.linkpoint.core.scene.BodyLandmark3D
 import app.linkpoint.core.scene.BodyLandmarkType
 import app.linkpoint.core.scene.FaceCaptureFrame
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.ui.CameraPermissionReason
 import app.linkpoint.viewer.ui.components.LinkpointLoadingLayout
 import app.linkpoint.viewer.ui.components.LinkpointLoadingState
 import app.linkpoint.viewer.ui.components.ThemedButton
@@ -64,6 +70,7 @@ import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedDialog
 import app.linkpoint.viewer.ui.components.ThemedInlineStatusText
+import app.linkpoint.viewer.ui.rememberCameraPermissionRequester
 import app.linkpoint.viewer.ui.safeLaunch
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
@@ -145,6 +152,8 @@ fun PoseCaptureDialog(
     initialMode: PoseCaptureMode = PoseCaptureMode.BODY,
     hasCameraHardwareOverride: Boolean? = null,
     cameraPermissionGrantedOverride: Boolean? = null,
+    hasRequestedCameraPermission: (() -> Boolean)? = null,
+    markCameraPermissionRequested: (() -> Unit)? = null,
     photoPoseDetector: (suspend (Uri) -> Result<Map<BodyLandmarkType, BodyLandmark3D>>)? = null,
     photoFaceDetector: (suspend (Uri) -> Result<FaceCaptureFrame?>)? = null,
     liveFaceFrameOverride: FaceCaptureFrame? = null,
@@ -224,17 +233,18 @@ fun PoseCaptureDialog(
         }
     }
 
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            statusMessage.value = null
-            liveCameraActive.value = true
-        } else {
-            liveCameraActive.value = false
-            statusMessage.value = cameraDeniedText
-        }
-    }
+    var localCameraPermissionRequested by remember { mutableStateOf(false) }
+    val cameraPermissionRequester = rememberCameraPermissionRequester(
+        reason = CameraPermissionReason.POSE_CAPTURE,
+        hasRequestedPermission = {
+            hasRequestedCameraPermission?.invoke() ?: localCameraPermissionRequested
+        },
+        markPermissionRequested = {
+            localCameraPermissionRequested = true
+            markCameraPermissionRequested?.invoke()
+        },
+        checkPermissionOverride = cameraPermissionGrantedOverride?.let { granted -> { granted } },
+    )
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -345,11 +355,12 @@ fun PoseCaptureDialog(
             }
         },
     ) {
+        val density = LocalLinkpointLook.current.densityTokens
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("poser_capture_dialog_body"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
         ) {
             Text(
                 text = stringResource(R.string.world_poser_capture_dialog_subtitle),
@@ -415,7 +426,7 @@ fun PoseCaptureDialog(
                     ),
                     labelStyle = MaterialTheme.typography.bodySmall,
                     labelColor = MaterialTheme.colorScheme.onSurface,
-                    contentPadding = PaddingValues(0.dp),
+                    contentPadding = PaddingValues(0.dp), // guardrail-allow-zero-padding: LinkpointLoadingLayout.Inline embedded inside dialog column
                     modifier = Modifier.testTag("poser_capture_processing_indicator"),
                 )
             }
@@ -432,23 +443,23 @@ fun PoseCaptureDialog(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
             ) {
                 ThemedButton(
                     onClick = {
                         if (!hasCameraHardware) {
                             statusMessage.value = cameraUnavailableText
                         } else {
-                            val granted = cameraPermissionGrantedOverride ?: (
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                                    PackageManager.PERMISSION_GRANTED
-                                )
-                            if (granted) {
-                                statusMessage.value = null
-                                liveCameraActive.value = true
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
+                            cameraPermissionRequester.request(
+                                onGranted = {
+                                    statusMessage.value = null
+                                    liveCameraActive.value = true
+                                },
+                                onDenied = {
+                                    liveCameraActive.value = false
+                                    statusMessage.value = cameraDeniedText
+                                },
+                            )
                         }
                     },
                     enabled = !isProcessing,
@@ -496,15 +507,16 @@ private fun CaptureModeAndCameraRow(
     onSelectMode: (PoseCaptureMode) -> Unit,
     onToggleCamera: () -> Unit,
 ) {
+    val density = LocalLinkpointLook.current.densityTokens
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showFaceMode) {
             Row(
                 modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
             ) {
                 ThemedChip(
                     selected = captureMode == PoseCaptureMode.BODY,
@@ -625,6 +637,23 @@ private fun LiveCaptureHintText(
     )
 }
 
+internal val LIVE_CAPTURE_ANALYSIS_TARGET_SIZE = Size(640, 480)
+
+internal fun createLiveCaptureImageAnalysis(): ImageAnalysis {
+    val resolutionSelector = ResolutionSelector.Builder()
+        .setResolutionStrategy(
+            ResolutionStrategy(
+                LIVE_CAPTURE_ANALYSIS_TARGET_SIZE,
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+            ),
+        )
+        .build()
+    return ImageAnalysis.Builder()
+        .setResolutionSelector(resolutionSelector)
+        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+        .build()
+}
+
 @Composable
 private fun LiveCameraCapturePreview(
     captureMode: PoseCaptureMode,
@@ -645,8 +674,6 @@ private fun LiveCameraCapturePreview(
         if (captureMode == PoseCaptureMode.FACE) {
             FaceCaptureBridge.createStreamLandmarker(
                 context = context,
-                onFrame = onFaceDetected,
-                onError = onCameraError,
             )
         } else {
             null
@@ -676,9 +703,7 @@ private fun LiveCameraCapturePreview(
                             val preview = Preview.Builder().build().apply {
                                 surfaceProvider = previewView.surfaceProvider
                             }
-                            val analysis = ImageAnalysis.Builder()
-                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                .build()
+                            val analysis = createLiveCaptureImageAnalysis()
                                 .apply {
                                     setAnalyzer(analysisExecutor) { imageProxy ->
                                         when {
@@ -695,6 +720,7 @@ private fun LiveCameraCapturePreview(
                                                 FaceCaptureBridge.processImageProxy(
                                                     landmarker = faceLandmarker,
                                                     imageProxy = imageProxy,
+                                                    onFrame = onFaceDetected,
                                                     onError = onDetectionError,
                                                 )
                                             }
