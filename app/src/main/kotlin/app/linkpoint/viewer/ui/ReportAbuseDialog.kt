@@ -1,7 +1,6 @@
 package app.linkpoint.viewer.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +58,8 @@ import app.linkpoint.viewer.ui.components.ThemedDropdownMenuItem
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
+import app.linkpoint.viewer.ui.components.audioClickable
+import app.linkpoint.viewer.ui.components.linkpointExpandableSemantics
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.themedEnabledState
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
@@ -118,6 +119,7 @@ fun ReportAbuseDialog(
     var isSubmitting by remember(targetKey) { mutableStateOf(false) }
     var submittedResult by remember(targetKey) { mutableStateOf<AbuseReportResult?>(null) }
     var errorMessage by remember(targetKey) { mutableStateOf<String?>(null) }
+    val submitFailedMsg = stringResource(R.string.report_abuse_error_submit_failed)
     var showDiscardConfirm by remember(targetKey) { mutableStateOf(false) }
 
     val hasUnsavedDraft = submittedResult == null && (
@@ -238,7 +240,11 @@ fun ReportAbuseDialog(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .themedEnabledState(canSelectCategory)
-                        .clickable(
+                        .linkpointExpandableSemantics(
+                            expanded = categoryMenuOpen,
+                            role = Role.DropdownList,
+                        )
+                        .audioClickable(
                             enabled = canSelectCategory,
                             role = Role.DropdownList,
                         ) { categoryMenuOpen = true }
@@ -455,7 +461,7 @@ fun ReportAbuseDialog(
                             result.onSuccess { res ->
                                 submittedResult = res
                             }.onFailure { err ->
-                                errorMessage = err.message ?: "Failed to submit abuse report."
+                                errorMessage = err.message ?: submitFailedMsg
                             }
                         }
                     },

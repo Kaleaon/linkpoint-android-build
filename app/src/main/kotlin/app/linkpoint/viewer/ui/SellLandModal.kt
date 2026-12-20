@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -59,6 +58,7 @@ import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedCommerceConfirmationDialog
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
+import app.linkpoint.viewer.ui.components.audioSelectable
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.CancellationException
@@ -233,7 +233,8 @@ fun SellLandModal(
     }
     val showFreePublicWarning = !sellToSpecificResident && parsedPrice == 0
 
-    val parcelTitle = parcel.name.ifBlank { "Parcel" }
+    val parcelFallback = stringResource(R.string.settings_estate_tools_parcel_fallback)
+    val parcelTitle = parcel.name.ifBlank { parcelFallback }
     val formattedArea = BuyLandModalDefaults.formatWholeNumber(parcel.areaSqm)
     val formattedCurrentPrice = BuyLandModalDefaults.formatWholeNumber(parcel.salePrice)
     val formattedSaleAmount = parsedPrice?.let { LocaleFormatters.formatLinden(it) } ?: LocaleFormatters.lindenFallback()
@@ -402,7 +403,7 @@ fun SellLandModal(
                                                     cs.surfaceContainerLow
                                                 },
                                             )
-                                            .selectable(
+                                            .audioSelectable(
                                                 selected = isSelected,
                                                 role = Role.RadioButton,
                                                 onClick = {
@@ -591,7 +592,7 @@ private fun BuyerScopeChip(
             .clip(chipShape)
             .background(containerColor)
             .border(width = 1.dp, color = borderColor, shape = chipShape)
-            .selectable(
+            .audioSelectable(
                 selected = selected,
                 role = Role.RadioButton,
                 onClick = onClick,

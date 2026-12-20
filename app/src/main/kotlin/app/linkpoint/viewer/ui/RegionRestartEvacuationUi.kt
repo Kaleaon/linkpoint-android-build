@@ -2,7 +2,6 @@ package app.linkpoint.viewer.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,10 +43,15 @@ import app.linkpoint.core.model.RegionRestartAlertParser
 import app.linkpoint.core.model.RegionRestartState
 import app.linkpoint.core.net.Messages
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedDropdownMenu
 import app.linkpoint.viewer.ui.components.ThemedDropdownMenuItem
+import app.linkpoint.viewer.ui.components.ThemedSurface
+import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
+import app.linkpoint.viewer.ui.components.audioClickable
+import app.linkpoint.viewer.ui.components.linkpointExpandableSemantics
 import kotlinx.coroutines.delay
 import java.util.UUID
 
@@ -138,18 +141,19 @@ internal fun RegionRestartCountdownBadge(
     testTagName: String = "region_restart_countdown",
 ) {
     val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
     val formatted = RegionRestartAlertParser.formatCountdown(remainingSeconds)
     val cd = stringResource(R.string.region_restart_countdown_cd, formatted)
-    Surface(
+    ThemedSurface(
+        role = ThemedSurfaceRole.CARD,
         modifier = modifier
             .widthIn(min = if (compact) 76.dp else 88.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = cd
             }
             .testTag(testTagName),
-        shape = MaterialTheme.shapes.medium,
-        color = cs.surfaceContainerHigh,
-        border = BorderStroke(1.dp, cs.secondary),
+        containerColor = cs.surfaceContainerHigh,
+        border = BorderStroke(look.controlBorderWidth, cs.secondary),
     ) {
         Column(
             modifier = Modifier.padding(
@@ -195,13 +199,15 @@ internal fun RegionRestartLandmarkPicker(
 ) {
     if (landmarks.isEmpty()) return
     val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val density = look.densityTokens
     val effectiveSelected = selectedLandmark ?: landmarks.first()
     var expanded by remember { mutableStateOf(false) }
     val selectorCd = stringResource(R.string.region_restart_landmark_selector_cd)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(density.listSpacing),
     ) {
         Text(
             text = stringResource(R.string.region_restart_evacuate_landmark_label),
@@ -210,18 +216,23 @@ internal fun RegionRestartLandmarkPicker(
             color = cs.onSurface,
         )
         Box(modifier = Modifier.fillMaxWidth()) {
-            Surface(
+            ThemedSurface(
+                role = ThemedSurfaceRole.TILE,
+                shape = look.inputShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .semantics {
                         contentDescription = "$selectorCd: ${effectiveSelected.name}"
                     }
-                    .clickable(role = Role.DropdownList) { expanded = !expanded }
+                    .linkpointExpandableSemantics(
+                        expanded = expanded,
+                        role = Role.DropdownList,
+                    )
+                    .audioClickable(role = Role.DropdownList) { expanded = !expanded }
                     .testTag(selectorTestTag),
-                shape = MaterialTheme.shapes.medium,
-                color = cs.surfaceContainerLowest,
-                border = BorderStroke(1.dp, if (expanded) cs.primary else cs.outlineVariant),
+                containerColor = cs.surfaceContainerLowest,
+                border = BorderStroke(look.controlBorderWidth, if (expanded) cs.primary else cs.outlineVariant),
             ) {
                 Row(
                     modifier = Modifier
@@ -233,7 +244,7 @@ internal fun RegionRestartLandmarkPicker(
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Place,
@@ -329,6 +340,7 @@ internal fun NotificationRegionRestartEvacuationSection(
     nowMsProvider: () -> Long = System::currentTimeMillis,
 ) {
     val cs = MaterialTheme.colorScheme
+    val density = LocalLinkpointLook.current.densityTokens
     val remainingSeconds = rememberRestartRemainingSeconds(
         restartAtMs = restartState?.restartAtMs,
         nowMsProvider = nowMsProvider,
@@ -341,8 +353,8 @@ internal fun NotificationRegionRestartEvacuationSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(top = density.rowVerticalPadding),
+        verticalArrangement = Arrangement.spacedBy(density.listSpacing),
     ) {
         if (remainingSeconds != null) {
             Row(
@@ -383,8 +395,8 @@ internal fun NotificationRegionRestartEvacuationSection(
 
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+            verticalArrangement = Arrangement.spacedBy(density.rowVerticalPadding),
         ) {
             if (selectedLandmark != null) {
                 ThemedButton(

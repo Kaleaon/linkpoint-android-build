@@ -4,13 +4,13 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -57,6 +58,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.linkpoint.core.RecentInteractionSource
@@ -74,6 +78,7 @@ import app.linkpoint.viewer.ui.components.AccessibleControlsDefaults
 import app.linkpoint.viewer.ui.components.ConfirmDestructiveDialog
 import app.linkpoint.viewer.ui.components.LinkpointStateBlock
 import app.linkpoint.viewer.ui.components.LocaleFormatters
+import app.linkpoint.viewer.ui.components.ResponsiveScreenContainer
 import app.linkpoint.viewer.ui.components.ThemedBottomSheet
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
@@ -86,6 +91,8 @@ import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
+import app.linkpoint.viewer.ui.components.audioClickable
+import app.linkpoint.viewer.ui.components.linkpointExpandableState
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -315,15 +322,29 @@ internal fun RecentPeopleScreen(host: ViewerHost) {
                 )
                 HorizontalDivider(color = cs.outlineVariant)
                 if (visibleRecent.isEmpty()) {
+                    val isFilteredEmpty = recentPeople.isNotEmpty()
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         LinkpointStateBlock(
                             message = stringResource(
-                                if (recentPeople.isEmpty()) {
-                                    R.string.social_recent_empty
-                                } else {
+                                if (isFilteredEmpty) {
                                     R.string.social_recent_filtered_empty
+                                } else {
+                                    R.string.social_recent_empty
                                 },
                             ),
+                            actionLabel = if (isFilteredEmpty) {
+                                stringResource(R.string.social_recent_reset_filters)
+                            } else {
+                                null
+                            },
+                            onAction = if (isFilteredEmpty) {
+                                {
+                                    searchQuery = ""
+                                    filter = RecentPeopleFilter.ALL
+                                }
+                            } else {
+                                null
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("recent_people_empty_state"),
@@ -366,9 +387,10 @@ internal fun RecentPeopleScreen(host: ViewerHost) {
         }
 
         if (isExpanded) {
-            Row(Modifier.fillMaxSize()) {
-                listContent(Modifier.weight(1f).fillMaxHeight())
-                selectedPerson?.let { activePerson ->
+            val activePerson = selectedPerson
+            if (activePerson != null) {
+                Row(Modifier.fillMaxSize()) {
+                    listContent(Modifier.weight(1f).fillMaxHeight())
                     Box(
                         modifier = Modifier
                             .weight(0.95f)
@@ -390,6 +412,13 @@ internal fun RecentPeopleScreen(host: ViewerHost) {
                             onOpenProfile = { id, name -> profileOf = id to name },
                         )
                     }
+                }
+            } else {
+                ResponsiveScreenContainer(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(0.dp), // guardrail-allow-zero-padding: listContent applies densityTokens screen padding
+                ) {
+                    listContent(Modifier.fillMaxSize())
                 }
             }
         } else {
@@ -429,6 +458,7 @@ internal fun RecentPeopleScreen(host: ViewerHost) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecentPeopleControlsHeader(
     host: ViewerHost,
@@ -449,10 +479,12 @@ private fun RecentPeopleControlsHeader(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        val searchPlaceholder = stringResource(R.string.social_recent_search_placeholder)
         ThemedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            placeholder = { Text(stringResource(R.string.social_recent_search_placeholder)) },
+            placeholder = { Text(searchPlaceholder) },
+            accessibilityLabel = searchPlaceholder,
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
@@ -480,15 +512,23 @@ private fun RecentPeopleControlsHeader(
             horizontalSpacing = 6.dp,
             verticalSpacing = 6.dp,
         ) {
-            for (option in RecentPeopleFilter.entries) {
-                ThemedChip(
-                    onClick = { onFilterChange(option) },
-                    selected = filter == option,
-                    label = { Text(stringResource(option.labelRes)) },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("recent_people_filter_${option.name.lowercase(Locale.ROOT)}"),
-                )
+            FlowRow(
+                modifier = Modifier
+                    .selectableGroup()
+                    .testTag("recent_people_filter_group"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (option in RecentPeopleFilter.entries) {
+                    ThemedChip(
+                        onClick = { onFilterChange(option) },
+                        selected = filter == option,
+                        label = { Text(stringResource(option.labelRes)) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("recent_people_filter_${option.name.lowercase(Locale.ROOT)}"),
+                    )
+                }
             }
             Box {
                 val activeSortName = stringResource(sortOrder.labelRes)
@@ -509,6 +549,12 @@ private fun RecentPeopleControlsHeader(
                     },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
+                        .semantics { role = Role.DropdownList }
+                        .linkpointExpandableState(
+                            expanded = sortMenuExpanded,
+                            expandedStateLabel = stringResource(R.string.a11y_state_expanded),
+                            collapsedStateLabel = stringResource(R.string.a11y_state_collapsed),
+                        )
                         .testTag("recent_people_sort_button"),
                 )
                 ThemedDropdownMenu(
@@ -598,20 +644,27 @@ private fun RecentPersonRow(
         else -> cs.onSurfaceVariant
     }
 
+    val density = LocalLinkpointLook.current.densityTokens
     Surface(
         color = rowBg,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 68.dp)
-            .clickable(role = Role.Button, onClick = onSelect)
+            .audioClickable(role = Role.Button, onClick = onSelect)
+            .semantics { selected = isSelected }
             .testTag("recent_person_row_${person.id}"),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .padding(
+                    start = density.screenPadding,
+                    end = density.rowVerticalPadding / 2,
+                    top = density.rowVerticalPadding,
+                    bottom = density.rowVerticalPadding,
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
         ) {
             Box(
                 modifier = Modifier
@@ -634,7 +687,7 @@ private fun RecentPersonRow(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
                 ) {
                     Text(
                         text = displayName,
@@ -747,6 +800,20 @@ private fun RecentPersonDetailPanel(
                 .verticalScroll(rememberScrollState()),
             verticalSpacing = 10.dp,
         ) {
+            var pendingTeleportPrompt by remember(person.id) { mutableStateOf<PendingTeleportPrompt?>(null) }
+            pendingTeleportPrompt?.let { prompt ->
+                HostTeleportMessageDialog(
+                    host = host,
+                    prompt = prompt,
+                    onConfirm = { msg ->
+                        pendingTeleportPrompt = null
+                        val _ = runConnectedSessionAction(host.session) {
+                            host.session.offerTeleport(prompt.targetId, msg)
+                        }
+                    },
+                    onDismiss = { pendingTeleportPrompt = null },
+                )
+            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -811,9 +878,12 @@ private fun RecentPersonDetailPanel(
                         "resident",
                     ),
                     onClick = {
-                        val _ = runConnectedSessionAction(host.session) {
-                            host.session.offerTeleport(person.id)
-                        }
+                        pendingTeleportPrompt = PendingTeleportPrompt(
+                            targetId = person.id,
+                            recipientName = displayName,
+                            mode = TeleportMessageMode.OFFER,
+                            isFriend = isFriend,
+                        )
                     },
                     modifier = Modifier.testTag("recent_detail_offer_tp_${person.id}"),
                 )

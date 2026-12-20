@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.BugReport
@@ -78,6 +76,9 @@ import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedSwitch
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.ThemedToolPanelCollapseButton
+import app.linkpoint.viewer.ui.components.UiInteractionSound
+import app.linkpoint.viewer.ui.components.audioClickable
+import app.linkpoint.viewer.ui.components.audioToggleable
 import app.linkpoint.viewer.ui.components.rememberReducedMotionEnabled
 import app.linkpoint.viewer.world.shared.ProjectedScriptErrorBadge
 import kotlinx.coroutines.flow.StateFlow
@@ -235,13 +236,14 @@ fun ScriptDebugConsoleSheet(
         modifier = modifier.testTag("script_debug_console_sheet"),
     ) {
         // Horizontal scrollable tab bar (LazyRow for reflow/overflow compliance)
+        val density = look.densityTokens
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .selectableGroup()
                 .testTag("script_debug_tab_bar"),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = density.screenPadding),
+            horizontalArrangement = Arrangement.spacedBy(density.sectionSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             item(key = "all") {
@@ -279,11 +281,11 @@ fun ScriptDebugConsoleSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(cs.surfaceContainerLow.copy(alpha = 0.65f))
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = density.screenPadding, vertical = density.rowVerticalPadding)
                     .testTag("script_debug_object_action_bar"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(density.listSpacing),
             ) {
-                ThemedFlowActionRow(horizontalSpacing = 8.dp, verticalSpacing = 8.dp) {
+                ThemedFlowActionRow(horizontalSpacing = density.listSpacing, verticalSpacing = density.listSpacing) {
                     ThemedButton(
                         onClick = { onInspectObject(activeGroup.objectId) },
                         enabled = inScene,
@@ -436,7 +438,7 @@ fun ScriptDebugConsoleSheet(
                         Icon(
                             imageVector = Icons.Filled.BugReport,
                             contentDescription = null,
-                            tint = cs.onSurfaceVariant.copy(alpha = 0.65f),
+                            tint = cs.onSurfaceVariant,
                             modifier = Modifier.size(28.dp),
                         )
                         Text(
@@ -578,7 +580,11 @@ private fun ScriptDebugTabItem(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { this.selected = selected }
-            .clickable(role = Role.Tab, onClick = onClick)
+            .audioClickable(
+                role = Role.Tab,
+                sound = if (selected) null else UiInteractionSound.TAB_SWITCH,
+                onClick = onClick,
+            )
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -640,7 +646,7 @@ private fun ScriptDebugSwitchRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .toggleable(
+            .audioToggleable(
                 value = checked,
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
@@ -715,7 +721,7 @@ fun ProjectedScriptErrorOverlay(
                     .size(48.dp)
                     .clip(look.badgeShape)
                     .semantics { contentDescription = badgeCd }
-                    .clickable(role = Role.Button) { onSelectObject(badge.objectId) }
+                    .audioClickable(role = Role.Button) { onSelectObject(badge.objectId) }
                     .testTag("world_script_error_badge_${badge.objectId}"),
             ) {
                 Box(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,10 +78,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -92,6 +95,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -425,6 +430,27 @@ object AccessibleControlsDefaults {
         collapsedStateLabel: String = "Collapsed",
     ): SemanticsPropertyReceiver.() -> Unit = {
         stateDescription = if (expanded) expandedStateLabel else collapsedStateLabel
+    }
+
+    /**
+     * Exposes expanded/collapsed `stateDescription`, semantic [role], and optional [onClickLabel]
+     * for expandable triggers such as accordion rows, disclosure buttons, and dropdown selectors
+     * (WCAG 2.2 SC 4.1.2, SC 1.3.1, Techniques G10 & G135, avoiding Failure F15).
+     */
+    fun buildExpandableSemantics(
+        expanded: Boolean,
+        expandedStateLabel: String = "Expanded",
+        collapsedStateLabel: String = "Collapsed",
+        role: Role? = Role.Button,
+        onClickLabel: String? = null,
+    ): SemanticsPropertyReceiver.() -> Unit = {
+        stateDescription = if (expanded) expandedStateLabel else collapsedStateLabel
+        if (role != null) {
+            this.role = role
+        }
+        if (!onClickLabel.isNullOrBlank()) {
+            onClick(label = onClickLabel, action = null)
+        }
     }
 
     /**
@@ -1343,15 +1369,16 @@ fun Modifier.linkpointFocusRing(
  * Makes a non-clickable interactive surface or custom control keyboard/D-pad/Switch-Access
  * focusable with a contrast-verified two-color focus ring (WCAG 2.2 SC 2.4.7, SC 1.4.11, F78).
  */
+@Composable
 fun Modifier.linkpointFocusable(
     shape: Shape? = null,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
     ringWidth: Dp = 2.dp,
     haloWidth: Dp = 1.dp,
-): Modifier = composed {
+): Modifier {
     val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
-    this
+    return this
         .linkpointFocusRing(
             interactionSource = resolvedInteractionSource,
             shape = shape,
@@ -1369,6 +1396,7 @@ fun Modifier.linkpointFocusable(
  * `semantics { heading() }` so initial focus landings from [NonModalPanelFocusEffect] and Tab
  * navigation always display a visible focus ring (WCAG 2.2 SC 2.4.3, SC 2.4.7).
  */
+@Composable
 fun Modifier.linkpointFocusableHeader(
     focusRequester: FocusRequester,
     shape: Shape? = null,
@@ -1479,6 +1507,30 @@ fun Modifier.linkpointExpandableState(
         expanded = expanded,
         expandedStateLabel = expandedStateLabel,
         collapsedStateLabel = collapsedStateLabel,
+    ),
+)
+
+/**
+ * Composable modifier that exposes localized expanded/collapsed `stateDescription` (using
+ * `R.string.a11y_state_expanded` and `R.string.a11y_state_collapsed`), semantic [role], and
+ * optional [onClickLabel] on an expandable trigger (WCAG 2.2 SC 4.1.2, SC 1.3.1).
+ */
+@Composable
+fun Modifier.linkpointExpandableSemantics(
+    expanded: Boolean,
+    role: Role? = Role.Button,
+    onClickLabel: String? = null,
+    expandedStateLabel: String = stringResource(R.string.a11y_state_expanded),
+    collapsedStateLabel: String = stringResource(R.string.a11y_state_collapsed),
+    mergeDescendants: Boolean = false,
+): Modifier = semantics(
+    mergeDescendants = mergeDescendants,
+    properties = AccessibleControlsDefaults.buildExpandableSemantics(
+        expanded = expanded,
+        expandedStateLabel = expandedStateLabel,
+        collapsedStateLabel = collapsedStateLabel,
+        role = role,
+        onClickLabel = onClickLabel,
     ),
 )
 
@@ -1665,16 +1717,55 @@ internal class WorldTextInputFocusHandle(
 /**
  * Tracks focus on a Compose text input and updates [WorldInputController.textInputFocused] so
  * typing never triggers 3D movement keys (WASD / Space / E / C), while guaranteeing cleanup via
- * [DisposableEffect] if the field leaves composition while focused and guarding multi-field focus
- * handoffs with a reference counter.
+ * [Modifier.Node.onDetach] if the field leaves composition while focused and guarding multi-field
+ * focus handoffs with a reference counter.
  */
-fun Modifier.worldTextInputFocus(worldInput: WorldInputController): Modifier = composed {
-    val handle = remember(worldInput) { WorldTextInputFocusHandle(worldInput) }
-    DisposableEffect(handle) {
-        onDispose { handle.onDispose() }
+fun Modifier.worldTextInputFocus(worldInput: WorldInputController): Modifier = this then WorldTextInputFocusElement(worldInput = worldInput)
+
+private data class WorldTextInputFocusElement(
+    val worldInput: WorldInputController,
+) : ModifierNodeElement<WorldTextInputFocusNode>() {
+
+    override fun create(): WorldTextInputFocusNode = WorldTextInputFocusNode(worldInput = worldInput)
+
+    override fun update(node: WorldTextInputFocusNode) {
+        node.update(worldInput = worldInput)
     }
-    onFocusChanged { focusState ->
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "worldTextInputFocus"
+        properties["worldInput"] = worldInput
+    }
+}
+
+private class WorldTextInputFocusNode(
+    private var worldInput: WorldInputController,
+) : Modifier.Node(),
+    FocusEventModifierNode {
+
+    private var handle: WorldTextInputFocusHandle = WorldTextInputFocusHandle(worldInput)
+    private var lastFocused: Boolean = false
+
+    fun update(worldInput: WorldInputController) {
+        if (this.worldInput !== worldInput) {
+            val wasFocused = lastFocused
+            handle.onDispose()
+            this.worldInput = worldInput
+            handle = WorldTextInputFocusHandle(worldInput)
+            if (wasFocused && isAttached) {
+                handle.onFocusChanged(true)
+            }
+        }
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        lastFocused = focusState.isFocused
         handle.onFocusChanged(focusState.isFocused)
+    }
+
+    override fun onDetach() {
+        lastFocused = false
+        handle.onDispose()
     }
 }
 
@@ -2287,6 +2378,65 @@ fun ThemedDropdownSelector(
 }
 
 /**
+ * Accessible >= 48.dp expandable disclosure row that merges descendant semantics, exposes
+ * localized expanded/collapsed `stateDescription` (`R.string.a11y_state_expanded` /
+ * `R.string.a11y_state_collapsed`), semantic [role], optional [onClickLabel], and a theme-aligned
+ * focus ring indicator (WCAG 2.2 SC 4.1.2, SC 1.3.1, SC 2.4.7, SC 2.5.8).
+ */
+@Composable
+fun ThemedExpandableRow(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    role: Role = Role.Button,
+    onClickLabel: String? = null,
+    contentDescription: String? = null,
+    expandedStateLabel: String = stringResource(R.string.a11y_state_expanded),
+    collapsedStateLabel: String = stringResource(R.string.a11y_state_collapsed),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(8.dp),
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val look = LocalLinkpointLook.current
+    val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
+    val rowShape = look.tileShape
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT)
+            .linkpointFocusRingIndicator(resolvedInteractionSource, shape = rowShape)
+            .semantics(mergeDescendants = true) {
+                if (!contentDescription.isNullOrBlank()) {
+                    this.contentDescription = contentDescription
+                }
+            }
+            .linkpointExpandableSemantics(
+                expanded = expanded,
+                role = role,
+                onClickLabel = onClickLabel,
+                expandedStateLabel = expandedStateLabel,
+                collapsedStateLabel = collapsedStateLabel,
+                mergeDescendants = true,
+            )
+            .audioClickable(
+                interactionSource = resolvedInteractionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                onClickLabel = onClickLabel,
+                role = role,
+                onClick = onClick,
+            )
+            .padding(contentPadding),
+        horizontalArrangement = horizontalArrangement,
+        verticalAlignment = verticalAlignment,
+        content = content,
+    )
+}
+
+/**
  * Accessible labeled [Slider] exposing `contentDescription = label` and domain-formatted
  * `stateDescription` (`%`, `°`, `MB`, `mm`, `m`, `x`) so TalkBack announces both the control's
  * name and real-world value instead of raw normalized floats (WCAG 2.2 SC 4.1.2, ARIA6).
@@ -2484,13 +2634,11 @@ fun ThemedLabeledSlider(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = cs.surfaceContainer,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (canDecrease) cs.outlineVariant else cs.outlineVariant.copy(alpha = 0.4f),
-                        ),
+                    ThemedSurface(
+                        role = ThemedSurfaceRole.TILE,
+                        containerColor = cs.surfaceContainer,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         ThemedIconButton(
                             onClick = {
@@ -2535,13 +2683,11 @@ fun ThemedLabeledSlider(
                                 ),
                             ),
                     )
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = cs.surfaceContainer,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (canIncrease) cs.outlineVariant else cs.outlineVariant.copy(alpha = 0.4f),
-                        ),
+                    ThemedSurface(
+                        role = ThemedSurfaceRole.TILE,
+                        containerColor = cs.surfaceContainer,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         ThemedIconButton(
                             onClick = {
@@ -2629,6 +2775,20 @@ fun ThemedLabeledSlider(
         }
     }
 
+    fun resetToDefault() {
+        val target = defaultValue ?: return
+        editing = false
+        val clamped = target.coerceIn(valueRange.start, valueRange.endInclusive)
+        val config = numericInputConfig
+        if (config != null) {
+            performHaptic(HapticEffect.CONFIRM)
+            performUiAudio(UiInteractionSound.BUTTON_TAP)
+            config.onNumericCommit(clamped)
+        } else {
+            applyDiscreteValue(clamped, HapticEffect.CONFIRM)
+        }
+    }
+
     val chipDisplayText = if (numericInputConfig != null && numericInputConfig.mode == SliderNumericInputMode.INTEGER_0_TO_100) {
         AccessibleControlsDefaults.formatSliderNumericInput(value, numericInputConfig.mode)
     } else {
@@ -2682,13 +2842,11 @@ fun ThemedLabeledSlider(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = cs.surfaceContainer,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (canDecrease) cs.outlineVariant else cs.outlineVariant.copy(alpha = 0.4f),
-                        ),
+                    ThemedSurface(
+                        role = ThemedSurfaceRole.TILE,
+                        containerColor = cs.surfaceContainer,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         ThemedIconButton(
                             onClick = {
@@ -2737,13 +2895,11 @@ fun ThemedLabeledSlider(
                                 ),
                             ),
                     )
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = cs.surfaceContainer,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (canIncrease) cs.outlineVariant else cs.outlineVariant.copy(alpha = 0.4f),
-                        ),
+                    ThemedSurface(
+                        role = ThemedSurfaceRole.TILE,
+                        containerColor = cs.surfaceContainer,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         ThemedIconButton(
                             onClick = {
@@ -2856,42 +3012,19 @@ fun ThemedLabeledSlider(
                     modifier = baseFieldModifier,
                 )
             } else {
-                val editCd = stringResource(R.string.settings_outfits_appearance_edit_slider_value_cd, label)
-                ThemedClickableSurface(
-                    onClick = {
-                        if (enabled) {
-                            draftText = AccessibleControlsDefaults.formatSliderNumericInput(value, numericInputConfig.mode)
-                            editing = true
-                        }
-                    },
+                SliderNumericValueChip(
+                    label = label,
+                    chipDisplayText = chipDisplayText,
+                    formattedValue = formattedValue,
                     enabled = enabled,
-                    shape = MaterialTheme.shapes.medium,
-                    color = cs.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, cs.outlineVariant),
-                    modifier = Modifier
-                        .defaultMinSize(
-                            minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
-                            minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
-                        )
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = editCd
-                            stateDescription = formattedValue
-                        }
-                        .then(valueChipTestTag?.let { Modifier.testTag(it) } ?: Modifier),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = chipDisplayText,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                    hasDefaultValue = defaultValue != null,
+                    valueChipTestTag = valueChipTestTag,
+                    onEdit = {
+                        draftText = AccessibleControlsDefaults.formatSliderNumericInput(value, numericInputConfig.mode)
+                        editing = true
+                    },
+                    onResetToDefault = ::resetToDefault,
+                )
             }
         }
 
@@ -2929,6 +3062,129 @@ internal fun stepPrecisionSliderValue(
     if (stepAbs <= 0f) return raw
     val scaled = kotlin.math.round((raw - valueRange.start) / stepAbs) * stepAbs + valueRange.start
     return scaled.coerceIn(valueRange.start, valueRange.endInclusive)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SliderNumericValueChip(
+    label: String,
+    chipDisplayText: String,
+    formattedValue: String,
+    enabled: Boolean,
+    hasDefaultValue: Boolean,
+    valueChipTestTag: String?,
+    onEdit: () -> Unit,
+    onResetToDefault: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val performUiAudio = rememberUiAudioPerformer()
+    val editCd = stringResource(R.string.settings_outfits_appearance_edit_slider_value_cd, label)
+    val chipBorder = BorderStroke(1.dp, cs.outlineVariant)
+    if (hasDefaultValue) {
+        val resetActionLabel = stringResource(R.string.shell_slider_reset_default_action, label)
+        val chipShape = MaterialTheme.shapes.medium
+        val chipInteractionSource = remember { MutableInteractionSource() }
+        val resolvedChipColors = resolveThemedClickableSurfaceColors(
+            enabled = enabled,
+            color = cs.surfaceContainerHigh,
+            contentColor = cs.onSurface,
+            border = chipBorder,
+        )
+        ThemedSurface(
+            shape = chipShape,
+            containerColor = resolvedChipColors.containerColor,
+            contentColor = resolvedChipColors.contentColor,
+            border = resolvedChipColors.border,
+            modifier = Modifier
+                .defaultMinSize(
+                    minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
+                    minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
+                )
+                .linkpointFocusRingIndicator(chipInteractionSource, shape = chipShape),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .defaultMinSize(
+                        minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
+                        minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
+                    )
+                    .combinedClickable(
+                        interactionSource = chipInteractionSource,
+                        indication = LocalIndication.current,
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = {
+                            if (enabled) {
+                                performUiAudio(UiInteractionSound.BUTTON_TAP)
+                                onEdit()
+                            }
+                        },
+                        onDoubleClick = {
+                            if (enabled) {
+                                onResetToDefault()
+                            }
+                        },
+                    )
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = editCd
+                        stateDescription = formattedValue
+                        if (enabled) {
+                            customActions = listOf(
+                                CustomAccessibilityAction(resetActionLabel) {
+                                    onResetToDefault()
+                                    true
+                                },
+                            )
+                        }
+                    }
+                    .then(valueChipTestTag?.let { Modifier.testTag(it) } ?: Modifier)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = chipDisplayText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    } else {
+        ThemedClickableSurface(
+            onClick = {
+                if (enabled) {
+                    onEdit()
+                }
+            },
+            enabled = enabled,
+            shape = MaterialTheme.shapes.medium,
+            color = cs.surfaceContainerHigh,
+            border = chipBorder,
+            modifier = Modifier
+                .defaultMinSize(
+                    minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
+                    minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
+                )
+                .semantics {
+                    role = Role.Button
+                    contentDescription = editCd
+                    stateDescription = formattedValue
+                }
+                .then(valueChipTestTag?.let { Modifier.testTag(it) } ?: Modifier),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = chipDisplayText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 @Composable

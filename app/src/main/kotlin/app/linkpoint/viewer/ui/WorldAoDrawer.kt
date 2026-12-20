@@ -1,6 +1,5 @@
 package app.linkpoint.viewer.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.linkpoint.core.model.InventoryItem
+import app.linkpoint.core.tools.AoSitOverrideMode
 import app.linkpoint.core.tools.AoSlot
 import app.linkpoint.core.tools.ZhaoAoImportResult
 import app.linkpoint.viewer.R
@@ -70,6 +70,7 @@ import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.ThemedToolPanelCollapseButton
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.resolveInventoryPickerLoadState
 import app.linkpoint.viewer.ui.components.themedEnabledState
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
@@ -150,26 +151,7 @@ fun WorldAoDrawer(
         }
     }
 
-    val liveSubtitle =
-        when {
-            !runtime.enabled -> "Off · ${activeSet.name} (${activeSet.totalAnimationCount()} anims)"
-
-            runtime.yieldedToHudAo -> {
-                val src = runtime.hudAoConflictSourceName?.takeIf { it.isNotBlank() } ?: "HUD AO"
-                "Yielded to $src"
-            }
-
-            runtime.hudAoConflictDetected && runtime.playingName != null -> {
-                val src = runtime.hudAoConflictSourceName?.takeIf { it.isNotBlank() } ?: "HUD AO"
-                "${stringResource(runtime.detectedSlot.shortLabelRes())} · ${runtime.playingName} · HUD conflict ($src)"
-            }
-
-            runtime.playingName != null -> "${stringResource(runtime.detectedSlot.shortLabelRes())} · ${runtime.playingName}"
-
-            runtime.detectedSlot == AoSlot.SIT && !activeSet.overrideSits -> "Paused on furniture sit"
-
-            else -> "Active · ${stringResource(runtime.detectedSlot.shortLabelRes())} (no override assigned)"
-        }
+    val liveSubtitle = resolveAoLiveSubtitle(runtime = runtime, activeSet = activeSet)
 
     var localCollapsed by rememberSaveable { mutableStateOf(false) }
     val collapsed = collapsedOverride ?: localCollapsed
@@ -353,12 +335,9 @@ fun WorldAoDrawer(
                 sliderModifier = Modifier.testTag("ao_stand_cycle_slider"),
             )
 
-            ThemedSwitchRow(
-                title = stringResource(R.string.world_ao_override_furniture_title),
-                summary = stringResource(R.string.world_ao_override_furniture_summary),
-                checked = activeSet.overrideSits,
-                onCheckedChange = { host.updateAoSetOptions(activeSet.id, overrideSits = it) },
-                modifier = Modifier.testTag("ao_override_sits_switch"),
+            AoSitOverrideModeSelector(
+                selectedMode = activeSet.sitOverrideMode,
+                onSelectMode = { mode -> host.updateAoSetOptions(activeSet.id, sitOverrideMode = mode) },
             )
 
             ThemedSwitchRow(
@@ -625,7 +604,7 @@ fun WorldAoDrawer(
                                 },
                                 modifier =
                                 Modifier
-                                    .clickable(role = Role.Button) {
+                                    .audioClickable(role = Role.Button) {
                                         host.addAnimationToAo(selectedSlot, item)
                                         showAnimPicker = false
                                     },
@@ -714,6 +693,7 @@ fun WorldAoDrawer(
                             .heightIn(max = 280.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
+                        val genericImportError = stringResource(R.string.world_ao_import_generic_error)
                         for (item in notecardItems.take(80)) {
                             val folderName = inv.folders[item.parentId]?.name?.takeIf { it.isNotBlank() }
                             SafeListItem(
@@ -726,7 +706,7 @@ fun WorldAoDrawer(
                                 },
                                 modifier = Modifier
                                     .themedEnabledState(!importingNotecard)
-                                    .clickable(enabled = !importingNotecard, role = Role.Button) {
+                                    .audioClickable(enabled = !importingNotecard, role = Role.Button) {
                                         scope.launch {
                                             importingNotecard = true
                                             importError = null
@@ -740,7 +720,7 @@ fun WorldAoDrawer(
                                                 importError =
                                                     e.message?.takeIf { it.isNotBlank() }
                                                         ?: e::class.simpleName
-                                                        ?: "error"
+                                                        ?: genericImportError
                                             } finally {
                                                 importingNotecard = false
                                             }
@@ -924,5 +904,92 @@ internal fun AoNotecardImportStatus(
             liveRegionMode = LiveRegionMode.Assertive,
             modifier = Modifier.testTag("ao_notecard_import_error"),
         )
+    }
+}
+
+@Composable
+private fun resolveAoLiveSubtitle(
+    runtime: app.linkpoint.core.tools.AoRuntimeState,
+    activeSet: app.linkpoint.core.tools.AoSet,
+): String {
+    val hudAoFallback = stringResource(R.string.world_ao_hud_fallback)
+    val activePlayingName = runtime.playingName
+    return when {
+        !runtime.enabled -> stringResource(
+            R.string.world_ao_subtitle_off,
+            activeSet.name,
+            activeSet.totalAnimationCount(),
+        )
+
+        runtime.yieldedToHudAo -> {
+            val src = runtime.hudAoConflictSourceName?.takeIf { it.isNotBlank() } ?: hudAoFallback
+            stringResource(R.string.world_ao_subtitle_yielded, src)
+        }
+
+        runtime.yieldedToFurnitureSit -> resolveFurnitureYieldSubtitle(runtime.furnitureSitSourceName)
+
+        runtime.hudAoConflictDetected && activePlayingName != null -> {
+            val src = runtime.hudAoConflictSourceName?.takeIf { it.isNotBlank() } ?: hudAoFallback
+            stringResource(
+                R.string.world_ao_subtitle_hud_conflict,
+                stringResource(runtime.detectedSlot.shortLabelRes()),
+                activePlayingName,
+                src,
+            )
+        }
+
+        activePlayingName != null -> "${stringResource(runtime.detectedSlot.shortLabelRes())} · $activePlayingName"
+
+        runtime.detectedSlot == AoSlot.SIT && activeSet.sitOverrideMode == AoSitOverrideMode.OFF ->
+            stringResource(R.string.world_ao_subtitle_paused_furniture_sit)
+
+        else -> "Active · ${stringResource(runtime.detectedSlot.shortLabelRes())} (no override assigned)"
+    }
+}
+
+@Composable
+private fun resolveFurnitureYieldSubtitle(sourceName: String?): String {
+    val src = sourceName?.takeIf { it.isNotBlank() }
+    return if (src != null) {
+        stringResource(R.string.world_ao_subtitle_yielded_furniture_named, src)
+    } else {
+        stringResource(R.string.world_ao_subtitle_yielded_furniture)
+    }
+}
+
+@Composable
+private fun AoSitOverrideModeSelector(
+    selectedMode: AoSitOverrideMode,
+    onSelectMode: (AoSitOverrideMode) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ao_sit_override_selector"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.world_ao_override_furniture_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = cs.onSurface,
+        )
+        Text(
+            text = stringResource(selectedMode.summaryRes()),
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+        ThemedFlowActionRow(
+            horizontalSpacing = 6.dp,
+        ) {
+            for (mode in AoSitOverrideMode.entries) {
+                ThemedChip(
+                    selected = selectedMode == mode,
+                    onClick = { onSelectMode(mode) },
+                    label = { Text(stringResource(mode.labelRes())) },
+                    modifier = Modifier.testTag("ao_sit_override_mode_${mode.key}"),
+                )
+            }
+        }
     }
 }
