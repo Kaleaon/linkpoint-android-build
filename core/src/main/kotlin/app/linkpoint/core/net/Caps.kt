@@ -82,6 +82,8 @@ object Caps {
         "UpdateAgentExperiences",
         "GetExperienceInfo",
         "AgentExperiences",
+        "RegionExperiences",
+        "FindExperienceByName",
         "EstateChangeInfo",
     )
 
@@ -105,6 +107,8 @@ object Caps {
         "UpdateAgentExperiences",
         "GetExperienceInfo",
         "AgentExperiences",
+        "RegionExperiences",
+        "FindExperienceByName",
         CAP_PERSISTENT_CHAT_CONVERSATIONS,
         CAP_PERSISTENT_CHAT_HISTORY,
     )
@@ -234,6 +238,7 @@ class EventQueue(
         onAck: (Int) -> Unit = {},
         onStatus: (Int) -> Unit = {},
         onEventError: (messageName: String, error: Throwable) -> Unit = { _, _ -> },
+        onPollElapsed: (elapsedMs: Long, status: Int) -> Unit = { _, _ -> },
     ): EventQueueExit {
         var ack: Int? = initialAck
         var failures = 0
@@ -255,6 +260,7 @@ class EventQueue(
                     maxResponseBytes = maxResponseBytes,
                 )
                 val elapsedMs = (clock() - pollStartedAt).coerceAtLeast(0L)
+                onPollElapsed(elapsedMs, r.status)
                 onStatus(r.status)
                 when {
                     r.status == 404 || r.status == 410 -> {

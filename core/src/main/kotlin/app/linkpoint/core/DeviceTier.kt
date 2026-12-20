@@ -125,6 +125,7 @@ data class DeviceTierDefaults(
     val maxMediaTextureDimension: Int = STANDARD_MAX_MEDIA_TEXTURE_DIMENSION,
     val mediaFrameQueueMaxBytes: Long = STANDARD_MEDIA_FRAME_QUEUE_MAX_BYTES,
     val bugReportsMaxBytes: Long = DEFAULT_BUG_REPORTS_MAX_BYTES,
+    val inboundShareBatchMaxBytes: Long = DEFAULT_INBOUND_SHARE_BATCH_MAX_BYTES,
     val filamatCacheMaxBytes: Long = DEFAULT_FILAMAT_CACHE_MAX_BYTES,
     val outfitLookbookMaxBytes: Long = DEFAULT_OUTFIT_LOOKBOOK_MAX_BYTES,
     val outfitLookbookMaxFilesPerAccount: Int = DEFAULT_OUTFIT_LOOKBOOK_MAX_FILES_PER_ACCOUNT,
@@ -132,6 +133,8 @@ data class DeviceTierDefaults(
     val systemSearchIndexingEnabled: Boolean = true,
     val appSearchMaxLandmarks: Int = STANDARD_APPSEARCH_MAX_LANDMARKS,
     val appSearchMaxFriends: Int = STANDARD_APPSEARCH_MAX_FRIENDS,
+    val chatAiNativeMlKitEnabled: Boolean = true,
+    val chatAiMaxTrackedThreads: Int = STANDARD_CHAT_AI_MAX_TRACKED_THREADS,
 ) {
     companion object {
         private const val SSAO_OFF_KEY = "off"
@@ -205,6 +208,8 @@ data class DeviceTierDefaults(
         const val DEFAULT_CHAT_LOG_GLOBAL_MAX_BYTES: Long = 16L * 1024L * 1024L
         const val CONSTRAINED_BUG_REPORTS_MAX_BYTES: Long = 4L * 1024L * 1024L
         const val DEFAULT_BUG_REPORTS_MAX_BYTES: Long = 20L * 1024L * 1024L
+        const val CONSTRAINED_INBOUND_SHARE_BATCH_MAX_BYTES: Long = 40L * 1024L * 1024L
+        const val DEFAULT_INBOUND_SHARE_BATCH_MAX_BYTES: Long = 100L * 1024L * 1024L
         const val CONSTRAINED_FILAMAT_CACHE_MAX_BYTES: Long = 6L * 1024L * 1024L
         const val DEFAULT_FILAMAT_CACHE_MAX_BYTES: Long = 16L * 1024L * 1024L
         const val CONSTRAINED_OUTFIT_LOOKBOOK_MAX_BYTES: Long = 4L * 1024L * 1024L
@@ -290,6 +295,9 @@ data class DeviceTierDefaults(
         const val CONSTRAINED_APPSEARCH_MAX_FRIENDS: Int = 64
         const val STANDARD_APPSEARCH_MAX_FRIENDS: Int = 256
         const val HIGH_END_APPSEARCH_MAX_FRIENDS: Int = 512
+        const val CONSTRAINED_CHAT_AI_MAX_TRACKED_THREADS: Int = 8
+        const val STANDARD_CHAT_AI_MAX_TRACKED_THREADS: Int = 24
+        const val HIGH_END_CHAT_AI_MAX_TRACKED_THREADS: Int = 48
 
         val CONSTRAINED: DeviceTierDefaults = DeviceTierDefaults(
             tier = DeviceTier.CONSTRAINED,
@@ -370,6 +378,7 @@ data class DeviceTierDefaults(
             maxMediaTextureDimension = CONSTRAINED_MAX_TEXTURE_DIMENSION,
             mediaFrameQueueMaxBytes = CONSTRAINED_MEDIA_FRAME_QUEUE_MAX_BYTES,
             bugReportsMaxBytes = CONSTRAINED_BUG_REPORTS_MAX_BYTES,
+            inboundShareBatchMaxBytes = CONSTRAINED_INBOUND_SHARE_BATCH_MAX_BYTES,
             filamatCacheMaxBytes = CONSTRAINED_FILAMAT_CACHE_MAX_BYTES,
             outfitLookbookMaxBytes = CONSTRAINED_OUTFIT_LOOKBOOK_MAX_BYTES,
             outfitLookbookMaxFilesPerAccount = CONSTRAINED_OUTFIT_LOOKBOOK_MAX_FILES_PER_ACCOUNT,
@@ -377,6 +386,8 @@ data class DeviceTierDefaults(
             systemSearchIndexingEnabled = false,
             appSearchMaxLandmarks = CONSTRAINED_APPSEARCH_MAX_LANDMARKS,
             appSearchMaxFriends = CONSTRAINED_APPSEARCH_MAX_FRIENDS,
+            chatAiNativeMlKitEnabled = false,
+            chatAiMaxTrackedThreads = CONSTRAINED_CHAT_AI_MAX_TRACKED_THREADS,
         )
 
         val STANDARD: DeviceTierDefaults = DeviceTierDefaults(
@@ -455,6 +466,7 @@ data class DeviceTierDefaults(
             maxMediaTextureDimension = STANDARD_MAX_MEDIA_TEXTURE_DIMENSION,
             mediaFrameQueueMaxBytes = STANDARD_MEDIA_FRAME_QUEUE_MAX_BYTES,
             bugReportsMaxBytes = DEFAULT_BUG_REPORTS_MAX_BYTES,
+            inboundShareBatchMaxBytes = DEFAULT_INBOUND_SHARE_BATCH_MAX_BYTES,
             filamatCacheMaxBytes = DEFAULT_FILAMAT_CACHE_MAX_BYTES,
             outfitLookbookMaxBytes = DEFAULT_OUTFIT_LOOKBOOK_MAX_BYTES,
             outfitLookbookMaxFilesPerAccount = DEFAULT_OUTFIT_LOOKBOOK_MAX_FILES_PER_ACCOUNT,
@@ -462,6 +474,8 @@ data class DeviceTierDefaults(
             systemSearchIndexingEnabled = true,
             appSearchMaxLandmarks = STANDARD_APPSEARCH_MAX_LANDMARKS,
             appSearchMaxFriends = STANDARD_APPSEARCH_MAX_FRIENDS,
+            chatAiNativeMlKitEnabled = true,
+            chatAiMaxTrackedThreads = STANDARD_CHAT_AI_MAX_TRACKED_THREADS,
         )
 
         val HIGH_END: DeviceTierDefaults = DeviceTierDefaults(
@@ -540,6 +554,7 @@ data class DeviceTierDefaults(
             maxMediaTextureDimension = HIGH_END_MAX_MEDIA_TEXTURE_DIMENSION,
             mediaFrameQueueMaxBytes = HIGH_END_MEDIA_FRAME_QUEUE_MAX_BYTES,
             bugReportsMaxBytes = DEFAULT_BUG_REPORTS_MAX_BYTES,
+            inboundShareBatchMaxBytes = DEFAULT_INBOUND_SHARE_BATCH_MAX_BYTES,
             filamatCacheMaxBytes = DEFAULT_FILAMAT_CACHE_MAX_BYTES,
             outfitLookbookMaxBytes = DEFAULT_OUTFIT_LOOKBOOK_MAX_BYTES,
             outfitLookbookMaxFilesPerAccount = DEFAULT_OUTFIT_LOOKBOOK_MAX_FILES_PER_ACCOUNT,
@@ -547,6 +562,8 @@ data class DeviceTierDefaults(
             systemSearchIndexingEnabled = true,
             appSearchMaxLandmarks = HIGH_END_APPSEARCH_MAX_LANDMARKS,
             appSearchMaxFriends = HIGH_END_APPSEARCH_MAX_FRIENDS,
+            chatAiNativeMlKitEnabled = true,
+            chatAiMaxTrackedThreads = HIGH_END_CHAT_AI_MAX_TRACKED_THREADS,
         )
 
         fun forTier(tier: DeviceTier): DeviceTierDefaults = when (tier) {

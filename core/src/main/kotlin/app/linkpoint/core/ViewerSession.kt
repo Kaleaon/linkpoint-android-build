@@ -28,6 +28,7 @@ import app.linkpoint.core.inventory.AisOperations
 import app.linkpoint.core.inventory.HttpAisTransport
 import app.linkpoint.core.inventory.InventoryFetchException
 import app.linkpoint.core.inventory.InventoryLinkManagerCoordinator
+import app.linkpoint.core.inventory.InventoryLinkScanner
 import app.linkpoint.core.inventory.InventoryRepository
 import app.linkpoint.core.inventory.LinkBulkOperationResult
 import app.linkpoint.core.inventory.LinkBulkProgress
@@ -51,6 +52,7 @@ import app.linkpoint.core.scene.AttachmentPoint
 import app.linkpoint.core.scene.AvatarAnimations
 import app.linkpoint.core.scene.AvatarTextureSlots
 import app.linkpoint.core.scene.BvhToAnimCompiler
+import app.linkpoint.core.scene.CameraRig
 import app.linkpoint.core.scene.FaceAppearance
 import app.linkpoint.core.scene.FlexibleParams
 import app.linkpoint.core.scene.FollowCamParams
@@ -212,6 +214,9 @@ private const val DEFAULT_MEAN_COLLISION_COOLDOWN_MS = 5_000L
 /** Coalescing window for high-frequency `ObjectPropertiesFamily` metadata StateFlow snapshots and owner name lookups. */
 internal const val OBJECT_METADATA_FLUSH_WINDOW_MS = 75L
 
+/** Coalescing window for high-frequency `MapBlockReply` and `MapItemReply` StateFlow snapshots. */
+internal const val MAP_STATE_FLUSH_WINDOW_MS = OBJECT_METADATA_FLUSH_WINDOW_MS
+
 /** Retry interval for re-sending `CompleteAgentMovement` while awaiting `AgentMovementComplete`. */
 internal const val DEFAULT_MOVEMENT_RETRY_INTERVAL_MS = 3_000L
 
@@ -329,6 +334,10 @@ internal class SynchronizedLruMap<K, V>(
         synchronized(lock) { map.clear() }
     }
 
+    fun firstValueOrNull(predicate: (V) -> Boolean): V? = synchronized(lock) {
+        map.values.firstOrNull(predicate)
+    }
+
     fun toMap(): Map<K, V> = synchronized(lock) { LinkedHashMap(map) }
 }
 
@@ -406,6 +415,7 @@ class ViewerSession(
     private val parcelMediaAutoPlayEnabled: () -> Boolean = { true },
     private val tentativeAutoPlay: () -> Boolean = { true },
     private val mirrorScriptDebugToLocalChat: () -> Boolean = { false },
+    private val gesturesEnabled: () -> Boolean = { true },
     private val muteCacheStore: MuteCacheStore = InMemoryMuteCacheStore(),
     private val notificationStore: NotificationStore = InMemoryNotificationStore(),
     internal val assetDiskCache: DiskByteCache? = null,
@@ -432,6 +442,7 @@ class ViewerSession(
     initialDisplayNameFormat: DisplayNameFormat = DisplayNameFormat.DEFAULT,
     private val objectMetadataFlushWindowMs: Long = OBJECT_METADATA_FLUSH_WINDOW_MS,
     private val groupRosterFlushWindowMs: Long = OBJECT_METADATA_FLUSH_WINDOW_MS,
+    private val mapStateFlushWindowMs: Long = MAP_STATE_FLUSH_WINDOW_MS,
     private val settleDelay: suspend (Long) -> Unit = { delay(it) },
     private val backgroundPauseDelay: suspend (Long) -> Unit = { delay(it) },
     private val udpUploadTimeoutMs: Long = UdpAssetUploader.DEFAULT_UPLOAD_TIMEOUT_MS,
@@ -634,14 +645,24 @@ class ViewerSession(
             recomputeChatUnreadState()
         }
 
+        val localTextureBudget = app.linkpoint.core.image.LocalTextureRegistry.budgetForTier(newTier)
+        val _ = localTextures.updateBudget(
+            maxDimension = localTextureBudget.maxDimension,
+            maxEntries = localTextureBudget.maxEntries,
+            maxTotalBytes = localTextureBudget.maxTotalBytes,
+        )
+
         taskInventoriesBacking.updateMaxEntries(defaults.taskInventoryCacheCap)
         _taskInventories.value = taskInventoriesBacking.toMap()
         taskInventoryStatesBacking.updateMaxEntries(defaults.taskInventoryCacheCap)
         _taskInventoryStates.value = taskInventoryStatesBacking.toMap()
         mapBlocksBacking.updateMaxEntries(defaults.mapBlocksCacheCap)
+        mapBlocksDirty.set(false)
         _mapBlocks.value = mapBlocksBacking.toMap()
         mapItemsBacking.updateMaxEntries(defaults.mapItemsCacheCap)
+        mapItemsDirty.set(false)
         _mapItems.value = mapItemsBacking.toMap()
+        cancelMapStateFlushIfIdle()
 
         synchronized(groupSessionRosterLock) {
             groupSessionRostersBacking.updateMaxEntries(defaults.groupSessionRosterGroupsCap)
@@ -661,7 +682,7 @@ class ViewerSession(
             _avatarGroups.value = avatarGroupsBacking.toMap()
         }
         experienceSummaryCache.updateMaxEntries(defaults.experienceSummaryCacheCap)
-        _agentExperiences.update { it.copy(summaries = experienceSummaryCache.toMap()) }
+        publishExperienceSummariesSnapshot()
         synchronized(groupProfilesLock) {
             groupProfilesBacking.updateMaxEntries(defaults.groupProfilesCacheCap)
             _groupProfiles.value = groupProfilesBacking.toMap()
@@ -1003,7 +1024,11 @@ class ViewerSession(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    /** Emits Second Life yaw radians (East-zero CCW) when an RLVa `@setrot` forces avatar orientation. */
+    /**
+     * Emits wrapped Second Life yaw radians (East-zero CCW) whenever session-driven avatar heading
+     * changes occur (login/teleport/region-crossing `LookAt`, RLVa `@setrot`, or AutoPilot
+     * steering and completion).
+     */
     val forcedYawEvents: SharedFlow<Float> = _forcedYawEvents.asSharedFlow()
     internal val _inventoryCrawlProgress = MutableStateFlow(InventoryCrawlProgress())
 
@@ -1055,6 +1080,80 @@ class ViewerSession(
 
     /** User landmarks (from Inventory `Landmarks` & `Favorites`) resolved to World Map coordinates. */
     val resolvedLandmarks: StateFlow<Map<UUID, ResolvedLandmark>> = _resolvedLandmarks
+    private val resolvedLandmarksLock = Any()
+    private val landmarksNeedingRegionNameByGrid = HashMap<Pair<Int, Int>, MutableSet<UUID>>()
+    private val unresolvedLandmarksByRegionName = HashMap<String, MutableSet<UUID>>()
+    private var indexedResolvedLandmarksSnapshot: Map<UUID, ResolvedLandmark> = emptyMap()
+
+    private fun indexLandmarkForEnrichmentLocked(
+        id: UUID,
+        previous: ResolvedLandmark?,
+        next: ResolvedLandmark?,
+    ) {
+        if (previous != null) {
+            removeLandmarkFromEnrichmentIndexesLocked(id, previous)
+        }
+        if (next != null) {
+            addLandmarkToEnrichmentIndexesLocked(id, next)
+        }
+    }
+
+    private fun addLandmarkToEnrichmentIndexesLocked(id: UUID, landmark: ResolvedLandmark) {
+        if (landmark.gridX != null && landmark.gridY != null && landmark.regionName.isNullOrBlank()) {
+            val ids = landmarksNeedingRegionNameByGrid.getOrPut(landmark.gridX to landmark.gridY) { LinkedHashSet() }
+            val _ = ids.add(id)
+        } else if (landmark.status != ResolvedLandmark.Status.RESOLVED && !landmark.regionName.isNullOrBlank()) {
+            val ids = unresolvedLandmarksByRegionName.getOrPut(landmark.regionName.lowercase()) { LinkedHashSet() }
+            val _ = ids.add(id)
+        }
+    }
+
+    private fun removeLandmarkFromEnrichmentIndexesLocked(id: UUID, landmark: ResolvedLandmark) {
+        if (landmark.gridX != null && landmark.gridY != null && landmark.regionName.isNullOrBlank()) {
+            val key = landmark.gridX to landmark.gridY
+            val ids = landmarksNeedingRegionNameByGrid[key]
+            if (ids != null) {
+                val _ = ids.remove(id)
+                if (ids.isEmpty()) {
+                    val _ = landmarksNeedingRegionNameByGrid.remove(key)
+                }
+            }
+        } else if (landmark.status != ResolvedLandmark.Status.RESOLVED && !landmark.regionName.isNullOrBlank()) {
+            val key = landmark.regionName.lowercase()
+            val ids = unresolvedLandmarksByRegionName[key]
+            if (ids != null) {
+                val _ = ids.remove(id)
+                if (ids.isEmpty()) {
+                    val _ = unresolvedLandmarksByRegionName.remove(key)
+                }
+            }
+        }
+    }
+
+    private fun rebuildResolvedLandmarkEnrichmentIndexesLocked(snapshot: Map<UUID, ResolvedLandmark>) {
+        landmarksNeedingRegionNameByGrid.clear()
+        unresolvedLandmarksByRegionName.clear()
+        for ((id, landmark) in snapshot) {
+            addLandmarkToEnrichmentIndexesLocked(id, landmark)
+        }
+        indexedResolvedLandmarksSnapshot = snapshot
+    }
+
+    private fun clearResolvedLandmarksLocked() {
+        landmarksNeedingRegionNameByGrid.clear()
+        unresolvedLandmarksByRegionName.clear()
+        val empty = emptyMap<UUID, ResolvedLandmark>()
+        _resolvedLandmarks.value = empty
+        indexedResolvedLandmarksSnapshot = empty
+    }
+
+    internal fun setResolvedLandmarksForTest(landmarks: Map<UUID, ResolvedLandmark>) {
+        synchronized(resolvedLandmarksLock) {
+            val snapshot = LinkedHashMap(landmarks)
+            _resolvedLandmarks.value = snapshot
+            rebuildResolvedLandmarkEnrichmentIndexesLocked(snapshot)
+        }
+    }
 
     private val landmarkPublishLock = Any()
     private var favoriteLandmarkOrder: List<UUID> = emptyList()
@@ -1149,29 +1248,39 @@ class ViewerSession(
         for (item in allLandmarks) {
             val _ = liveById.putIfAbsent(item.id, item)
         }
-        _resolvedLandmarks.update { current ->
-            if (current.isEmpty()) return@update current
+        synchronized(resolvedLandmarksLock) {
+            val current = _resolvedLandmarks.value
+            if (current.isEmpty()) return
+            if (current !== indexedResolvedLandmarksSnapshot) {
+                rebuildResolvedLandmarkEnrichmentIndexesLocked(current)
+            }
             var changed = false
             val next = HashMap<UUID, ResolvedLandmark>(current.size)
             for ((id, entry) in current) {
                 val live = liveById[id]
                 if (live == null) {
                     changed = true
+                    removeLandmarkFromEnrichmentIndexesLocked(id, entry)
                     continue
                 }
                 val isFav = id in favIds
                 if (entry.name != live.name || entry.description != live.description || entry.isFavorite != isFav) {
                     changed = true
-                    next[id] = entry.copy(
+                    val updated = entry.copy(
                         name = live.name,
                         description = live.description,
                         isFavorite = isFav,
                     )
+                    next[id] = updated
+                    indexLandmarkForEnrichmentLocked(id, entry, updated)
                 } else {
                     next[id] = entry
                 }
             }
-            if (changed) next else current
+            if (changed) {
+                _resolvedLandmarks.value = next
+                indexedResolvedLandmarksSnapshot = next
+            }
         }
     }
     internal val _inventoryDeliveries = MutableSharedFlow<InventoryDeliveryEvent>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -1450,10 +1559,10 @@ class ViewerSession(
         val indexed = synchronized(inventoryLock) { itemParentIndex.size }
         return if (indexed > 0 || snapshot.items.isEmpty()) indexed else snapshot.totalLoadedItemCount()
     }
-    private val _wornWearables = MutableStateFlow<Map<WearableType, List<WornWearable>>>(emptyMap())
+    internal val wornWearablesStore = WornWearablesStore()
 
     /** Currently active wearable slots (ordered per-slot lists of body parts & clothing/BoM layers) from `AgentWearablesUpdate` and local wear actions. */
-    val wornWearables: StateFlow<Map<WearableType, List<WornWearable>>> = _wornWearables
+    val wornWearables: StateFlow<Map<WearableType, List<WornWearable>>> = wornWearablesStore.wornWearables
     private val _appearanceSyncState = MutableStateFlow<AppearanceSyncState>(AppearanceSyncState.Idle)
 
     /** Observable status for Shape wearable uploads and Server-Side / legacy appearance bakes. */
@@ -1462,15 +1571,7 @@ class ViewerSession(
 
     /** True while a session-scoped appearance save (shape, in-place wearable, or copy) is actively running. */
     val appearanceSaveActive: StateFlow<Boolean> = _appearanceSaveActive.asStateFlow()
-    private val wearableSerial = AtomicLong(1L)
-
-    private val wearablesSyncLock = Any()
-    private var lastAppliedWearablesSerial: Long = -1L
-
-    @Volatile private var wearablesSyncedFromServer = false
-    private val _wearablesSynced = MutableStateFlow(false)
-    internal val wearablesSynced: StateFlow<Boolean> = _wearablesSynced.asStateFlow()
-    private var initialWearablesSyncPending = false
+    internal val wearablesSynced: StateFlow<Boolean> = wornWearablesStore.wearablesSynced
     private val wearablesRequestSent = AtomicBoolean(false)
     private val pendingLayerOrderMutations: MutableSet<Any> = ConcurrentHashMap.newKeySet()
     internal val confirmedMissingInventoryItemIds: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
@@ -1513,7 +1614,7 @@ class ViewerSession(
         ensureLinkTargetsLoaded = { items -> ensureLinkTargetsLoaded(items) },
         resolveWearableSlot = { item, state -> resolveWearableSlot(item, state) },
     )
-    private val cofCoordinator = CofSyncCoordinator(
+    internal val cofCoordinator = CofSyncCoordinator(
         currentCofId = ::currentOutfitFolderId,
         inventoryFlow = _inventory,
         fetchFolder = ::fetchInventoryFolder,
@@ -1605,7 +1706,11 @@ class ViewerSession(
         onLegacyAppearanceWithIndices = { isRebake, forcedRebakeIndices ->
             scheduleLegacyBake(isRebake, forcedRebakeIndices)
         },
-        onBakeState = { _appearanceSyncState.value = it },
+        onBakeState = { state ->
+            if (!hasActiveAppearanceSaveOrLegacyBake()) {
+                _appearanceSyncState.value = state
+            }
+        },
         awaitCofBeforeLegacySync = { !_capabilities.value["InventoryAPIv3"].isNullOrBlank() },
         onCancelLegacyBake = { appearanceBakeJob.getAndSet(null)?.cancel() },
     )
@@ -1705,9 +1810,26 @@ class ViewerSession(
      * and enriched through the shared session-scoped `GetExperienceInfo` metadata cache.
      */
     val agentExperiences: StateFlow<AgentExperiencesState> = _agentExperiences
+    private val _parcelExperiences = MutableStateFlow(ParcelExperiencesState())
+
+    /**
+     * Parcel-level Allowed and Blocked Second Life Experiences, synced via
+     * `ParcelAccessListRequest`/`Reply` (`AL_ALLOW_EXPERIENCE` / `AL_BLOCK_EXPERIENCE`) and
+     * enriched through the shared session-scoped `GetExperienceInfo` metadata cache.
+     */
+    val parcelExperiences: StateFlow<ParcelExperiencesState> = _parcelExperiences
+    private val _regionExperiences = MutableStateFlow(RegionExperiencesState())
+
+    /**
+     * Region/estate-level Key (`trusted`), Allowed, and Blocked Second Life Experiences,
+     * synced via the `RegionExperiences` capability and enriched through the shared
+     * session-scoped `GetExperienceInfo` metadata cache.
+     */
+    val regionExperiences: StateFlow<RegionExperiencesState> = _regionExperiences
     private val experienceSummaryCache = SynchronizedLruMap<UUID, ExperienceSummary>(tierDefaults.experienceSummaryCacheCap)
     private val experienceFetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<UUID>()
     private val agentExperiencesMutex = kotlinx.coroutines.sync.Mutex()
+    private val regionExperiencesMutex = kotlinx.coroutines.sync.Mutex()
     private val scriptControlsLock = Any()
     private val scriptControlTracker = ScriptControlTracker()
     private val _scriptControls = MutableStateFlow(ScriptControlState.NONE)
@@ -1935,6 +2057,34 @@ class ViewerSession(
         }
     }
 
+    private inline fun <T> tryWithOutfitMutationLock(
+        folderId: UUID? = null,
+        onBusy: () -> T,
+        block: () -> T,
+    ): T {
+        if (!outfitMutationMutex.tryLock()) {
+            val _ = emitOutfitMutationBusyError()
+            return onBusy()
+        }
+        val generation = synchronized(outfitMutationStateLock) {
+            outfitMutationGeneration += 1
+            _isOutfitMutationBusy.value = true
+            _activeOutfitOperationFolderId.value = folderId
+            outfitMutationGeneration
+        }
+        try {
+            return block()
+        } finally {
+            outfitMutationMutex.unlock()
+            synchronized(outfitMutationStateLock) {
+                if (outfitMutationGeneration == generation) {
+                    _activeOutfitOperationFolderId.value = null
+                    _isOutfitMutationBusy.value = false
+                }
+            }
+        }
+    }
+
     /**
      * True when wearing [item] only needs its unloaded link target prefetched:
      * the fetch runs in the background and the actual mutation already
@@ -1949,11 +2099,15 @@ class ViewerSession(
     private fun canQueueAttachLinkTargetPrefetch(item: InventoryItem): Boolean = hasItemFetchCapability() &&
         wearingLinkResolver.resolve(item, _inventory.value) is WearingLinkResolution.NeedsFetch
 
-    private fun outfitMutationBusyResult(): OutfitActionResult.Failed? {
-        if (!outfitMutationMutex.isLocked) return null
+    private fun emitOutfitMutationBusyError(): OutfitActionResult.Failed {
         val msg = "Another outfit operation is in progress; please wait."
         val _ = _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.OutfitOperationInProgress))
         return OutfitActionResult.Failed(msg)
+    }
+
+    private fun outfitMutationBusyResult(): OutfitActionResult.Failed? {
+        if (!outfitMutationMutex.isLocked) return null
+        return emitOutfitMutationBusyError()
     }
     private val nextXferId = AtomicLong(0x4D555445_00000001L)
 
@@ -2096,7 +2250,7 @@ class ViewerSession(
     /** Snapshot of currently worn wearable and attachment inventory item IDs (including COF links). */
     internal fun wornItemIdsSnapshot(): Set<UUID> {
         val out = HashSet<UUID>()
-        for (layers in _wornWearables.value.values) {
+        for (layers in wornWearables.value.values) {
             for (w in layers) {
                 out += w.itemId
             }
@@ -2321,6 +2475,11 @@ class ViewerSession(
      * Includes agent locations, telehubs, infohubs, events, popular places, and classifieds.
      */
     val mapItems: StateFlow<Map<Long, Map<Int, List<MapItemInfo>>>> = _mapItems
+    private val mapBlocksDirty = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mapItemsDirty = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mapStateFlushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mapStateFlushLock = Any()
+    private var mapStateFlushJob: Job? = null
     private val mapBlockScheduler = MapBlockChunkScheduler(clockMs = { monotonicClock() })
     private val mapItemLastRequestedMs = ConcurrentHashMap<Pair<Long, Int>, Long>()
     private val landmarkResolutionInFlight = ConcurrentHashMap.newKeySet<UUID>()
@@ -2464,16 +2623,22 @@ class ViewerSession(
                 val itemsChanged = mapItemsBacking.removeWhere { handle, _ ->
                     activeRegionHandle == null || handle != activeRegionHandle
                 }
-                if (itemsChanged) {
+                if (itemsChanged || mapItemsDirty.getAndSet(false)) {
+                    mapItemsDirty.set(false)
                     _mapItems.value = mapItemsBacking.toMap()
-                    val _ = mapItemLastRequestedMs.keys.removeIf { (handle, _) ->
-                        activeRegionHandle == null || handle != activeRegionHandle
+                    if (itemsChanged) {
+                        val _ = mapItemLastRequestedMs.keys.removeIf { (handle, _) ->
+                            activeRegionHandle == null || handle != activeRegionHandle
+                        }
                     }
                 }
                 val halfBlocks = (mapBlocksBacking.capacity / 2).coerceAtLeast(1)
-                if (mapBlocksBacking.trimToSize(halfBlocks) { key, _ -> key == activeGridKey }) {
+                val blocksTrimmed = mapBlocksBacking.trimToSize(halfBlocks) { key, _ -> key == activeGridKey }
+                if (blocksTrimmed || mapBlocksDirty.getAndSet(false)) {
+                    mapBlocksDirty.set(false)
                     _mapBlocks.value = mapBlocksBacking.toMap()
                 }
+                cancelMapStateFlushIfIdle()
                 val halfTasks = (taskInventoriesBacking.capacity / 2).coerceAtLeast(1)
                 if (taskInventoriesBacking.trimToSize(halfTasks) { id, _ -> id in activeTaskIds }) {
                     _taskInventories.value = taskInventoriesBacking.toMap()
@@ -2488,14 +2653,18 @@ class ViewerSession(
             }
 
             MemoryTrimTier.NORMAL, MemoryTrimTier.AGGRESSIVE -> {
-                if (mapItemsBacking.size > 0) {
+                if (mapItemsBacking.size > 0 || mapItemsDirty.getAndSet(false)) {
                     mapItemsBacking.clear()
+                    mapItemsDirty.set(false)
                     _mapItems.value = emptyMap()
                 }
                 mapItemLastRequestedMs.clear()
-                if (mapBlocksBacking.removeWhere { key, _ -> activeGridKey == null || key != activeGridKey }) {
+                val blocksTrimmed = mapBlocksBacking.removeWhere { key, _ -> activeGridKey == null || key != activeGridKey }
+                if (blocksTrimmed || mapBlocksDirty.getAndSet(false)) {
+                    mapBlocksDirty.set(false)
                     _mapBlocks.value = mapBlocksBacking.toMap()
                 }
+                cancelMapStateFlushIfIdle()
                 val clearTasks = taskInventoriesBacking.removeWhere { id, _ -> id !in activeTaskIds }
                 if (clearTasks) {
                     _taskInventories.value = taskInventoriesBacking.toMap()
@@ -2601,7 +2770,7 @@ class ViewerSession(
             }
         }
         if (experiencesChanged) {
-            _agentExperiences.update { it.copy(summaries = experienceSummaryCache.toMap()) }
+            publishExperienceSummariesSnapshot()
         }
 
         synchronized(groupProfilesLock) {
@@ -3283,6 +3452,12 @@ class ViewerSession(
             activeAgents = stats[SimStatId.AGENTS]?.toInt() ?: prev.activeAgents,
             activeScripts = stats[SimStatId.ACTIVE_SCRIPTS]?.toInt() ?: prev.activeScripts,
             updatedAtMs = nowMs,
+            frameTimeMs = stats[SimStatId.FRAME_MS] ?: prev.frameTimeMs,
+            netTimeMs = stats[SimStatId.NET_TIME] ?: prev.netTimeMs,
+            physicsTimeMs = stats[SimStatId.PHYSICS_TIME] ?: prev.physicsTimeMs,
+            scriptsTimeMs = stats[SimStatId.SCRIPTS_TIME] ?: prev.scriptsTimeMs,
+            agentTimeMs = stats[SimStatId.AGENT_TIME] ?: prev.agentTimeMs,
+            imageTimeMs = stats[SimStatId.IMAGE_TIME] ?: prev.imageTimeMs,
         )
         return true
     }
@@ -3433,7 +3608,14 @@ class ViewerSession(
         val ok: Boolean,
         val body: Map<String, Any?>? = null,
         val voiceChannelInfo: app.linkpoint.core.voice.VoiceChannelInfo? = null,
-    )
+        val httpCode: Int? = null,
+        val errorDetail: String? = null,
+    ) {
+        fun toSignalingFailure(): app.linkpoint.core.voice.VoiceFailure.SignalingError = app.linkpoint.core.voice.VoiceFailure.SignalingError(
+            httpCode = httpCode,
+            detail = errorDetail,
+        )
+    }
 
     private val _voiceProcessingSettings = MutableStateFlow(app.linkpoint.core.voice.VoiceProcessingSettings.DEFAULT)
 
@@ -3448,28 +3630,30 @@ class ViewerSession(
 
     /**
      * Initiate a multiagent voice call for a group or direct IM session by posting `"call"` to
-     * `ChatSessionRequest`. Joins immediately if `voice_channel_info` is returned synchronously;
-     * otherwise awaits `ChatterBoxSessionStartReply` carrying `voice_channel_info`.
+     * `ChatSessionRequest`, returning a typed [app.linkpoint.core.voice.VoiceActionResult].
      */
-    suspend fun startVoiceCall(
+    suspend fun startVoiceCallResult(
         sessionId: UUID,
         label: String,
         isGroupCall: Boolean = true,
         targetAgentId: UUID? = null,
-    ): Boolean {
-        val capUrl = _capabilities.value["ChatSessionRequest"] ?: return false
+    ): app.linkpoint.core.voice.VoiceActionResult {
+        val capUrl = _capabilities.value["ChatSessionRequest"]
+            ?: return app.linkpoint.core.voice.VoiceActionResult.Failure(
+                app.linkpoint.core.voice.VoiceFailure.MissingCapability("ChatSessionRequest"),
+            )
         val cleanLabel = label.trim().ifEmpty { "Voice Call" }
         pendingOutgoingVoiceCall = PendingOutgoingVoiceCall(sessionId, cleanLabel, isGroupCall)
         val params = if (!isGroupCall && targetAgentId != null) listOf(targetAgentId) else null
         val res = postChatSessionRequest(capUrl, "call", sessionId, params)
         if (!res.ok) {
             if (pendingOutgoingVoiceCall?.sessionId == sessionId) pendingOutgoingVoiceCall = null
-            return false
+            return app.linkpoint.core.voice.VoiceActionResult.Failure(res.toSignalingFailure())
         }
         val channelInfo = res.voiceChannelInfo
         if (channelInfo != null) {
             pendingOutgoingVoiceCall = null
-            return joinMultiagentCall(
+            return joinMultiagentCallResult(
                 app.linkpoint.core.voice.ActiveVoiceCall(
                     sessionId = sessionId,
                     label = cleanLabel,
@@ -3478,21 +3662,39 @@ class ViewerSession(
                 ),
             )
         }
-        return true
+        return app.linkpoint.core.voice.VoiceActionResult.Success
     }
 
-    /** Accept a pending incoming voice call invitation and join its multiagent WebRTC channel. */
-    suspend fun acceptVoiceCall(
+    /**
+     * Initiate a multiagent voice call for a group or direct IM session by posting `"call"` to
+     * `ChatSessionRequest`. Joins immediately if `voice_channel_info` is returned synchronously;
+     * otherwise awaits `ChatterBoxSessionStartReply` carrying `voice_channel_info`.
+     */
+    suspend fun startVoiceCall(
+        sessionId: UUID,
+        label: String,
+        isGroupCall: Boolean = true,
+        targetAgentId: UUID? = null,
+    ): Boolean = startVoiceCallResult(sessionId, label, isGroupCall, targetAgentId).isSuccess
+
+    /** Accept a pending incoming voice call invitation with typed failure reporting. */
+    suspend fun acceptVoiceCallResult(
         call: app.linkpoint.core.voice.IncomingVoiceCall? = voice.incomingCall.value,
-    ): Boolean {
-        val target = call ?: return false
+    ): app.linkpoint.core.voice.VoiceActionResult {
+        val target = call ?: return app.linkpoint.core.voice.VoiceActionResult.Failure(
+            app.linkpoint.core.voice.VoiceFailure.NoActiveSession("No incoming voice call to accept"),
+        )
         if (voice.incomingCall.value?.sessionId == target.sessionId) {
             voice.clearIncomingCall()
         }
         var channelInfo = target.channelInfo
         val capUrl = _capabilities.value["ChatSessionRequest"]
+        var signalingFailure: app.linkpoint.core.voice.VoiceFailure.SignalingError? = null
         if (capUrl != null) {
             val res = postChatSessionRequest(capUrl, "accept invitation", target.sessionId)
+            if (!res.ok) {
+                signalingFailure = res.toSignalingFailure()
+            }
             res.voiceChannelInfo?.let { channelInfo = it }
             if (channelInfo == null && res.body != null) {
                 val creds = res.body["voice_credentials"].asLlsdMap() ?: res.body["voice_info"].asLlsdMap()
@@ -3503,8 +3705,18 @@ class ViewerSession(
                 }
             }
         }
-        val resolvedChannel = channelInfo ?: return false
-        return joinMultiagentCall(
+        val resolvedChannel = channelInfo ?: return app.linkpoint.core.voice.VoiceActionResult.Failure(
+            when {
+                signalingFailure != null -> signalingFailure
+
+                capUrl == null -> app.linkpoint.core.voice.VoiceFailure.MissingCapability("ChatSessionRequest")
+
+                else -> app.linkpoint.core.voice.VoiceFailure.SignalingError(
+                    detail = "Voice call invitation did not include channel credentials",
+                )
+            },
+        )
+        return joinMultiagentCallResult(
             app.linkpoint.core.voice.ActiveVoiceCall(
                 sessionId = target.sessionId,
                 label = target.label,
@@ -3514,42 +3726,81 @@ class ViewerSession(
         )
     }
 
-    /** Decline a pending incoming voice call invitation by posting `"decline invitation"`. */
-    suspend fun declineVoiceCall(
+    /** Accept a pending incoming voice call invitation and join its multiagent WebRTC channel. */
+    suspend fun acceptVoiceCall(
         call: app.linkpoint.core.voice.IncomingVoiceCall? = voice.incomingCall.value,
-    ): Boolean {
-        val target = call ?: return false
+    ): Boolean = acceptVoiceCallResult(call).isSuccess
+
+    /** Decline a pending incoming voice call invitation with typed failure reporting. */
+    suspend fun declineVoiceCallResult(
+        call: app.linkpoint.core.voice.IncomingVoiceCall? = voice.incomingCall.value,
+    ): app.linkpoint.core.voice.VoiceActionResult {
+        val target = call ?: return app.linkpoint.core.voice.VoiceActionResult.Failure(
+            app.linkpoint.core.voice.VoiceFailure.NoActiveSession("No incoming voice call to decline"),
+        )
         if (voice.incomingCall.value?.sessionId == target.sessionId) {
             voice.rejectIncomingCall(target.callId)
         }
-        val capUrl = _capabilities.value["ChatSessionRequest"] ?: return false
-        return postChatSessionRequest(capUrl, "decline invitation", target.sessionId).ok
+        val capUrl = _capabilities.value["ChatSessionRequest"]
+            ?: return app.linkpoint.core.voice.VoiceActionResult.Failure(
+                app.linkpoint.core.voice.VoiceFailure.MissingCapability("ChatSessionRequest"),
+            )
+        val res = postChatSessionRequest(capUrl, "decline invitation", target.sessionId)
+        return if (res.ok) {
+            app.linkpoint.core.voice.VoiceActionResult.Success
+        } else {
+            app.linkpoint.core.voice.VoiceActionResult.Failure(res.toSignalingFailure())
+        }
     }
 
-    /** Switch to Nearby Spatial voice while keeping any active multiagent call available to switch back to. */
-    suspend fun switchToSpatialVoice(): Boolean {
+    /** Decline a pending incoming voice call invitation by posting `"decline invitation"`. */
+    suspend fun declineVoiceCall(
+        call: app.linkpoint.core.voice.IncomingVoiceCall? = voice.incomingCall.value,
+    ): Boolean = declineVoiceCallResult(call).isSuccess
+
+    /** Switch to Nearby Spatial voice with typed failure reporting. */
+    suspend fun switchToSpatialVoiceResult(): app.linkpoint.core.voice.VoiceActionResult {
         _activeVoiceChannelLabel.value = null
         return try {
             voice.joinLocal()
-            true
+            app.linkpoint.core.voice.VoiceActionResult.Success
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (voice.failure.value.isNullOrBlank()) {
-                voice.reportFailure(e.message?.takeIf { it.isNotBlank() } ?: "Could not join spatial voice")
+            val failure = when (e) {
+                is app.linkpoint.core.voice.VoiceException ->
+                    e.failure
+                        ?: app.linkpoint.core.voice.VoiceFailure.SignalingError(
+                            httpCode = e.httpStatus,
+                            detail = e.message?.takeIf { it.isNotBlank() },
+                        )
+
+                else -> app.linkpoint.core.voice.VoiceFailure.SignalingError(
+                    detail = e.message?.takeIf { it.isNotBlank() },
+                )
             }
-            false
+            if (voice.failure.value.isNullOrBlank()) {
+                voice.reportFailure(failure.toStatusMessage())
+            }
+            app.linkpoint.core.voice.VoiceActionResult.Failure(failure)
         }
     }
 
-    /** Switch back to the active/recent multiagent call if one exists. */
-    suspend fun switchToActiveCall(): Boolean {
+    /** Switch to Nearby Spatial voice while keeping any active multiagent call available to switch back to. */
+    suspend fun switchToSpatialVoice(): Boolean = switchToSpatialVoiceResult().isSuccess
+
+    /** Switch back to the active/recent multiagent call with typed failure reporting. */
+    suspend fun switchToActiveCallResult(): app.linkpoint.core.voice.VoiceActionResult {
         val call = _activeMultiagentCall.value ?: run {
-            voice.reportFailure("No active voice call to switch to")
-            return false
+            val failure = app.linkpoint.core.voice.VoiceFailure.NoActiveSession("No active voice call to switch to")
+            voice.reportFailure(failure.toStatusMessage())
+            return app.linkpoint.core.voice.VoiceActionResult.Failure(failure)
         }
-        return joinMultiagentCall(call)
+        return joinMultiagentCallResult(call)
     }
+
+    /** Switch back to the active/recent multiagent call if one exists. */
+    suspend fun switchToActiveCall(): Boolean = switchToActiveCallResult().isSuccess
 
     /** Leave the current voice channel and clear active multiagent call state. */
     suspend fun leaveVoice() {
@@ -3559,20 +3810,50 @@ class ViewerSession(
         voice.leave()
     }
 
-    private suspend fun joinMultiagentCall(call: app.linkpoint.core.voice.ActiveVoiceCall): Boolean {
+    /** Leave the current voice channel with typed failure reporting. */
+    suspend fun leaveVoiceResult(): app.linkpoint.core.voice.VoiceActionResult = try {
+        leaveVoice()
+        app.linkpoint.core.voice.VoiceActionResult.Success
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val failure = app.linkpoint.core.voice.VoiceFailure.SignalingError(
+            detail = e.message?.takeIf { it.isNotBlank() },
+        )
+        if (voice.failure.value.isNullOrBlank()) {
+            voice.reportFailure(failure.toStatusMessage())
+        }
+        app.linkpoint.core.voice.VoiceActionResult.Failure(failure)
+    }
+
+    private suspend fun joinMultiagentCallResult(
+        call: app.linkpoint.core.voice.ActiveVoiceCall,
+    ): app.linkpoint.core.voice.VoiceActionResult {
         _activeMultiagentCall.value = call
         _activeVoiceChannelLabel.value = call.label
         return try {
             voice.joinMultiagent(call.channelInfo.channel, call.channelInfo.credentials)
-            true
+            app.linkpoint.core.voice.VoiceActionResult.Success
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _activeVoiceChannelLabel.value = null
-            if (voice.failure.value.isNullOrBlank()) {
-                voice.reportFailure(e.message?.takeIf { it.isNotBlank() } ?: "Could not join voice call")
+            val failure = when (e) {
+                is app.linkpoint.core.voice.VoiceException ->
+                    e.failure
+                        ?: app.linkpoint.core.voice.VoiceFailure.SignalingError(
+                            httpCode = e.httpStatus,
+                            detail = e.message?.takeIf { it.isNotBlank() },
+                        )
+
+                else -> app.linkpoint.core.voice.VoiceFailure.SignalingError(
+                    detail = e.message?.takeIf { it.isNotBlank() },
+                )
             }
-            false
+            if (voice.failure.value.isNullOrBlank()) {
+                voice.reportFailure(failure.toStatusMessage())
+            }
+            app.linkpoint.core.voice.VoiceActionResult.Failure(failure)
         }
     }
 
@@ -3898,6 +4179,115 @@ class ViewerSession(
         pruneMediaImpls()
     }
 
+    /**
+     * Author or remove Shared Media (MoaP) on [faceIndices] of [localId] via the
+     * `ObjectMedia` `UPDATE` capability.
+     *
+     * Preserves untouched faces on the same object, updates `FaceAppearance.hasMedia`
+     * (`TEM_MEDIA_MASK`) via [updateObjectTextureEntry] (rolling back on HTTP failure),
+     * POSTs `{verb: "UPDATE", object_id, object_media_data}` as LLSD XML, and applies the
+     * simulator response to [SceneStore.applyObjectMedia] and [startObjectMedia].
+     */
+    suspend fun updateObjectMedia(
+        localId: Long,
+        faceIndices: List<Int>,
+        entry: MediaEntry?,
+    ): Result<List<MediaEntry?>> {
+        if (_state.value != ConnectionState.CONNECTED || circuit == null) {
+            return Result.failure(IllegalStateException("Not connected"))
+        }
+        val capUrl = _capabilities.value["ObjectMedia"]?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("ObjectMedia capability unavailable"))
+        val obj = scene.get(localId)
+            ?: return Result.failure(IllegalArgumentException("Object $localId not found in scene"))
+        val fullId = obj.fullId
+            ?: return Result.failure(IllegalStateException("Object UUID unavailable"))
+        if (faceIndices.isEmpty() || faceIndices.any { it < 0 }) {
+            return Result.failure(IllegalArgumentException("Invalid target face indices"))
+        }
+        if (entry != null && !ObjectMediaPlayback.isValidEntrySize(entry.widthPx, entry.heightPx)) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Media size ${entry.widthPx}x${entry.heightPx} exceeds 0..${ObjectMediaPlayback.MAX_TEXTURE_SIZE}",
+                ),
+            )
+        }
+
+        val resolvedFaces = obj.resolvedFaceCount().coerceAtLeast(1)
+        val totalFaces = maxOf(resolvedFaces, obj.mediaEntries.size, faceIndices.max() + 1)
+        val targetSet = faceIndices.toSet()
+        val updatedEntries = List(totalFaces) { idx ->
+            if (idx in targetSet) entry else obj.mediaEntries.getOrNull(idx)
+        }
+
+        val previousTe = obj.textures ?: TextureEntry(
+            FaceAppearance(Llsd.NIL_UUID, floatArrayOf(1f, 1f, 1f, 1f), 1f, 1f, 0f),
+            emptyMap(),
+        )
+        val hasMediaFlag = entry != null
+        val targetingAllFaces = targetSet.size >= resolvedFaces && (0 until resolvedFaces).all { it in targetSet }
+        var updatedTe = if (targetingAllFaces) {
+            previousTe.copyWithDefault(previousTe.default.copy(hasMedia = hasMediaFlag))
+        } else {
+            previousTe
+        }
+        for (idx in targetSet) {
+            val currentFace = updatedTe.face(idx)
+            updatedTe = updatedTe.withFace(idx, currentFace.copy(hasMedia = hasMediaFlag))
+        }
+
+        try {
+            updateObjectTextureEntry(localId, updatedTe)
+            val response = http.post(
+                capUrl,
+                Llsd.toXml(ObjectMedia.updatePayload(fullId, updatedEntries)).toByteArray(),
+                "application/llsd+xml",
+                mapOf("Accept" to "application/llsd+xml"),
+                30_000,
+            )
+            if (!response.ok) {
+                throw java.io.IOException("ObjectMedia UPDATE answered HTTP ${response.status}")
+            }
+            val parsedBody = runCatching { Llsd.parseXml(response.body) }.getOrNull()
+            val responseMap = parsedBody.asLlsdMap()
+            val finalEntries: List<MediaEntry?>
+            val finalVersionRaw: String
+            val parsedVersion: app.linkpoint.core.scene.MediaVersion?
+            if (responseMap != null) {
+                val (respEntries, respVersion) = ObjectMedia.parseResponse(responseMap)
+                finalEntries = if (respEntries.isNotEmpty()) respEntries else updatedEntries
+                finalVersionRaw = (responseMap["media_version"] as? String) ?: obj.mediaVersion.orEmpty()
+                parsedVersion = respVersion ?: ObjectMedia.parseMediaVersion(finalVersionRaw)
+            } else if (parsedBody is String) {
+                finalEntries = updatedEntries
+                finalVersionRaw = parsedBody
+                parsedVersion = ObjectMedia.parseMediaVersion(parsedBody)
+            } else {
+                finalEntries = updatedEntries
+                finalVersionRaw = obj.mediaVersion.orEmpty()
+                parsedVersion = ObjectMedia.parseMediaVersion(finalVersionRaw)
+            }
+            if (parsedVersion != null) {
+                val _ = lastFetchedMediaVersion.compute(fullId) { _, last ->
+                    if (ObjectMedia.isNewerVersion(parsedVersion, last)) parsedVersion else last
+                }
+            }
+            scene.applyObjectMedia(fullId, finalEntries, finalVersionRaw)
+            startObjectMedia(fullId, finalEntries)
+            return Result.success(finalEntries)
+        } catch (e: CancellationException) {
+            if (_state.value == ConnectionState.CONNECTED && circuit != null) {
+                val _ = runCatching { updateObjectTextureEntry(localId, previousTe) }
+            }
+            throw e
+        } catch (e: Exception) {
+            if (_state.value == ConnectionState.CONNECTED && circuit != null) {
+                val _ = runCatching { updateObjectTextureEntry(localId, previousTe) }
+            }
+            return Result.failure(e)
+        }
+    }
+
     /** Drop impls for objects that left the region (the viewer's cleanUpMediaImpls). */
     private fun pruneMediaImpls() {
         if (mediaImpls.isEmpty()) return
@@ -3931,7 +4321,10 @@ class ViewerSession(
     val scene = SceneStore()
 
     /** Session-scoped client-only Local Textures (Firestorm parity) for zero-L$ prim preview. */
-    val localTextures = app.linkpoint.core.image.LocalTextureRegistry()
+    val localTextures = app.linkpoint.core.image.LocalTextureRegistry.forDeviceTier(
+        deviceTier = deviceTier,
+        onEvictedFaces = ::restoreLocalTextureFaces,
+    )
 
     /** Terrain heights of the current region, filled in as LayerData arrives. */
     val heightmap = Heightmap()
@@ -4030,6 +4423,14 @@ class ViewerSession(
 
     @Volatile private var pendingGroupRejoinIds: List<UUID> = emptyList()
 
+    private val _reconnectRestoreWatermark = MutableStateFlow(ReconnectRestoreWatermark.EMPTY)
+
+    /**
+     * High-water marks and restored notice IDs published right before [connect] emits restored
+     * reconnect snapshot flows, cleared on explicit logout, non-matching login, or teardown reset.
+     */
+    val reconnectRestoreWatermark: StateFlow<ReconnectRestoreWatermark> = _reconnectRestoreWatermark
+
     private fun normalizeGridKey(grid: Grid?): String = grid?.key?.trim()?.lowercase()?.ifEmpty { null }
         ?: capabilitySeparator.activeGridKey().trim().lowercase()
 
@@ -4039,7 +4440,15 @@ class ViewerSession(
             reconnectSnapshot = null
             pendingGroupRejoinIds = emptyList()
         }
+        _reconnectRestoreWatermark.value = ReconnectRestoreWatermark.EMPTY
     }
+
+    /**
+     * Agent ID retained from the last established session while auto-reconnect continuity state
+     * is active, or `null` once cleared on logout, kick, or reconnect exhaustion.
+     */
+    val retainedReconnectAgentId: UUID?
+        get() = synchronized(reconnectSnapshotLock) { reconnectSnapshot?.agentId }
 
     internal fun currentReconnectSnapshotForTesting(): ReconnectSessionSnapshot? = synchronized(reconnectSnapshotLock) { reconnectSnapshot }
 
@@ -4067,6 +4476,8 @@ class ViewerSession(
 
     @Volatile private var loginTimestampSecBacking: Long? = null
 
+    @Volatile private var lastDisconnectWasKickBacking: Boolean = false
+
     val selfId: UUID? get() = agentIdBacking
     val selfName: String? get() = login?.fullName
     val currentCircuit: Circuit? get() = circuit
@@ -4074,8 +4485,12 @@ class ViewerSession(
     /** Epoch second when the current session logged in, or null when disconnected. */
     val loginTimestampSec: Long? get() = loginTimestampSecBacking
 
+    /** True when the most recent session disconnect was triggered by a simulator `KickUser` packet. */
+    val lastDisconnectWasKick: Boolean get() = lastDisconnectWasKickBacking
+
     suspend fun connect(result: LoginResult, grid: Grid? = null) {
         check(_state.value == ConnectionState.DISCONNECTED) { "Already connected" }
+        lastDisconnectWasKickBacking = false
         _state.value = ConnectionState.CONNECTING
         lastAppliedSelfCofVersion.set(Int.MIN_VALUE)
         appearanceBakeCoordinator.onDisconnected()
@@ -4183,13 +4598,26 @@ class ViewerSession(
                 }
             }
             if (matchingSnapshot != null) {
+                _reconnectRestoreWatermark.value = ReconnectRestoreWatermark.fromSnapshot(matchingSnapshot)
                 _presenceConfig.update { it.copy(status = matchingSnapshot.presenceStatus) }
+                _chat.value = matchingSnapshot.imChat
                 _groupChat.value = matchingSnapshot.groupChat
+                _conferenceSessions.value = matchingSnapshot.conferenceSessions
+                _conferenceChat.value = matchingSnapshot.conferenceChat
+                _groupNotices.value = matchingSnapshot.groupNotices
+                _unreadNoticeCount.value = matchingSnapshot.unreadNoticeCount
+                _unreadGroupNoticeCounts.value = matchingSnapshot.unreadGroupNoticeCounts
                 synchronized(unreadCursorLock) {
+                    imReadCursorIds.clear()
+                    imReadCursorIds.putAll(matchingSnapshot.imReadCursorIds)
                     groupChatReadCursorIds.clear()
                     groupChatReadCursorIds.putAll(matchingSnapshot.groupChatReadCursorIds)
+                    conferenceReadCursorIds.clear()
+                    conferenceReadCursorIds.putAll(matchingSnapshot.conferenceReadCursorIds)
                 }
                 recomputeChatUnreadState()
+            } else {
+                _reconnectRestoreWatermark.value = ReconnectRestoreWatermark.EMPTY
             }
             clearTypingPeers()
             resetOutgoingTypingState()
@@ -4252,21 +4680,12 @@ class ViewerSession(
             rlvaSharedEffectsChannel = rlvCh
             addSessionJob(scope.launch { processRlvaSharedEffectsLoop(rlvCh) })
             requestMuteListFromServer()
-            val (sendWearablesRequest, triggerDeferredWearablesSync) = synchronized(wearablesSyncLock) {
-                when {
-                    !wearablesSyncedFromServer && wearablesRequestSent.compareAndSet(false, true) -> true to false
-
-                    initialWearablesSyncPending -> {
-                        initialWearablesSyncPending = false
-                        false to true
-                    }
-
-                    else -> false to false
-                }
+            val initialSync = wornWearablesStore.resolveInitialSyncAction {
+                wearablesRequestSent.compareAndSet(false, true)
             }
-            if (sendWearablesRequest) {
+            if (initialSync.sendWearablesRequest) {
                 circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
-            } else if (triggerDeferredWearablesSync) {
+            } else if (initialSync.triggerDeferredWearablesSync) {
                 appearanceBakeCoordinator.requestLegacySyncIfNotSsa()
             }
             addSessionJob(scope.launch { agentUpdateLoop() })
@@ -4495,14 +4914,13 @@ class ViewerSession(
                 sitOnGroundLatchUntilMs = 0L
             }
         }
-        synchronized(autoPilotLock) {
+        val keepFlying = synchronized(autoPilotLock) {
             if (_autoPilot.value !is AutoPilotState.Idle) {
                 _autoPilot.value = AutoPilotState.Idle
             }
+            _isFlying.value
         }
-        clearFlightState(clearPending = true)
-        clearReconciledPosture()
-        setMovement(0, 0, 0, fly = false, fromAutoPilot = true)
+        setMovement(0, 0, 0, fly = keepFlying, fromAutoPilot = true)
         teleportCancelled = false
         lastTeleportRequest = msg
         teleportRetriesLeft = 1
@@ -4905,9 +5323,7 @@ class ViewerSession(
         clearLocalHoverHeightOverride()
         _authoritativeSelfHoverHeight.value = null
         lastAppliedSelfCofVersion.set(Int.MIN_VALUE)
-        synchronized(wearablesSyncLock) {
-            lastAppliedWearablesSerial = -1L
-        }
+        wornWearablesStore.resetServerSerialForRegionChange()
         // Release RLVa restrictions from non-attached scene objects before wiping the old region,
         // while preserving worn attachment restrictions across region crossings and teleports.
         var releasedRlvaOnRegionChange = false
@@ -4988,7 +5404,7 @@ class ViewerSession(
         if (initialPosition != null && initialPosition.size >= 3) {
             _agentPosition.value = Vec3(initialPosition[0], initialPosition[1], initialPosition[2])
         }
-        AgentUpdateCoordinator.lookAtToYaw(initialLookAt)?.let { bodyYaw = it }
+        AgentUpdateCoordinator.lookAtToYaw(initialLookAt)?.let(::applySessionBodyYaw)
         agentUpdateCoordinator.clearCameraPose()
 
         // A neighbour we already hold a circuit to is promoted: it has seen UseCircuitCode, so only the movement completes.
@@ -5152,7 +5568,7 @@ class ViewerSession(
         if (_state.value == ConnectionState.CONNECTED && !muteListSyncedFromServer) {
             requestMuteListFromServer()
         }
-        if (_state.value == ConnectionState.CONNECTED && !wearablesSyncedFromServer && wearablesRequestSent.compareAndSet(false, true)) {
+        if (_state.value == ConnectionState.CONNECTED && !wornWearablesStore.isSyncedFromServer && wearablesRequestSent.compareAndSet(false, true)) {
             circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
         }
         _capabilities.value = emptyMap()
@@ -6560,7 +6976,7 @@ class ViewerSession(
                     pendingOutgoingVoiceCall = null
                     val replyLabel = replyName ?: pending.label
                     scope.launch {
-                        joinMultiagentCall(
+                        val _ = joinMultiagentCallResult(
                             app.linkpoint.core.voice.ActiveVoiceCall(
                                 sessionId = sid,
                                 label = replyLabel,
@@ -6656,6 +7072,10 @@ class ViewerSession(
                     ownerId = (d["OwnerID"] as? UUID)?.takeIf { it.mostSignificantBits != 0L || it.leastSignificantBits != 0L },
                     maxPrims = int("MaxPrims"),
                     totalPrims = int("TotalPrims"),
+                    ownerPrims = int("OwnerPrims"),
+                    groupPrims = int("GroupPrims"),
+                    otherPrims = int("OtherPrims"),
+                    tempPrims = int("TempPrims"),
                     musicUrl = d["MusicURL"]?.toString() ?: "",
                     mediaUrl = d["MediaURL"]?.toString() ?: "",
                     media = parcelMediaOf(d, mediaData),
@@ -6675,6 +7095,9 @@ class ViewerSession(
                         ?.takeIf { it.mostSignificantBits != 0L || it.leastSignificantBits != 0L },
                     obscureMusic = mediaBool("ObscureMusic"),
                     obscureMedia = mediaBool("ObscureMedia"),
+                    category = int("Category") ?: 0,
+                    snapshotId = (d["SnapshotID"] as? UUID)
+                        ?.takeIf { it.mostSignificantBits != 0L || it.leastSignificantBits != 0L },
                 )
                 _parcel.value = info
                 _parcelPropertiesRevision.update { it + 1L }
@@ -6847,15 +7270,22 @@ class ViewerSession(
     private fun parcelMediaOf(d: Map<*, *>, extra: Map<*, *>?): ParcelMedia? {
         fun str(k: String) = (extra?.get(k) ?: d[k])?.toString().orEmpty()
         fun int(k: String) = ((extra?.get(k) ?: d[k]) as? Number)?.toInt() ?: 0
-        fun bool(k: String) = when (val v = extra?.get(k) ?: d[k]) {
+        fun boolOrNull(k: String): Boolean? = when (val v = extra?.get(k) ?: d[k]) {
             is Boolean -> v
             is Number -> v.toInt() != 0
-            else -> false
+            else -> null
         }
+        fun bool(k: String) = boolOrNull(k) ?: false
         val url = d["MediaURL"]?.toString().orEmpty()
         val id = (d["MediaID"] as? UUID)?.takeIf { it.mostSignificantBits != 0L || it.leastSignificantBits != 0L }
-        if (url.isBlank() && id == null) return null
-        return ParcelMedia(url, id, bool("MediaAutoScale"), mediaType(str("MediaType")), str("MediaDesc"), int("MediaWidth"), int("MediaHeight"), bool("MediaLoop"))
+        val autoScale = boolOrNull("MediaAutoScale")
+        val type = mediaType(str("MediaType"))
+        val desc = str("MediaDesc")
+        val width = int("MediaWidth")
+        val height = int("MediaHeight")
+        val loop = bool("MediaLoop")
+        if (url.isBlank() && id == null && autoScale != false && type.isBlank() && desc.isBlank() && width == 0 && height == 0 && !loop) return null
+        return ParcelMedia(url, id, autoScale ?: false, type, desc, width, height, loop)
     }
 
     /** Grids send "none/none" for "no type given"; that is the absence of a type, not a type. */
@@ -6950,12 +7380,14 @@ class ViewerSession(
                     val effectiveRunAllowed = (_alwaysRun.value && rlva.canAlwaysRun()) || (transientRunActive && rlva.canTempRun())
                     if (!effectiveRunAllowed) {
                         val fastMask = AgentControl.FAST_AT or AgentControl.FAST_LEFT or AgentControl.FAST_UP
-                        if ((controlFlags and fastMask) != 0L) {
-                            controlFlags = controlFlags and fastMask.inv()
-                            needsAgentUpdate = true
-                        }
-                        if (_locomotion.value.isRunning) {
-                            _locomotion.update { it.copy(isRunning = false) }
+                        synchronized(autoPilotLock) {
+                            if ((controlFlags and fastMask) != 0L) {
+                                controlFlags = controlFlags and fastMask.inv()
+                                needsAgentUpdate = true
+                            }
+                            if (_locomotion.value.isRunning) {
+                                _locomotion.update { it.copy(isRunning = false) }
+                            }
                         }
                     }
                     _rlvaRestrictions.value = rlva.activeRestrictions()
@@ -7071,7 +7503,8 @@ class ViewerSession(
                     receivedAt = clock(),
                 )
                 _scriptPermissions.update { queue ->
-                    (queue + prompt).takeLast(MAX_PENDING_DIALOGS)
+                    (queue.filterNot { it.taskId == prompt.taskId && it.itemId == prompt.itemId } + prompt)
+                        .takeLast(MAX_PENDING_DIALOGS)
                 }
                 recordScriptPermissionNotification(prompt)
             }
@@ -7092,7 +7525,9 @@ class ViewerSession(
             is Incoming.ScriptDialog -> {
                 val ownerName = listOf(m.ownerFirstName, m.ownerLastName).filter { it.isNotBlank() }.joinToString(" ")
                 if (isMuted(m.objectId, m.objectName) || isMuted(m.ownerId, ownerName)) return
-                val dialog = ScriptDialog(
+                val now = clock()
+                val replacedDialogs = ArrayList<ScriptDialog>()
+                var queuedDialog = ScriptDialog(
                     objectId = m.objectId,
                     objectName = m.objectName,
                     ownerName = ownerName,
@@ -7101,13 +7536,50 @@ class ViewerSession(
                     imageId = m.imageId,
                     buttons = m.buttons,
                     ownerId = m.ownerId,
-                    receivedAt = clock(),
+                    receivedAt = now,
                     isFromWornHud = isWornHudObject(m.objectId),
                 )
                 _dialogs.update { queue ->
-                    (queue + dialog).takeLast(MAX_PENDING_DIALOGS)
+                    replacedDialogs.clear()
+                    val existingIndex = queue.indexOfFirst { it.objectId == m.objectId }
+                    if (existingIndex >= 0) {
+                        var maxExistingReceivedAt = Long.MIN_VALUE
+                        for (existing in queue) {
+                            if (existing.objectId == m.objectId) {
+                                replacedDialogs += existing
+                                if (existing.receivedAt > maxExistingReceivedAt) {
+                                    maxExistingReceivedAt = existing.receivedAt
+                                }
+                            }
+                        }
+                        val nextReceivedAt = if (now <= maxExistingReceivedAt) {
+                            maxExistingReceivedAt + 1L
+                        } else {
+                            now
+                        }
+                        queuedDialog = queuedDialog.copy(receivedAt = nextReceivedAt)
+                        val updated = ArrayList<ScriptDialog>(queue.size)
+                        queue.forEachIndexed { index, existing ->
+                            if (index == existingIndex) {
+                                updated += queuedDialog
+                            } else if (existing.objectId != m.objectId) {
+                                updated += existing
+                            }
+                        }
+                        updated
+                    } else {
+                        queuedDialog = queuedDialog.copy(receivedAt = now)
+                        (queue + queuedDialog).takeLast(MAX_PENDING_DIALOGS)
+                    }
                 }
-                recordScriptDialogNotification(dialog)
+                for (replaced in replacedDialogs) {
+                    resolveNotificationsByReference(
+                        referenceId = scriptDialogRefId(replaced),
+                        status = NotificationStatus.EXPIRED,
+                        resolutionSummary = SCRIPT_DIALOG_SUPERSEDED_SUMMARY,
+                    )
+                }
+                recordScriptDialogNotification(queuedDialog)
             }
 
             is Incoming.AlertMessage -> {
@@ -7221,7 +7693,7 @@ class ViewerSession(
                     _agentPosition.value = Vec3(m.position[0], m.position[1], m.position[2])
                 }
                 refreshSwimmingState()
-                AgentUpdateCoordinator.lookAtToYaw(m.lookAt)?.let { bodyYaw = it }
+                AgentUpdateCoordinator.lookAtToYaw(m.lookAt)?.let(::applySessionBodyYaw)
                 agentUpdateCoordinator.clearCameraPose()
                 seedCurrentRegionMapBlock()
                 sendAgentUpdate()
@@ -7229,7 +7701,7 @@ class ViewerSession(
                 val sid = sessionIdBacking
                 if (
                     _state.value == ConnectionState.CONNECTED &&
-                    !wearablesSyncedFromServer &&
+                    !wornWearablesStore.isSyncedFromServer &&
                     selfId != null &&
                     sid != null &&
                     wearablesRequestSent.compareAndSet(false, true)
@@ -7369,7 +7841,7 @@ class ViewerSession(
                 lastTeleportRequest = null
                 teleportProtocolStage = TeleportProtocolStage.IDLE
                 lastTeleportProgressMessage = ""
-                AgentUpdateCoordinator.lookAtToYaw(m.lookAt)?.let { bodyYaw = it }
+                AgentUpdateCoordinator.lookAtToYaw(m.lookAt)?.let(::applySessionBodyYaw)
                 agentUpdateCoordinator.clearCameraPose()
                 resetNavigationAndSitState(clearFlight = true, clearSeatedState = true)
                 advanceSimulatorAnimationEpoch()
@@ -7420,7 +7892,8 @@ class ViewerSession(
                             }
                         }
                         _mapBlocksFetchedAtMs.value = clock()
-                        _mapBlocks.value = mapBlocksBacking.toMap()
+                        mapBlocksDirty.set(true)
+                        scheduleMapStateFlush()
                     }
                     enrichResolvedLandmarksFromBlocks(m.blocks)
                 }
@@ -7467,11 +7940,13 @@ class ViewerSession(
                             nextByType
                         }
                     }
-                    _mapItems.value = mapItemsBacking.toMap()
+                    mapItemsDirty.set(true)
+                    scheduleMapStateFlush()
                 }
             }
 
             is Incoming.KickUser -> {
+                lastDisconnectWasKickBacking = true
                 clearReconnectSnapshot()
                 val reason = m.reason.ifBlank { "You were disconnected by the simulator" }
                 _notices.tryEmit(
@@ -7568,6 +8043,7 @@ class ViewerSession(
                         hoverHeight = effectiveHover,
                         enforceMonotonicCofVersion = isSelf,
                         attachments = m.attachments,
+                        persistedVisualParams = m.visualParams,
                     )
                     if (isSelf && applied) {
                         lastAppliedSelfCofVersion.updateAndGet { prev ->
@@ -7622,51 +8098,36 @@ class ViewerSession(
 
             is Incoming.AgentWearablesUpdate -> {
                 if (m.agentId == agentIdBacking || m.agentId == Messages.NULL_UUID) {
-                    val existing = _wornWearables.value
-                    val inv = _inventory.value
-                    val updated = LinkedHashMap<WearableType, MutableList<WornWearable>>()
-                    for (entry in m.wearables) {
-                        if (entry.itemId == Messages.NULL_UUID) continue
-                        val slot = entry.wearableType
-                        val resolvedName = entry.name.ifBlank {
-                            inv.findItem(entry.itemId)?.name
-                                ?: existing[slot]?.firstOrNull { it.itemId == entry.itemId }?.name
-                                ?: slot.label
-                        }
-                        val worn = entry.copy(name = resolvedName)
-                        val bucket = updated.getOrPut(slot) { mutableListOf() }
-                        if (!slot.allowsMultipleLayers) {
-                            bucket.clear()
-                            bucket.add(worn)
-                        } else {
-                            val existingIdx = bucket.indexOfFirst { it.itemId == entry.itemId }
-                            if (existingIdx >= 0) {
-                                bucket[existingIdx] = worn
-                            } else {
+                    val triggerLegacySync = wornWearablesStore.applyServerUpdate(
+                        serialNum = m.serialNum,
+                        isCircuitConnected = circuit != null && _state.value == ConnectionState.CONNECTED,
+                    ) { existing ->
+                        val inv = _inventory.value
+                        val updated = LinkedHashMap<WearableType, MutableList<WornWearable>>()
+                        for (entry in m.wearables) {
+                            if (entry.itemId == Messages.NULL_UUID) continue
+                            val slot = entry.wearableType
+                            val resolvedName = entry.name.ifBlank {
+                                inv.findItem(entry.itemId)?.name
+                                    ?: existing[slot]?.firstOrNull { it.itemId == entry.itemId }?.name
+                                    ?: slot.label
+                            }
+                            val worn = entry.copy(name = resolvedName)
+                            val bucket = updated.getOrPut(slot) { mutableListOf() }
+                            if (!slot.allowsMultipleLayers) {
+                                bucket.clear()
                                 bucket.add(worn)
-                            }
-                        }
-                    }
-                    val rawWearables = updated.mapValues { (_, list) -> list.toList() }
-                    val triggerLegacySync = synchronized(wearablesSyncLock) {
-                        if (m.serialNum < lastAppliedWearablesSerial) {
-                            false
-                        } else {
-                            lastAppliedWearablesSerial = m.serialNum
-                            val nextSerial = m.serialNum + 1L
-                            wearableSerial.updateAndGet { cur -> if (nextSerial > cur) nextSerial else cur }
-                            val nextWearables = reconcileWornWearablesWithCofMap(rawWearables, _inventory.value)
-                            wearablesSyncedFromServer = true
-                            _wornWearables.value = nextWearables
-                            _wearablesSynced.value = true
-                            if (circuit != null && _state.value == ConnectionState.CONNECTED) {
-                                initialWearablesSyncPending = false
-                                true
                             } else {
-                                initialWearablesSyncPending = true
-                                false
+                                val existingIdx = bucket.indexOfFirst { it.itemId == entry.itemId }
+                                if (existingIdx >= 0) {
+                                    bucket[existingIdx] = worn
+                                } else {
+                                    bucket.add(worn)
+                                }
                             }
                         }
+                        val rawWearables = updated.mapValues { (_, list) -> list.toList() }
+                        reconcileWornWearablesWithCofMap(rawWearables, inv)
                     }
                     if (triggerLegacySync) {
                         appearanceBakeCoordinator.requestLegacySyncIfNotSsa()
@@ -7733,13 +8194,54 @@ class ViewerSession(
             -> applyDirReply(m)
 
             is Incoming.ParcelAccessListReply -> {
-                val resolved = m.entries.map { e -> e.copy(name = names[e.agentId] ?: e.name) }
-                if ((m.flags and 2L) != 0L) {
-                    _parcelBannedList.value = resolved
-                } else {
-                    _parcelAllowedList.value = resolved
+                val isAllowExperience = (m.flags and ParcelAccessFlags.ALLOW_EXPERIENCE) != 0L
+                val isBlockExperience = (m.flags and ParcelAccessFlags.BLOCK_EXPERIENCE) != 0L
+                val isBan = (m.flags and ParcelAccessFlags.BAN) != 0L
+                val isAccess = (m.flags and ParcelAccessFlags.ACCESS) != 0L
+
+                if (isAllowExperience || isBlockExperience) {
+                    val expIds = m.entries
+                        .map { it.agentId }
+                        .filter { it != Messages.NULL_UUID }
+                        .distinct()
+                    val summarySnapshot = experienceSummaryCache.toMap()
+                    _parcelExperiences.update { cur ->
+                        val base = if (cur.parcelLocalId != m.localId) {
+                            cur.copy(
+                                parcelLocalId = m.localId,
+                                allowedIds = emptyList(),
+                                blockedIds = emptyList(),
+                            )
+                        } else {
+                            cur
+                        }
+                        base.copy(
+                            parcelLocalId = m.localId,
+                            allowedIds = if (isAllowExperience) expIds else base.allowedIds,
+                            blockedIds = if (isBlockExperience) expIds else base.blockedIds,
+                            summaries = summarySnapshot,
+                            loading = false,
+                            loaded = true,
+                            error = null,
+                        )
+                    }
+                    if (expIds.isNotEmpty() && !_capabilities.value["GetExperienceInfo"].isNullOrBlank()) {
+                        val _ = scope.launch(Dispatchers.IO) {
+                            fetchUncachedExperienceSummaries(expIds)
+                        }
+                    }
                 }
-                requestNames(resolved.map { it.agentId })
+
+                if (isBan || isAccess) {
+                    val resolved = m.entries.map { e -> e.copy(name = names[e.agentId] ?: e.name) }
+                    if (isBan) {
+                        _parcelBannedList.value = resolved
+                    }
+                    if (isAccess) {
+                        _parcelAllowedList.value = resolved
+                    }
+                    requestNames(resolved.map { it.agentId })
+                }
             }
 
             is Incoming.ParcelObjectOwnersReply -> {
@@ -9048,13 +9550,21 @@ class ViewerSession(
             localZ = pz.toFloat(),
             status = ResolvedLandmark.Status.RESOLVED,
         )
-        _resolvedLandmarks.update { current ->
-            val next = HashMap(current)
-            next[txId] = resolvedEntry
-            if (favItem != null) {
-                next[favItem.id] = resolvedEntry.copy(itemId = favItem.id, assetId = favItem.assetId, isFavorite = true)
+        synchronized(resolvedLandmarksLock) {
+            val current = _resolvedLandmarks.value
+            if (current !== indexedResolvedLandmarksSnapshot) {
+                rebuildResolvedLandmarkEnrichmentIndexesLocked(current)
             }
-            next
+            val next = HashMap(current)
+            val prevPrimary = next.put(txId, resolvedEntry)
+            indexLandmarkForEnrichmentLocked(txId, prevPrimary, resolvedEntry)
+            if (favItem != null) {
+                val favEntry = resolvedEntry.copy(itemId = favItem.id, assetId = favItem.assetId, isFavorite = true)
+                val prevFav = next.put(favItem.id, favEntry)
+                indexLandmarkForEnrichmentLocked(favItem.id, prevFav, favEntry)
+            }
+            _resolvedLandmarks.value = next
+            indexedResolvedLandmarksSnapshot = next
         }
         return txId
     }
@@ -9293,8 +9803,7 @@ class ViewerSession(
             }
         }
         if (cacheChanged) {
-            val snapshot = experienceSummaryCache.toMap()
-            _agentExperiences.update { it.copy(summaries = snapshot) }
+            publishExperienceSummariesSnapshot()
         }
         val updatedExperiencePrompts = ArrayList<ExperiencePermissionPrompt>()
         _experiencePermissions.update { queue ->
@@ -9603,7 +10112,11 @@ class ViewerSession(
         }
         if (channel == 0) {
             setLocalChatTyping(false)
-            val matched = GestureEngine.matchChatTrigger(t, _activeGestures.value)
+            val matched = if (gesturesEnabled()) {
+                GestureEngine.matchChatTrigger(t, _activeGestures.value)
+            } else {
+                null
+            }
             if (matched != null) {
                 val (gesture, replacement) = matched
                 scope.launch { executeGestureSteps(gesture) }
@@ -9724,11 +10237,25 @@ class ViewerSession(
     internal var gestureAnimStartAckTimeoutMs: Long = 1_500L
     internal var gestureAnimWaitTimeoutMs: Long = 15_000L
 
+    internal fun areGesturesEnabled(): Boolean = gesturesEnabled()
+
     internal fun setActiveGesturesForTest(gestures: List<ActiveGesture>) {
         _activeGestures.value = gestures
     }
 
-    suspend fun executeGestureSteps(gesture: ActiveGesture) = gestureHandler.executeGestureSteps(gesture)
+    suspend fun executeGestureSteps(
+        gesture: ActiveGesture,
+        localOnly: Boolean = false,
+        onLocalChat: ((String) -> Unit)? = null,
+        onLocalSound: ((UUID) -> Unit)? = null,
+        onStopLocalPreview: (() -> Unit)? = null,
+    ) = gestureHandler.executeGestureSteps(
+        gesture = gesture,
+        localOnly = localOnly,
+        onLocalChat = onLocalChat,
+        onLocalSound = onLocalSound,
+        onStopLocalPreview = onStopLocalPreview,
+    )
 
     // ---- Grid Directory Search -----------------------------------------------------------------
 
@@ -9846,6 +10373,15 @@ class ViewerSession(
         authBuyerId: UUID = _parcel.value?.authBuyerId ?: Messages.NULL_UUID,
         obscureMusic: Boolean = _parcel.value?.obscureMusic ?: false,
         obscureMedia: Boolean = _parcel.value?.obscureMedia ?: false,
+        mediaId: UUID = _parcel.value?.media?.mediaId ?: Messages.NULL_UUID,
+        mediaAutoScale: Boolean = _parcel.value?.media?.autoScale ?: true,
+        mediaType: String = _parcel.value?.media?.type ?: "",
+        mediaDescription: String = _parcel.value?.media?.description ?: "",
+        mediaWidth: Int = _parcel.value?.media?.width ?: 0,
+        mediaHeight: Int = _parcel.value?.media?.height ?: 0,
+        mediaLoop: Boolean = _parcel.value?.media?.loop ?: false,
+        category: Int = _parcel.value?.category ?: 0,
+        snapshotId: UUID = _parcel.value?.snapshotId ?: Messages.NULL_UUID,
     ): Boolean {
         val cur = _parcel.value ?: return false
         if (cur.localId < 0 || !canManageParcel(cur)) return false
@@ -9854,8 +10390,11 @@ class ViewerSession(
         val trimmedDescription = description.trim()
         val trimmedMusicUrl = musicUrl.trim()
         val trimmedMediaUrl = mediaUrl.trim()
-        val mediaId = cur.media?.mediaId ?: Messages.NULL_UUID
-        val mediaAutoScale = cur.media?.autoScale ?: true
+        val normalizedMediaType = mediaType.trim().ifBlank { "none/none" }.take(254)
+        val normalizedMediaDescription = mediaDescription.trim().take(254)
+        val normalizedMediaWidth = mediaWidth.coerceIn(0, 2048)
+        val normalizedMediaHeight = mediaHeight.coerceIn(0, 2048)
+        val normalizedCategory = category.coerceIn(0, 255)
         val groupId = cur.groupId ?: Messages.NULL_UUID
         val unsignedParcelFlags = parcelFlags and 0xFFFFFFFFL
         val unsignedUpdateFlags = updateFlags and 0xFFFFFFFFL
@@ -9880,6 +10419,8 @@ class ViewerSession(
             userLocation = userLocation,
             userLookAt = userLookAt,
             authBuyerId = authBuyerId,
+            category = normalizedCategory,
+            snapshotId = snapshotId,
         )
         val capUrl = _capabilities.value["ParcelPropertiesUpdate"]?.takeIf { it.isNotBlank() }
         if (capUrl != null) {
@@ -9899,21 +10440,21 @@ class ViewerSession(
                 "music_url" to trimmedMusicUrl.take(254),
                 "media_url" to trimmedMediaUrl.take(254),
                 "media_id" to mediaId,
-                "media_auto_scale" to mediaAutoScale,
+                "auto_scale" to mediaAutoScale,
                 "group_id" to groupId,
                 "pass_price" to passPrice,
                 "pass_hours" to passHours.toDouble(),
-                "category" to 0,
+                "category" to normalizedCategory,
                 "auth_buyer_id" to authBuyerId,
-                "snapshot_id" to Messages.NULL_UUID,
+                "snapshot_id" to snapshotId,
                 "user_location" to listOf(userLocation.x.toDouble(), userLocation.y.toDouble(), userLocation.z.toDouble()),
                 "user_look_at" to listOf(userLookAt.x.toDouble(), userLookAt.y.toDouble(), userLookAt.z.toDouble()),
                 "landing_type" to landingType,
-                "media_desc" to (cur.media?.description ?: ""),
-                "media_type" to (cur.media?.type?.ifBlank { "none/none" } ?: "none/none"),
-                "media_width" to (cur.media?.width ?: 0),
-                "media_height" to (cur.media?.height ?: 0),
-                "media_loop" to (cur.media?.loop ?: false),
+                "media_desc" to normalizedMediaDescription,
+                "media_type" to normalizedMediaType,
+                "media_width" to normalizedMediaWidth,
+                "media_height" to normalizedMediaHeight,
+                "media_loop" to mediaLoop,
                 "obscure_media" to obscureMedia,
                 "obscure_music" to obscureMusic,
             )
@@ -10001,17 +10542,90 @@ class ViewerSession(
         requireConnected()
         val localId = _parcel.value?.localId ?: return
         if (localId < 0) return
-        circuit!!.send(Messages.parcelAccessListRequest(agentId, sessionId, localId, flags = 1L, sequenceId = 1))
-        circuit!!.send(Messages.parcelAccessListRequest(agentId, sessionId, localId, flags = 2L, sequenceId = 2))
+        circuit!!.send(Messages.parcelAccessListRequest(agentId, sessionId, localId, flags = ParcelAccessFlags.ACCESS, sequenceId = 1))
+        circuit!!.send(Messages.parcelAccessListRequest(agentId, sessionId, localId, flags = ParcelAccessFlags.BAN, sequenceId = 2))
     }
 
     fun updateParcelAccessList(isBanList: Boolean, entries: List<ParcelAccessEntry>): Boolean {
         val cur = _parcel.value ?: return false
         if (cur.localId < 0 || !canManageParcel(cur)) return false
         requireConnected()
-        val flags = if (isBanList) 2L else 1L
+        val flags = if (isBanList) ParcelAccessFlags.BAN else ParcelAccessFlags.ACCESS
         circuit!!.send(Messages.parcelAccessListUpdate(agentId, sessionId, cur.localId, flags, entries))
         requestParcelAccessLists()
+        return true
+    }
+
+    /**
+     * Requests parcel Allowed (`AL_ALLOW_EXPERIENCE`) and Blocked (`AL_BLOCK_EXPERIENCE`)
+     * Experience lists for the current parcel. Does nothing on grids without Experience support.
+     */
+    fun requestParcelExperienceLists() {
+        requireConnected()
+        val currentCircuit = circuit ?: return
+        val localId = _parcel.value?.localId ?: return
+        if (localId < 0) return
+        if (!_parcelExperiences.value.capabilitiesAvailable) return
+        _parcelExperiences.update { cur ->
+            val switchedParcel = cur.parcelLocalId != localId
+            cur.copy(
+                parcelLocalId = localId,
+                allowedIds = if (switchedParcel) emptyList() else cur.allowedIds,
+                blockedIds = if (switchedParcel) emptyList() else cur.blockedIds,
+                summaries = cur.summaries + experienceSummaryCache.toMap(),
+                loading = true,
+                error = null,
+            )
+        }
+        currentCircuit.send(
+            Messages.parcelAccessListRequest(
+                agentId = agentId,
+                sessionId = sessionId,
+                localId = localId,
+                flags = ParcelAccessFlags.ALLOW_EXPERIENCE,
+                sequenceId = 3,
+            ),
+        )
+        currentCircuit.send(
+            Messages.parcelAccessListRequest(
+                agentId = agentId,
+                sessionId = sessionId,
+                localId = localId,
+                flags = ParcelAccessFlags.BLOCK_EXPERIENCE,
+                sequenceId = 4,
+            ),
+        )
+    }
+
+    /**
+     * Replaces the current parcel's Allowed (`AL_ALLOW_EXPERIENCE`) or Blocked
+     * (`AL_BLOCK_EXPERIENCE`) Experience list via `ParcelAccessListUpdate` and refreshes both lists.
+     */
+    fun updateParcelExperienceList(blocked: Boolean, experienceIds: List<UUID>): Boolean {
+        val cur = _parcel.value ?: return false
+        if (cur.localId < 0 || !canManageParcel(cur)) return false
+        if (!_parcelExperiences.value.capabilitiesAvailable) return false
+        requireConnected()
+        val uniqueIds = experienceIds.filter { it != Messages.NULL_UUID }.distinct()
+        val flags = if (blocked) ParcelAccessFlags.BLOCK_EXPERIENCE else ParcelAccessFlags.ALLOW_EXPERIENCE
+        val entries = uniqueIds.map { ParcelAccessEntry(agentId = it) }
+        circuit!!.send(Messages.parcelAccessListUpdate(agentId, sessionId, cur.localId, flags, entries))
+        _parcelExperiences.update { state ->
+            state.copy(
+                parcelLocalId = cur.localId,
+                allowedIds = if (blocked) state.allowedIds.filterNot { it in uniqueIds } else uniqueIds,
+                blockedIds = if (blocked) uniqueIds else state.blockedIds.filterNot { it in uniqueIds },
+                summaries = experienceSummaryCache.toMap(),
+                loaded = true,
+                error = null,
+            )
+        }
+        if (uniqueIds.isNotEmpty() && !_capabilities.value["GetExperienceInfo"].isNullOrBlank()) {
+            val _ = scope.launch(Dispatchers.IO) {
+                fetchUncachedExperienceSummaries(uniqueIds)
+            }
+        }
+        requestParcelExperienceLists()
         return true
     }
 
@@ -10802,20 +11416,17 @@ class ViewerSession(
         require(!state.isItemInTrash(currentItem)) { "Move this item out of Trash before changing its thumbnail." }
         require(!state.isItemInCurrentOutfit(currentItem)) { "Items in Current Outfit cannot be modified directly." }
         val effectiveThumb = thumbnailId?.takeUnless { it == Messages.NULL_UUID }
-        val update = if (effectiveThumb != null) {
-            InventoryItemPropertiesUpdate(thumbnailId = effectiveThumb)
-        } else {
-            InventoryItemPropertiesUpdate(clearThumbnail = true)
-        }
-        val updatedItem = currentItem.copy(thumbnailId = effectiveThumb)
-        val result = inventoryRepository().updateItemPropertiesWithVersions(updatedItem, update)
+        val result = inventoryRepository().updateItemThumbnail(
+            itemId = itemId.toString(),
+            thumbnailId = effectiveThumb,
+        )
         if (!result.usedAis) {
             return false
         }
         updateInventoryState { st, _ ->
             val updatedItems = st.items.mapValues { (_, list) ->
                 if (list.any { it.id == itemId }) {
-                    list.map { if (it.id == itemId) updatedItem else it }
+                    list.map { if (it.id == itemId) it.copy(thumbnailId = effectiveThumb) else it }
                 } else {
                     list
                 }
@@ -11060,6 +11671,14 @@ class ViewerSession(
         return updatedItem
     }
 
+    private fun requireRlvaCanShare(recipientId: UUID) {
+        if (!rlva.canShare(recipientId)) {
+            val msg = "Sharing inventory is blocked by RLVa restrictions."
+            _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaShareRestricted))
+            throw IllegalStateException(msg)
+        }
+    }
+
     /**
      * Send an outbound inventory offer (`ImDialog.INVENTORY_OFFERED`) for a single transferable item
      * to [recipientId], matching Official Viewer `llgiveinventory.cpp`.
@@ -11072,6 +11691,7 @@ class ViewerSession(
         requireConnected()
         require(recipientId != Messages.NULL_UUID) { "Recipient UUID cannot be null." }
         require(recipientId != agentId) { "Choose another resident to receive this item." }
+        requireRlvaCanShare(recipientId)
         val state = _inventory.value
         val item = state.findItem(itemId)
             ?: throw IllegalArgumentException("Item not found: $itemId")
@@ -11118,6 +11738,7 @@ class ViewerSession(
         requireConnected()
         require(recipientId != Messages.NULL_UUID) { "Recipient UUID cannot be null." }
         require(recipientId != agentId) { "Choose another resident to receive this folder." }
+        requireRlvaCanShare(recipientId)
         val folder = requireMutableFolder(folderId)
         val state = _inventory.value
         require(!state.isFolderInTrash(folderId)) {
@@ -11191,6 +11812,7 @@ class ViewerSession(
         requireConnected()
         require(recipientId != Messages.NULL_UUID) { "Recipient UUID cannot be null." }
         require(recipientId != agentId) { "Choose another resident to receive this folder." }
+        requireRlvaCanShare(recipientId)
         val _ = requireMutableFolder(folderId)
         val initialState = _inventory.value
         require(!initialState.isFolderInTrash(folderId)) {
@@ -11407,6 +12029,18 @@ class ViewerSession(
     ): LinkBulkOperationResult {
         requireConnected()
         require(!replacementTarget.isLink) { "Replacement target cannot be another link." }
+        val uniqueLinks = links.distinctBy { it.id }
+        val itemLinks = uniqueLinks.filter { it.assetType == InventoryLinkScanner.ASSET_LINK }
+        val nonItemLinkSkippedCount = uniqueLinks.size - itemLinks.size
+        if (itemLinks.isEmpty()) {
+            return LinkBulkOperationResult(
+                succeededCount = 0,
+                skippedCount = nonItemLinkSkippedCount,
+                failedCount = 0,
+                cancelled = false,
+                affectedFolderIds = emptySet(),
+            )
+        }
         val coordinator = InventoryLinkManagerCoordinator(
             repository = inventoryRepository(),
             onApplyCategoryVersions = { versions ->
@@ -11418,12 +12052,20 @@ class ViewerSession(
         )
         val result = coordinator.replaceLinks(
             state = _inventory.value,
-            links = links,
+            links = itemLinks,
             replacementTarget = replacementTarget,
-            onProgress = onProgress,
+            onProgress = { progress ->
+                onProgress(
+                    progress.copy(skippedCount = progress.skippedCount + nonItemLinkSkippedCount),
+                )
+            },
         )
         refreshMutatedLinkFolders(result.affectedFolderIds)
-        return result
+        return if (nonItemLinkSkippedCount == 0) {
+            result
+        } else {
+            result.copy(skippedCount = result.skippedCount + nonItemLinkSkippedCount)
+        }
     }
 
     /**
@@ -11475,29 +12117,103 @@ class ViewerSession(
         val state = _inventory.value
         val source = state.findItem(itemId)
             ?: throw IllegalArgumentException("Item not found: $itemId")
-        requireItemNotInCurrentOutfit(source, "Cannot create a link from an item inside Current Outfit.", SessionNoticeReason.CurrentOutfitItemProtected(CurrentOutfitItemAction.CREATE_LINK))
-        if (state.isItemInTrash(source)) {
-            val msg = "Restore \"${source.name}\" from Trash before creating a link."
-            _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.ItemInTrashBeforeAction(source.name, TrashBlockedAction.CREATE_LINK)))
-            throw IllegalArgumentException(msg)
+        return createInventoryLinkInternal(
+            targetId = source.id,
+            targetFolderId = targetFolderId,
+            source = source,
+            invType = source.invType,
+            name = name,
+            description = source.description,
+        )
+    }
+
+    /**
+     * Creates an `AT_LINK` (assetType = 24) inventory link to [targetId] inside [targetFolderId]
+     * using caller-supplied metadata when the target item is not yet loaded in memory.
+     *
+     * When [targetId] is already present in [inventory], all local safety checks (not in Current
+     * Outfit, not in Trash, not already a link) are enforced and the loaded item's metadata is
+     * preferred. When [targetId] is not loaded in memory, connection state, target UUID, asset
+     * type, and destination folder are validated before sending the link creation request.
+     */
+    suspend fun createInventoryLinkWithMetadataAsync(
+        targetId: UUID,
+        targetFolderId: UUID,
+        invType: Int,
+        name: String,
+        description: String = "",
+        assetType: Int = InventoryLinkScanner.ASSET_LINK,
+    ): UUID {
+        requireConnected()
+        require(targetId != Messages.NULL_UUID) { "Cannot create a link to a null UUID." }
+        require(assetType != InventoryLinkScanner.ASSET_LINK_FOLDER) {
+            "Folder links (AT_LINK_FOLDER) are not supported by item link creation."
         }
-        require(!source.isLink) { "Cannot create a link to an existing link." }
+        require(assetType == InventoryLinkScanner.ASSET_LINK) {
+            "Unsupported link asset type: $assetType"
+        }
+        val state = _inventory.value
+        require(targetId !in state.folders) {
+            "Cannot create an item link targeting a folder: $targetId"
+        }
+        val source = state.findItem(targetId)
+        return createInventoryLinkInternal(
+            targetId = source?.id ?: targetId,
+            targetFolderId = targetFolderId,
+            source = source,
+            invType = invType,
+            name = name,
+            description = description,
+        )
+    }
+
+    private suspend fun createInventoryLinkInternal(
+        targetId: UUID,
+        targetFolderId: UUID,
+        source: InventoryItem?,
+        invType: Int,
+        name: String,
+        description: String,
+    ): UUID {
+        val state = _inventory.value
+        if (source != null) {
+            requireItemNotInCurrentOutfit(
+                source,
+                "Cannot create a link from an item inside Current Outfit.",
+                SessionNoticeReason.CurrentOutfitItemProtected(CurrentOutfitItemAction.CREATE_LINK),
+            )
+            if (state.isItemInTrash(source)) {
+                val msg = "Restore \"${source.name}\" from Trash before creating a link."
+                _notices.tryEmit(
+                    ViewerNotice.Error(
+                        msg,
+                        typedReason = SessionNoticeReason.ItemInTrashBeforeAction(
+                            source.name,
+                            TrashBlockedAction.CREATE_LINK,
+                        ),
+                    ),
+                )
+                throw IllegalArgumentException(msg)
+            }
+            require(!source.isLink) { "Cannot create a link to an existing link." }
+        }
         requireValidInventoryDestination(destinationFolderId = targetFolderId, allowTrash = false)
-        val cleanName = name.trim().ifBlank { source.name }.take(63)
-        val linkAssetType = 24
-        val linkInvType = source.invType
+        val cleanName = name.trim().ifBlank { source?.name.orEmpty() }.take(63)
+        val linkAssetType = InventoryLinkScanner.ASSET_LINK
+        val linkInvType = source?.invType ?: invType
+        val linkDescription = source?.description ?: description
         val beforeIds = _inventory.value.items[targetFolderId].orEmpty().mapTo(HashSet()) { it.id }
         val returnedIdStr = inventoryRepository().createLink(
             folderId = targetFolderId.toString(),
-            targetId = source.id.toString(),
+            targetId = targetId.toString(),
             assetType = linkAssetType,
             invType = linkInvType,
             name = cleanName,
-            description = source.description,
+            description = linkDescription,
         )
         val linkId = returnedIdStr
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            ?.takeIf { it != Messages.NULL_UUID && it != source.id && it != targetFolderId }
+            ?.takeIf { it != Messages.NULL_UUID && it != targetId && it != targetFolderId }
         if (linkId != null) {
             recordLocalInventoryIds(linkId)
             val linkItem = InventoryItem(
@@ -11506,14 +12222,14 @@ class ViewerSession(
                 name = cleanName,
                 assetType = linkAssetType,
                 invType = linkInvType,
-                description = source.description,
-                assetId = source.id,
-                flags = source.flags,
-                creatorId = source.creatorId,
-                ownerId = source.ownerId,
-                lastOwnerId = source.lastOwnerId,
-                groupId = source.groupId,
-                groupOwned = source.groupOwned,
+                description = linkDescription,
+                assetId = targetId,
+                flags = source?.flags ?: 0,
+                creatorId = source?.creatorId ?: Messages.NULL_UUID,
+                ownerId = source?.ownerId ?: Messages.NULL_UUID,
+                lastOwnerId = source?.lastOwnerId ?: Messages.NULL_UUID,
+                groupId = source?.groupId ?: Messages.NULL_UUID,
+                groupOwned = source?.groupOwned ?: false,
             )
             updateInventoryState { st, index ->
                 val currentDest = st.items[targetFolderId].orEmpty()
@@ -11535,16 +12251,16 @@ class ViewerSession(
         }
         val candidates = _inventory.value.items[targetFolderId].orEmpty().filter { candidate ->
             candidate.id != Messages.NULL_UUID &&
-                candidate.id != source.id &&
+                candidate.id != targetId &&
                 candidate.id != targetFolderId &&
                 candidate.id !in beforeIds &&
                 candidate.assetType == linkAssetType &&
-                candidate.assetId == source.id
+                candidate.assetId == targetId
         }
         val matched = candidates.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
             ?: candidates.firstOrNull()
             ?: throw java.io.IOException(
-                "Server did not confirm inventory link for \"${source.name}\".",
+                "Server did not confirm inventory link for \"${source?.name ?: cleanName}\".",
                 refreshError,
             )
         recordLocalInventoryIds(matched.id)
@@ -11985,6 +12701,7 @@ class ViewerSession(
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): BulkInventoryResult {
         requireConnected()
+        requireRlvaCanShare(recipientId)
         val (uniqueFolders, uniqueItems) = _inventory.value.pruneSelectedDescendants(folderIds, itemIds)
         val total = uniqueFolders.size + uniqueItems.size
         if (total == 0) return BulkInventoryResult(succeeded = 0, failed = 0)
@@ -12375,7 +13092,7 @@ class ViewerSession(
             val err = m2["error"].asLlsdMap()?.get("message")?.toString() ?: "Notecard save failed ($state)."
             throw java.io.IOException(err)
         }
-        val newAssetId = m2["new_asset"] as? UUID
+        val newAssetId = (m2["new_asset"] as? UUID)?.takeIf { it != Messages.NULL_UUID }
         if (newAssetId != null) {
             withContext(Dispatchers.IO) {
                 assetDiskCache?.put("notecard_$newAssetId", payload, expectedDirGeneration = expectedDirGen)
@@ -12645,9 +13362,8 @@ class ViewerSession(
                 }
 
                 is RlvaEffect.ForceYaw -> {
-                    bodyYaw = eff.yawRadians
+                    applySessionBodyYaw(eff.yawRadians)
                     sendAgentUpdate()
-                    val _ = _forcedYawEvents.tryEmit(eff.yawRadians)
                 }
 
                 is RlvaEffect.ForceTeleport -> {
@@ -12663,6 +13379,11 @@ class ViewerSession(
                 is RlvaEffect.FindSharedFolder,
                 is RlvaEffect.AttachSharedFolder,
                 is RlvaEffect.DetachSharedFolder,
+                is RlvaEffect.ForceDetachAttachments,
+                is RlvaEffect.ForceRemoveOutfit,
+                is RlvaEffect.ForceDetachSelf,
+                is RlvaEffect.QueryAttachments,
+                is RlvaEffect.QueryOutfit,
                 -> {
                     rlvaSharedEffectsChannel?.trySend(eff)
                 }
@@ -12701,6 +13422,16 @@ class ViewerSession(
                     is RlvaEffect.AttachSharedFolder -> dispatchRlvaSharedAttach(eff)
 
                     is RlvaEffect.DetachSharedFolder -> dispatchRlvaSharedDetach(eff)
+
+                    is RlvaEffect.ForceDetachAttachments -> dispatchRlvaForceDetach(eff)
+
+                    is RlvaEffect.ForceRemoveOutfit -> dispatchRlvaForceRemoveOutfit(eff)
+
+                    is RlvaEffect.ForceDetachSelf -> dispatchRlvaForceDetachSelf(eff)
+
+                    is RlvaEffect.QueryAttachments -> dispatchRlvaQueryAttachments(c, eff)
+
+                    is RlvaEffect.QueryOutfit -> dispatchRlvaQueryOutfit(c, eff)
 
                     else -> Unit
                 }
@@ -12818,13 +13549,13 @@ class ViewerSession(
     }
 
     private suspend fun awaitWearablesSyncedFromServer(timeoutMs: Long = rlvaWearablesSyncTimeoutMs): Boolean {
-        if (wearablesSyncedFromServer) return true
+        if (wornWearablesStore.isSyncedFromServer) return true
         if (wearablesRequestSent.compareAndSet(false, true)) {
             circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
         }
-        if (wearablesSyncedFromServer) return true
+        if (wornWearablesStore.isSyncedFromServer) return true
         return withTimeoutOrNull(timeoutMs) {
-            val _ = _wearablesSynced.first { it }
+            val _ = wearablesSynced.first { it }
             true
         } == true
     }
@@ -12871,14 +13602,15 @@ class ViewerSession(
         val wearablesReady = if (hasWearableCandidate) {
             awaitWearablesSyncedFromServer()
         } else {
-            wearablesSyncedFromServer
+            wornWearablesStore.isSyncedFromServer
         }
 
         val updatedWearables = LinkedHashMap<WearableType, MutableList<WornWearable>>()
-        for ((slot, layers) in _wornWearables.value) {
+        for ((slot, layers) in wornWearables.value) {
             if (layers.isNotEmpty()) updatedWearables[slot] = layers.toMutableList()
         }
         var wearablesChanged = false
+        val touchedWearableSlots = HashSet<WearableType>()
         var limitNotified = false
         val itemsToLink = ArrayList<InventoryItem>()
         val replacedItemIds = LinkedHashSet<UUID>()
@@ -12940,7 +13672,7 @@ class ViewerSession(
             } else {
                 emptyList()
             }
-            if (!rlva.canAddOutfit(layerName) || (replacedIds.isNotEmpty() && !rlva.canRemoveOutfit(layerName))) {
+            if (!rlva.canAddOutfitLayer(layerName) || (replacedIds.isNotEmpty() && !rlva.canRemoveOutfitLayer(layerName))) {
                 continue
             }
             val alreadyInSlot = existingList.any { it.itemId == targetId }
@@ -12986,6 +13718,7 @@ class ViewerSession(
                 }
             }
             wearablesChanged = true
+            val _ = touchedWearableSlots.add(slot)
             itemsToLink += resolved
         }
 
@@ -13034,14 +13767,10 @@ class ViewerSession(
                     resolvedKnownPt or Messages.ATTACHMENT_ADD_FLAG
                 }
                 c.send(
-                    Messages.rezSingleAttachmentFromInv(
-                        agentId = agentId,
-                        sessionId = sessionId,
+                    buildSingleAttachmentRezPacket(
                         itemId = candidate.targetId,
-                        ownerId = agentId,
+                        resolved = candidate.item,
                         attachmentPt = wireAttachmentPt,
-                        name = candidate.item.name,
-                        description = candidate.item.description,
                     ),
                 )
                 attachmentStateReconciler.recordAttach(
@@ -13063,14 +13792,10 @@ class ViewerSession(
             val single = unknownPointAttachments.first()
             val wireAttachmentPt = if (eff.replaceExisting) 0 else Messages.ATTACHMENT_ADD_FLAG
             c.send(
-                Messages.rezSingleAttachmentFromInv(
-                    agentId = agentId,
-                    sessionId = sessionId,
+                buildSingleAttachmentRezPacket(
                     itemId = single.targetId,
-                    ownerId = agentId,
+                    resolved = single.item,
                     attachmentPt = wireAttachmentPt,
-                    name = single.item.name,
-                    description = single.item.description,
                 ),
             )
             attachmentStateReconciler.recordAttach(
@@ -13100,25 +13825,39 @@ class ViewerSession(
                     description = pending.item.description,
                 )
             }
-            attachmentStateReconciler.recordBatchPendingAttach(batchPendingIds)
+            attachmentStateReconciler.recordBatchPendingAttach(
+                itemIds = batchPendingIds,
+                scene = scene,
+                selfId = selfId,
+                resolveTargetId = { id -> inv.findItem(id)?.let { inv.linkTargetId(it) } ?: id },
+            )
             for (pkt in Messages.rezMultipleAttachmentsFromInvChunked(agentId, sessionId, rezItems, firstDetachAll = false)) {
                 c.send(pkt)
             }
         }
 
-        val layerPlan = WearableLayerOrderPlanner.plan(updatedWearables)
-        val stackableOrderDescriptions = layerPlan.descriptionsByTargetId
-        val stackableOrderBySlot = if (wearablesChanged) layerPlan.orderedTargetIdsBySlot else emptyMap()
+        val initialLayerPlan = WearableLayerOrderPlanner.plan(updatedWearables)
+        var stackableOrderDescriptions = initialLayerPlan.descriptionsByTargetId
+        var committedStackableOrder = if (wearablesChanged) initialLayerPlan.orderedTargetIdsBySlot else emptyMap()
         val _ = runGuardedWearableLayerOrderMutation(
-            stackableOrderBySlot = stackableOrderBySlot,
+            stackableOrderBySlot = committedStackableOrder,
+            guardLayerOrder = wearablesChanged && committedStackableOrder.isNotEmpty(),
             triggerSync = true,
             timeoutMs = rlvaCofSyncTimeoutMs,
             swallowCofErrors = true,
             mutateLocalState = {
                 if (wearablesChanged) {
-                    val snapshot = updatedWearables.filterValues { it.isNotEmpty() }.mapValues { (_, list) -> list.toList() }
-                    _wornWearables.value = snapshot
-                    transmitWornWearables(snapshot)
+                    val snapshot = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                        val merged = LinkedHashMap(current)
+                        for (slot in touchedWearableSlots) {
+                            val layers = updatedWearables[slot].orEmpty()
+                            if (layers.isEmpty()) merged.remove(slot) else merged[slot] = layers.toList()
+                        }
+                        merged
+                    }
+                    val committedPlan = WearableLayerOrderPlanner.plan(snapshot)
+                    stackableOrderDescriptions = committedPlan.descriptionsByTargetId
+                    committedStackableOrder = committedPlan.orderedTargetIdsBySlot
                 }
             },
             shouldRunCofSync = { itemsToLink.isNotEmpty() || replacedItemIds.isNotEmpty() },
@@ -13135,8 +13874,27 @@ class ViewerSession(
                 )
                 added && wearablesChanged
             },
+            resolveStackableOrderAfterMutation = { committedStackableOrder },
         )
     }
+
+    private fun buildSingleAttachmentRezPacket(
+        itemId: UUID,
+        resolved: InventoryItem,
+        attachmentPt: Int,
+    ): Outgoing = Messages.rezSingleAttachmentFromInv(
+        agentId = agentId,
+        sessionId = sessionId,
+        itemId = itemId,
+        ownerId = resolved.ownerId.takeUnless { it == Messages.NULL_UUID } ?: agentId,
+        attachmentPt = attachmentPt,
+        itemFlags = resolved.flags,
+        groupMask = resolved.groupMask,
+        everyoneMask = resolved.everyoneMask,
+        nextOwnerMask = resolved.nextOwnerMask,
+        name = resolved.name,
+        description = resolved.description,
+    )
 
     private suspend fun dispatchRlvaSharedDetach(eff: RlvaEffect.DetachSharedFolder) {
         withOutfitMutationLock {
@@ -13156,7 +13914,7 @@ class ViewerSession(
         if (entries.isEmpty()) return
 
         val updatedWearables = LinkedHashMap<WearableType, MutableList<WornWearable>>()
-        for ((slot, layers) in _wornWearables.value) {
+        for ((slot, layers) in wornWearables.value) {
             if (layers.isNotEmpty()) updatedWearables[slot] = layers.toMutableList()
         }
         var wearablesChanged = false
@@ -13173,7 +13931,7 @@ class ViewerSession(
             }
             if (matchedSlot != null) {
                 val slot = matchedSlot.key
-                if (slot.isBodyPart || !rlva.canRemoveOutfit(slot.rlvaName)) continue
+                if (slot.isBodyPart || !rlva.canRemoveOutfitLayer(slot.rlvaName)) continue
                 val removedLayers = matchedSlot.value.filter { it.itemId == item.id || it.itemId == targetId || it.itemId == rawItem.id }
                 matchedSlot.value.removeAll { it.itemId == item.id || it.itemId == targetId || it.itemId == rawItem.id }
                 if (matchedSlot.value.isEmpty()) {
@@ -13203,7 +13961,7 @@ class ViewerSession(
                 detachedTargetIds += idsToClear
             } else {
                 val slot = resolveWearableType(item)
-                if (slot != null && !slot.isBodyPart && rlva.canRemoveOutfit(slot.name.lowercase())) {
+                if (slot != null && !slot.isBodyPart && rlva.canRemoveOutfitLayer(slot.rlvaName)) {
                     detachedTargetIds += targetId
                     detachedTargetIds += rawItem.id
                     detachedTargetIds += item.id
@@ -13214,9 +13972,9 @@ class ViewerSession(
             _rlvaRestrictions.value = rlva.activeRestrictions()
             _rlvaVisionSphere.value = rlva.visionSphereState()
         }
-        val snapshot = updatedWearables.filterValues { it.isNotEmpty() }.mapValues { (_, list) -> list.toList() }
-        val stackableOrderBySlot = if (wearablesChanged) {
-            buildStackableOrderBySlot(snapshot, modifiedStackableSlots)
+        val initialSnapshot = updatedWearables.filterValues { it.isNotEmpty() }.mapValues { (_, list) -> list.toList() }
+        var committedStackableOrder = if (wearablesChanged) {
+            buildStackableOrderBySlot(initialSnapshot, modifiedStackableSlots)
         } else {
             emptyMap()
         }
@@ -13232,13 +13990,28 @@ class ViewerSession(
             emptyList()
         }
         val _ = runGuardedWearableLayerOrderMutation(
-            stackableOrderBySlot = stackableOrderBySlot,
+            stackableOrderBySlot = committedStackableOrder,
+            guardLayerOrder = wearablesChanged && committedStackableOrder.isNotEmpty(),
             triggerSync = true,
             swallowCofErrors = true,
             mutateLocalState = {
                 if (wearablesChanged) {
-                    _wornWearables.value = snapshot
-                    transmitWornWearables(snapshot)
+                    val snapshot = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                        val merged = LinkedHashMap<WearableType, List<WornWearable>>(current.size)
+                        for ((slot, layers) in current) {
+                            if (layers.isEmpty()) continue
+                            if (slot.isBodyPart || !rlva.canRemoveOutfitLayer(slot.rlvaName)) {
+                                merged[slot] = layers
+                            } else {
+                                val kept = layers.filterNot { it.itemId in detachedTargetIds }
+                                if (kept.isNotEmpty()) {
+                                    merged[slot] = kept
+                                }
+                            }
+                        }
+                        merged
+                    }
+                    committedStackableOrder = buildStackableOrderBySlot(snapshot, modifiedStackableSlots)
                 }
             },
             shouldRunCofSync = { cofId != null && staleLinks.isNotEmpty() },
@@ -13255,7 +14028,514 @@ class ViewerSession(
                     false
                 }
             },
+            resolveStackableOrderAfterMutation = { committedStackableOrder },
         )
+    }
+
+    private suspend fun dispatchRlvaForceDetach(eff: RlvaEffect.ForceDetachAttachments) {
+        withOutfitMutationLock {
+            if (!isConnectedForOutfitAction()) return@withOutfitMutationLock
+            dispatchRlvaForceDetachLocked(eff)
+        }
+    }
+
+    private suspend fun dispatchRlvaForceDetachLocked(eff: RlvaEffect.ForceDetachAttachments) {
+        val c = circuit ?: return
+        val targetPointId = if (eff.pointName.isNotEmpty()) {
+            WornAttachmentTracker.pointIdForName(eff.pointName) ?: return
+        } else {
+            null
+        }
+        ensureCurrentOutfitFolderLoaded()
+        if (!isConnectedForOutfitAction()) return
+
+        val inv = _inventory.value
+        val cofId = currentOutfitFolderId()
+        val wornWearableIds = allWornWearables().map { it.itemId }.toSet()
+        val selfObj = scene.findByFullId(agentId)
+
+        val sceneLocalIdsToDetach = ArrayList<Long>()
+        val sceneSeenLocalIds = HashSet<Long>()
+        val sceneResolvedItemIds = HashSet<UUID>()
+        val tempSceneItemIds = HashSet<UUID>()
+        val optimisticSceneFullIds = LinkedHashSet<UUID>()
+        val lockedItemIds = HashSet<UUID>()
+        val detachedTargetIds = LinkedHashSet<UUID>()
+        val rlvaReleaseIds = LinkedHashSet<UUID>()
+
+        fun considerSceneRoot(root: SimObject) {
+            val isOptimisticallyDetached =
+                (root.fullId != null && attachmentStateReconciler.isRecentlyDetached(root.fullId)) ||
+                    (root.attachItemId != null && attachmentStateReconciler.isRecentlyDetached(root.attachItemId))
+            if (isOptimisticallyDetached) return
+            if (!attachmentRlvaGate.canDetachSceneObject(root.localId, eff.pointName).isAllowed) {
+                root.attachItemId?.let { lockedItemIds += it }
+                root.fullId?.let { lockedItemIds += it }
+                return
+            }
+            if (sceneSeenLocalIds.add(root.localId)) {
+                sceneLocalIdsToDetach += root.localId
+                root.fullId?.let { optimisticSceneFullIds += it }
+                if (root.isTemporaryOnRez) {
+                    root.attachItemId?.takeUnless { it == Messages.NULL_UUID }?.let {
+                        tempSceneItemIds += it
+                        rlvaReleaseIds += it
+                    }
+                } else {
+                    root.attachItemId?.takeUnless { it == Messages.NULL_UUID }?.let {
+                        sceneResolvedItemIds += it
+                        detachedTargetIds += it
+                    }
+                    root.fullId?.let {
+                        sceneResolvedItemIds += it
+                        detachedTargetIds += it
+                    }
+                }
+                rlvaReleaseIds.addAll(attachmentRlvaGate.collectObjectIdsForSceneObject(root, root))
+            }
+        }
+
+        if (selfObj != null) {
+            if (targetPointId == null) {
+                // Bare @detach=force / @remattach=force detaches all unlocked body attachments (excluding HUDs).
+                for (obj in scene.bodyAttachmentsOf(selfObj.localId)) {
+                    if (obj.parentId != selfObj.localId || obj.attachmentPoint <= 0) continue
+                    if (AttachmentPoint.isHud(obj.attachmentPoint)) continue
+                    considerSceneRoot(obj)
+                }
+            } else if (AttachmentPoint.isHud(targetPointId)) {
+                for (hud in scene.wornHudCandidates(selfObj.localId)) {
+                    if (hud.parentId == selfObj.localId && hud.attachmentPoint == targetPointId) {
+                        considerSceneRoot(hud)
+                    }
+                }
+            } else {
+                for (obj in scene.bodyAttachmentsOf(selfObj.localId)) {
+                    if (obj.parentId == selfObj.localId && obj.attachmentPoint == targetPointId) {
+                        considerSceneRoot(obj)
+                    }
+                }
+            }
+        }
+
+        val fallbackItemIdsToDetach = ArrayList<UUID>()
+        val fallbackSeenTargets = HashSet<UUID>()
+
+        fun considerFallbackItem(rawId: UUID, targetId: UUID, resolvedPointId: Int?) {
+            if (targetId == Messages.NULL_UUID) return
+            if (rawId in tempSceneItemIds || targetId in tempSceneItemIds) return
+            if (rawId in sceneResolvedItemIds || targetId in sceneResolvedItemIds) {
+                detachedTargetIds += rawId
+                detachedTargetIds += targetId
+                return
+            }
+            if (attachmentStateReconciler.isRecentlyDetached(rawId) || attachmentStateReconciler.isRecentlyDetached(targetId)) {
+                return
+            }
+            if (rawId in lockedItemIds || targetId in lockedItemIds) return
+            if (targetId in fallbackSeenTargets) return
+
+            if (targetPointId != null) {
+                if (resolvedPointId != targetPointId) return
+            } else if (resolvedPointId != null && AttachmentPoint.isHud(resolvedPointId)) {
+                return
+            }
+
+            if (!attachmentRlvaGate.canDetachInventoryItem(rawId, targetId, eff.pointName).isAllowed) {
+                lockedItemIds += rawId
+                lockedItemIds += targetId
+                return
+            }
+            if (fallbackSeenTargets.add(targetId)) {
+                fallbackItemIdsToDetach += targetId
+                detachedTargetIds += rawId
+                detachedTargetIds += targetId
+                rlvaReleaseIds.addAll(attachmentRlvaGate.collectObjectIdsForItem(rawId, targetId, includeNameFallback = true))
+            }
+        }
+
+        if (cofId != null) {
+            for (item in inv.items[cofId].orEmpty()) {
+                if (item.assetType == AT_LINK_FOLDER) continue
+                if (!inv.isAttachableItem(item)) continue
+                val targetId = inv.linkTargetId(item)
+                if (item.id in wornWearableIds ||
+                    targetId in wornWearableIds ||
+                    (item.assetId != null && item.assetId in wornWearableIds) ||
+                    isWearableItem(item, inv) ||
+                    isBodyPartItem(item, inv)
+                ) {
+                    continue
+                }
+                val resolvedPt = resolveAttachmentPointId(targetId) ?: resolveAttachmentPointId(item.id)
+                considerFallbackItem(item.id, targetId, resolvedPt)
+            }
+        }
+
+        val reconcilerCandidates = LinkedHashSet<UUID>()
+        reconcilerCandidates.addAll(attachmentStateReconciler.snapshotAttachedItemIds())
+        if (targetPointId != null) {
+            reconcilerCandidates.addAll(attachmentStateReconciler.itemIdsAtPoint(targetPointId, scene, agentId))
+        }
+        for (attachedId in reconcilerCandidates) {
+            val invItem = inv.findItem(attachedId)
+            val targetId = invItem?.let { inv.linkTargetId(it) } ?: attachedId
+            if (invItem?.assetType == AT_LINK_FOLDER) continue
+            if (attachedId in wornWearableIds ||
+                targetId in wornWearableIds ||
+                (
+                    invItem != null && (
+                        (invItem.assetId != null && invItem.assetId in wornWearableIds) ||
+                            isWearableItem(invItem, inv) ||
+                            isBodyPartItem(invItem, inv)
+                        )
+                    )
+            ) {
+                continue
+            }
+            val resolvedPt = resolveAttachmentPointId(targetId)
+                ?: if (attachedId != targetId) resolveAttachmentPointId(attachedId) else null
+            considerFallbackItem(attachedId, targetId, resolvedPt)
+        }
+
+        if (sceneLocalIdsToDetach.isEmpty() && fallbackItemIdsToDetach.isEmpty()) return
+
+        for (chunk in chunkObjectDetachIds(sceneLocalIdsToDetach)) {
+            c.send(Messages.objectDetach(agentId, sessionId, chunk))
+        }
+        for (targetId in fallbackItemIdsToDetach) {
+            c.send(Messages.detachAttachmentIntoInv(agentId, targetId))
+        }
+
+        val expandedDetachedIds = if (detachedTargetIds.isNotEmpty()) {
+            expandAttachmentItemIds(detachedTargetIds)
+        } else {
+            emptySet()
+        }
+        if (expandedDetachedIds.isNotEmpty()) {
+            attachmentStateReconciler.recordDetach(expandedDetachedIds, recordOptimisticCofRemoval = cofId != null)
+        }
+        val nonCofDetachIds = LinkedHashSet<UUID>(tempSceneItemIds)
+        nonCofDetachIds.addAll(optimisticSceneFullIds)
+        nonCofDetachIds.removeAll(expandedDetachedIds)
+        if (nonCofDetachIds.isNotEmpty()) {
+            attachmentStateReconciler.recordDetach(nonCofDetachIds, recordOptimisticCofRemoval = false)
+        }
+        for (id in rlvaReleaseIds) {
+            rlva.releaseObject(id)
+        }
+        if (rlva.enabled) {
+            _rlvaRestrictions.value = rlva.activeRestrictions()
+            _rlvaVisionSphere.value = rlva.visionSphereState()
+        }
+
+        val staleLinks = if (cofId != null && expandedDetachedIds.isNotEmpty()) {
+            _inventory.value.items[cofId].orEmpty()
+                .filter { cofEntry ->
+                    cofEntry.id in expandedDetachedIds ||
+                        (cofEntry.assetType == AT_LINK && cofEntry.assetId in expandedDetachedIds)
+                }
+                .map { it.id }
+        } else {
+            emptyList()
+        }
+        val _ = runGuardedWearableLayerOrderMutation(
+            stackableOrderBySlot = emptyMap(),
+            triggerSync = true,
+            timeoutMs = rlvaCofSyncTimeoutMs,
+            swallowCofErrors = true,
+            mutateLocalState = {},
+            shouldRunCofSync = { cofId != null && staleLinks.isNotEmpty() },
+            onSkippedCofSync = {
+                syncAppearanceToGrid()
+            },
+            cofMutation = {
+                val targetCofId = cofId
+                if (targetCofId != null) {
+                    cofCoordinator.removeLinksByIds(targetCofId, staleLinks)
+                } else {
+                    false
+                }
+            },
+        )
+    }
+
+    private suspend fun dispatchRlvaForceRemoveOutfit(eff: RlvaEffect.ForceRemoveOutfit) {
+        withOutfitMutationLock {
+            if (!isConnectedForOutfitAction()) return@withOutfitMutationLock
+            dispatchRlvaForceRemoveOutfitLocked(eff)
+        }
+    }
+
+    private suspend fun dispatchRlvaForceRemoveOutfitLocked(eff: RlvaEffect.ForceRemoveOutfit) {
+        ensureCurrentOutfitFolderLoaded()
+        if (!isConnectedForOutfitAction()) return
+        if (!awaitWearablesSyncedFromServer()) return
+        if (!isConnectedForOutfitAction()) return
+
+        var removedItemIds: Set<UUID> = emptySet()
+        var cofId: UUID? = null
+        var staleLinks: List<UUID> = emptyList()
+        val _ = runGuardedWearableLayerOrderMutation(
+            stackableOrderBySlot = emptyMap(),
+            triggerSync = true,
+            timeoutMs = rlvaCofSyncTimeoutMs,
+            swallowCofErrors = true,
+            mutateLocalState = {
+                removedItemIds = wornWearablesStore.mutate(transmit = ::sendWornWearablesLocked) { current, _ ->
+                    val slotsToRemove = if (eff.layerName.isEmpty()) {
+                        current.keys.filter { slot ->
+                            !slot.isMandatoryBodyPart &&
+                                !slot.isBodyPart &&
+                                rlva.canRemoveOutfit(slot.rlvaName) &&
+                                current[slot].orEmpty().isNotEmpty()
+                        }
+                    } else {
+                        val targetSlot = WearableType.entries.firstOrNull { it.rlvaName == eff.layerName }
+                        if (targetSlot == null ||
+                            targetSlot.isMandatoryBodyPart ||
+                            targetSlot.isBodyPart ||
+                            !rlva.canRemoveOutfit(targetSlot.rlvaName) ||
+                            current[targetSlot].orEmpty().isEmpty()
+                        ) {
+                            emptyList()
+                        } else {
+                            listOf(targetSlot)
+                        }
+                    }
+                    if (slotsToRemove.isEmpty()) {
+                        return@mutate WornWearablesStore.MutationDecision(
+                            nextWearables = current,
+                            result = emptySet(),
+                            commit = false,
+                            transmit = false,
+                        )
+                    }
+
+                    val updatedWearables = LinkedHashMap<WearableType, MutableList<WornWearable>>()
+                    for ((slot, layers) in current) {
+                        if (layers.isNotEmpty()) updatedWearables[slot] = layers.toMutableList()
+                    }
+                    val removed = LinkedHashSet<UUID>()
+                    for (slot in slotsToRemove) {
+                        val layers = updatedWearables.remove(slot).orEmpty()
+                        for (wearable in layers) {
+                            removed += wearable.itemId
+                        }
+                    }
+                    val snapshot = updatedWearables.filterValues { it.isNotEmpty() }.mapValues { (_, list) -> list.toList() }
+                    WornWearablesStore.MutationDecision(
+                        nextWearables = snapshot,
+                        result = removed,
+                        commit = true,
+                        transmit = true,
+                    )
+                }
+                if (removedItemIds.isNotEmpty()) {
+                    cofId = currentOutfitFolderId()
+                    staleLinks = cofId?.let { id ->
+                        _inventory.value.items[id].orEmpty()
+                            .filter { cofEntry ->
+                                cofEntry.id in removedItemIds ||
+                                    (cofEntry.assetType == AT_LINK && cofEntry.assetId in removedItemIds)
+                            }
+                            .map { it.id }
+                    }.orEmpty()
+                }
+            },
+            shouldRunCofSync = { cofId != null && staleLinks.isNotEmpty() },
+            onSkippedCofSync = {
+                if (removedItemIds.isNotEmpty()) {
+                    syncAppearanceToGrid()
+                }
+            },
+            cofMutation = {
+                val targetCofId = cofId
+                if (targetCofId != null) {
+                    cofCoordinator.removeLinksByIds(targetCofId, staleLinks)
+                } else {
+                    false
+                }
+            },
+        )
+    }
+
+    private suspend fun dispatchRlvaForceDetachSelf(eff: RlvaEffect.ForceDetachSelf) {
+        withOutfitMutationLock {
+            if (!isConnectedForOutfitAction()) return@withOutfitMutationLock
+            dispatchRlvaForceDetachSelfLocked(eff)
+        }
+    }
+
+    private suspend fun dispatchRlvaForceDetachSelfLocked(eff: RlvaEffect.ForceDetachSelf) {
+        val c = circuit ?: return
+        ensureCurrentOutfitFolderLoaded()
+        if (!isConnectedForOutfitAction()) return
+
+        val issuingId = eff.objectId
+        if (attachmentStateReconciler.isRecentlyDetached(issuingId)) return
+        val inv = _inventory.value
+        val cofId = currentOutfitFolderId()
+        val selfLocalId = scene.findByFullId(agentId)?.localId
+        val sceneObj = scene.findByFullId(issuingId) ?: scene.findByAttachItemId(issuingId, ownerLocalId = selfLocalId)
+        val rootObj = sceneObj?.let { scene.attachmentRoot(it) } ?: sceneObj
+
+        val detachedTargetIds = LinkedHashSet<UUID>()
+        val nonCofDetachIds = LinkedHashSet<UUID>()
+        val releaseIds = LinkedHashSet<UUID>()
+        releaseIds += issuingId
+        var detached = false
+
+        if (selfLocalId != null && rootObj != null && rootObj.parentId == selfLocalId && rootObj.attachmentPoint > 0) {
+            val isOptimisticallyDetached =
+                (rootObj.fullId != null && attachmentStateReconciler.isRecentlyDetached(rootObj.fullId)) ||
+                    (rootObj.attachItemId != null && attachmentStateReconciler.isRecentlyDetached(rootObj.attachItemId))
+            if (isOptimisticallyDetached) return
+            c.send(Messages.objectDetach(agentId, sessionId, listOf(rootObj.localId)))
+            detached = true
+            rootObj.fullId?.let { nonCofDetachIds += it }
+            nonCofDetachIds += issuingId
+            if (rootObj.isTemporaryOnRez) {
+                rootObj.attachItemId?.takeUnless { it == Messages.NULL_UUID }?.let { nonCofDetachIds += it }
+            } else {
+                rootObj.attachItemId?.takeUnless { it == Messages.NULL_UUID }?.let { detachedTargetIds += it }
+                rootObj.fullId?.let { detachedTargetIds += it }
+            }
+            releaseIds.addAll(attachmentRlvaGate.collectObjectIdsForSceneObject(sceneObj, rootObj))
+        } else {
+            val invItem = inv.findItem(issuingId)
+            val targetId = invItem?.let { inv.linkTargetId(it) } ?: issuingId
+            if (attachmentStateReconciler.isRecentlyDetached(targetId)) return
+            val cofItems = cofId?.let { inv.items[it].orEmpty() }.orEmpty()
+            val isInCof = cofItems.any { it.id == issuingId || it.id == targetId || (it.assetType == AT_LINK && (it.assetId == issuingId || it.assetId == targetId)) }
+            val attachedIds = attachmentStateReconciler.snapshotAttachedItemIds()
+            val isTrackedAttached = issuingId in attachedIds || targetId in attachedIds
+            if ((isInCof || isTrackedAttached) && targetId != Messages.NULL_UUID) {
+                c.send(Messages.detachAttachmentIntoInv(agentId, targetId))
+                detached = true
+                detachedTargetIds += issuingId
+                detachedTargetIds += targetId
+                releaseIds.addAll(attachmentRlvaGate.collectObjectIdsForItem(issuingId, targetId, includeNameFallback = true))
+            }
+        }
+
+        if (!detached) return
+
+        val expandedDetachedIds = if (detachedTargetIds.isNotEmpty()) {
+            expandAttachmentItemIds(detachedTargetIds)
+        } else {
+            emptySet()
+        }
+        if (expandedDetachedIds.isNotEmpty()) {
+            attachmentStateReconciler.recordDetach(expandedDetachedIds, recordOptimisticCofRemoval = cofId != null)
+        }
+        nonCofDetachIds.removeAll(expandedDetachedIds)
+        if (nonCofDetachIds.isNotEmpty()) {
+            attachmentStateReconciler.recordDetach(nonCofDetachIds, recordOptimisticCofRemoval = false)
+        }
+        for (id in releaseIds) {
+            rlva.releaseObject(id)
+        }
+        if (rlva.enabled) {
+            _rlvaRestrictions.value = rlva.activeRestrictions()
+            _rlvaVisionSphere.value = rlva.visionSphereState()
+        }
+
+        val staleLinks = if (cofId != null && expandedDetachedIds.isNotEmpty()) {
+            _inventory.value.items[cofId].orEmpty()
+                .filter { cofEntry ->
+                    cofEntry.id in expandedDetachedIds ||
+                        (cofEntry.assetType == AT_LINK && cofEntry.assetId in expandedDetachedIds)
+                }
+                .map { it.id }
+        } else {
+            emptyList()
+        }
+        val _ = runGuardedWearableLayerOrderMutation(
+            stackableOrderBySlot = emptyMap(),
+            triggerSync = true,
+            timeoutMs = rlvaCofSyncTimeoutMs,
+            swallowCofErrors = true,
+            mutateLocalState = {},
+            shouldRunCofSync = { cofId != null && staleLinks.isNotEmpty() },
+            onSkippedCofSync = {
+                syncAppearanceToGrid()
+            },
+            cofMutation = {
+                val targetCofId = cofId
+                if (targetCofId != null) {
+                    cofCoordinator.removeLinksByIds(targetCofId, staleLinks)
+                } else {
+                    false
+                }
+            },
+        )
+    }
+
+    private suspend fun dispatchRlvaQueryAttachments(
+        c: Circuit,
+        eff: RlvaEffect.QueryAttachments,
+    ) {
+        val reply = withOutfitMutationLock {
+            val wornPoints = wornAttachmentPointsSnapshot()
+            RlvaEngine.formatGetAttachReply(wornPoints, eff.pointName)
+        }
+        c.send(Messages.chatFromViewer(agentId, sessionId, reply, 1, eff.channel))
+    }
+
+    private suspend fun dispatchRlvaQueryOutfit(
+        c: Circuit,
+        eff: RlvaEffect.QueryOutfit,
+    ) {
+        val reply = withOutfitMutationLock {
+            if (!isConnectedForOutfitAction()) return@withOutfitMutationLock null
+            val _ = awaitWearablesSyncedFromServer()
+            if (!isConnectedForOutfitAction()) return@withOutfitMutationLock null
+            val wornTypes = wornWearables.value.filterValues { it.isNotEmpty() }.keys
+            RlvaEngine.formatGetOutfitReply(wornTypes, eff.layerName)
+        } ?: return
+        c.send(Messages.chatFromViewer(agentId, sessionId, reply, 1, eff.channel))
+    }
+
+    private fun wornAttachmentPointsSnapshot(): Set<Int> {
+        val points = HashSet<Int>()
+        val selfId = agentIdBacking ?: return points
+        val selfLocalId = scene.findByFullId(selfId)?.localId
+        val detachedSceneAttachItemIds = HashSet<UUID>()
+        if (selfLocalId != null) {
+            for (obj in scene.wornHudCandidates(selfLocalId)) {
+                if (obj.parentId == selfLocalId && obj.attachmentPoint in 1..RlvaEngine.MAX_ATTACHMENT_POINT_ID) {
+                    val isOptimisticallyDetached =
+                        (obj.fullId != null && attachmentStateReconciler.isRecentlyDetached(obj.fullId)) ||
+                            (obj.attachItemId != null && attachmentStateReconciler.isRecentlyDetached(obj.attachItemId))
+                    if (isOptimisticallyDetached) {
+                        obj.attachItemId?.let { detachedSceneAttachItemIds += it }
+                    } else {
+                        points += obj.attachmentPoint
+                    }
+                }
+            }
+            for (obj in scene.bodyAttachmentsOf(selfLocalId)) {
+                if (obj.parentId == selfLocalId && obj.attachmentPoint in 1..RlvaEngine.MAX_ATTACHMENT_POINT_ID) {
+                    val isOptimisticallyDetached =
+                        (obj.fullId != null && attachmentStateReconciler.isRecentlyDetached(obj.fullId)) ||
+                            (obj.attachItemId != null && attachmentStateReconciler.isRecentlyDetached(obj.attachItemId))
+                    if (isOptimisticallyDetached) {
+                        obj.attachItemId?.let { detachedSceneAttachItemIds += it }
+                    } else {
+                        points += obj.attachmentPoint
+                    }
+                }
+            }
+        }
+        for (itemId in attachmentStateReconciler.snapshotAttachedItemIds()) {
+            if (itemId in detachedSceneAttachItemIds || attachmentStateReconciler.isRecentlyDetached(itemId)) continue
+            val pt = attachmentStateReconciler.resolvePointId(itemId, scene, selfId)
+            if (pt != null && pt in 1..RlvaEngine.MAX_ATTACHMENT_POINT_ID) {
+                points += pt
+            }
+        }
+        return points
     }
 
     private data class PendingSitRequest(
@@ -13313,13 +14593,17 @@ class ViewerSession(
                 val priorRequest = pendingSitRequest
                 val priorOffset = priorRequest?.offset ?: Vec3.ZERO
                 val isRlvaForced = priorRequest?.rlvaForced == true
-                if (_isSeated.value) {
+                val parented = scene.findByFullId(agentId)?.let { it.parentId != 0L } == true
+                if (_isSeated.value || parented) {
                     if (!isRlvaForced && !rlva.canUnsit()) {
                         pendingSitRequest = null
                         _notices.tryEmit(ViewerNotice.Error("Standing up is restricted by RLVa", typedReason = SessionNoticeReason.RlvaStandingUpRestricted))
                         return
                     }
-                    val _ = standUpInternal()
+                    val triggeredStandTeleport = standUpInternal()
+                    if (triggeredStandTeleport) {
+                        return
+                    }
                 }
                 pendingSitRequest = PendingSitRequest(
                     targetId = m.targetId,
@@ -13539,7 +14823,8 @@ class ViewerSession(
             _notices.tryEmit(ViewerNotice.Error("Object is too far to sit (RLVa limit: %.1f m)".format(maxSit), typedReason = SessionNoticeReason.RlvaSitDistanceExceeded(maxSit)))
             return false
         }
-        if (_isSeated.value && !rlva.canUnsit()) {
+        val parented = scene.findByFullId(agentId)?.let { it.parentId != 0L } == true
+        if ((_isSeated.value || parented) && !rlva.canUnsit()) {
             _notices.tryEmit(ViewerNotice.Error("Standing up is restricted by RLVa", typedReason = SessionNoticeReason.RlvaStandingUpRestricted))
             return false
         }
@@ -14443,7 +15728,7 @@ class ViewerSession(
     }
 
     private fun allWornWearables(
-        map: Map<WearableType, List<WornWearable>> = _wornWearables.value,
+        map: Map<WearableType, List<WornWearable>> = wornWearables.value,
     ): Sequence<WornWearable> = map.values.asSequence().flatten()
 
     /**
@@ -14504,7 +15789,7 @@ class ViewerSession(
     private fun sendAgentSetAppearance(visualParams: ByteArray? = null) {
         val c = circuit ?: return
         val appearance = scene.avatarAppearance(selfId)
-        val existingParams = appearance?.visualParams
+        val existingParams = appearance?.persistedVisualParams
         val params = when {
             visualParams != null && visualParams.isNotEmpty() -> visualParams
             existingParams != null && existingParams.isNotEmpty() -> existingParams
@@ -14548,6 +15833,10 @@ class ViewerSession(
         }
     }
 
+    private fun hasActiveAppearanceSaveOrLegacyBake(): Boolean = uiAppearanceSaveJob.get() != null ||
+        appearanceSaveJob.get() != null ||
+        appearanceBakeJob.get() != null
+
     /**
      * Execute an appearance save workflow in this session's coroutine scope so UI navigation or
      * sheet dismissal does not cancel in-flight grid uploads or bakes, while session disconnect
@@ -14573,6 +15862,7 @@ class ViewerSession(
         }
         val prev = uiAppearanceSaveJob.getAndSet(job)
         updateAppearanceSaveActive()
+        appearanceBakeCoordinator.cancelPendingBackgroundBake()
         prev?.cancel()
         val _ = job.start()
         return job
@@ -14595,6 +15885,7 @@ class ViewerSession(
             try {
                 appearanceSaveMutex.withLock {
                     currentCoroutineContext().ensureActive()
+                    appearanceBakeCoordinator.cancelPendingBackgroundBake()
                     block(markTerminalState)
                 }
             } finally {
@@ -14610,6 +15901,7 @@ class ViewerSession(
         }
         val prev = appearanceSaveJob.getAndSet(deferred)
         updateAppearanceSaveActive()
+        appearanceBakeCoordinator.cancelPendingBackgroundBake()
         prev?.cancel()
         val _ = deferred.start()
         return deferred.await()
@@ -14619,20 +15911,67 @@ class ViewerSession(
         profile: GridCapabilityProfile,
         inlineFeatures: Map<String, Any?>?,
     ) {
-        refreshAccountMaturityCapability(profile.capabilities)
-        refreshExperienceCapabilities(profile.capabilities)
+        // Publish the capability map BEFORE the derived capability flags
+        // (account maturity, Experiences). Flag observers such as
+        // ExperiencesScreen's lazy sync react to `capabilitiesAvailable`
+        // by immediately calling refreshAgentExperiences(), which reads
+        // `_capabilities`; flag-first ordering let that call observe an
+        // empty map, return success as "unsupported", and clobber
+        // `capabilitiesAvailable` back to false with no later publish to
+        // restore it (Publish #691 ExperiencePermissionTest failure).
+        // Do not reorder.
         _gridCapabilityProfile.value = profile
         _capabilities.value = profile.capabilities
+        refreshAccountMaturityCapability(profile.capabilities)
+        refreshExperienceCapabilities(profile.capabilities)
         configureRegionAppearanceSsa(profile.capabilities, inlineFeatures)
+    }
+
+    /**
+     * Returns the active capability map, first waiting for the current region's
+     * capabilities to settle when connected, settlement is still pending, and any
+     * of [required] is not yet present. Without this, a refresh issued during
+     * initial capability fetch or a region transition (caps cleared, seed fetch
+     * in flight) mistook "not settled yet" for "grid does not advertise these
+     * capabilities" and returned success without fetching anything. The wait
+     * also ends if the session leaves [ConnectionState.CONNECTED] so teardown
+     * or logout never leaves a caller suspended; callers re-check state after.
+     */
+    private suspend fun awaitSettledCapabilities(required: List<String>): Map<String, String> {
+        if (_state.value == ConnectionState.CONNECTED &&
+            !_capabilitiesSettled.value &&
+            required.any { _capabilities.value[it].isNullOrBlank() }
+        ) {
+            combine(_capabilitiesSettled, _state) { settled, state ->
+                settled || state != ConnectionState.CONNECTED
+            }.first { it }
+        }
+        return _capabilities.value
     }
 
     private fun refreshExperienceCapabilities(caps: Map<String, String>) {
         val hasAgentExperiences = !caps["AgentExperiences"].isNullOrBlank()
         val hasUpdateAgentExperiences = !caps["UpdateAgentExperiences"].isNullOrBlank()
+        val hasGetExperienceInfo = !caps["GetExperienceInfo"].isNullOrBlank()
+        val hasRegionExperiences = !caps["RegionExperiences"].isNullOrBlank()
+        val hasFindByName = !caps["FindExperienceByName"].isNullOrBlank()
+        val hasParcelExperienceSupport = hasRegionExperiences || hasGetExperienceInfo || hasAgentExperiences
         _agentExperiences.update {
             it.copy(
                 capabilitiesAvailable = hasAgentExperiences && hasUpdateAgentExperiences,
                 canManage = hasUpdateAgentExperiences,
+            )
+        }
+        _parcelExperiences.update {
+            it.copy(
+                capabilitiesAvailable = hasParcelExperienceSupport,
+                findByNameAvailable = hasFindByName,
+            )
+        }
+        _regionExperiences.update {
+            it.copy(
+                capabilitiesAvailable = hasRegionExperiences,
+                findByNameAvailable = hasFindByName,
             )
         }
     }
@@ -14778,7 +16117,7 @@ class ViewerSession(
         }
         val hasUploadCap = !_capabilities.value["UploadBakedTexture"].isNullOrBlank() ||
             secureSessionId != Messages.NULL_UUID
-        if (_wornWearables.value.isEmpty() && (forcedRebakeIndices.isEmpty() || !hasUploadCap)) {
+        if (wornWearables.value.isEmpty() && (forcedRebakeIndices.isEmpty() || !hasUploadCap)) {
             appearanceBakeJob.getAndSet(null)?.cancel()
             sendAgentSetAppearance()
             return
@@ -14808,9 +16147,9 @@ class ViewerSession(
     ) {
         val c = circuit ?: return
         if (_state.value != ConnectionState.CONNECTED) return
-        val wearablesSnapshot = HashMap(_wornWearables.value)
+        val wearablesSnapshot = HashMap(wornWearables.value)
         val appearance = scene.avatarAppearance(selfId)
-        val existingParams = appearance?.visualParams
+        val existingParams = appearance?.persistedVisualParams
         val params = when {
             visualParamsOverride != null && visualParamsOverride.isNotEmpty() -> visualParamsOverride.copyOf()
             existingParams != null && existingParams.isNotEmpty() -> existingParams.copyOf()
@@ -15797,15 +17136,19 @@ class ViewerSession(
         .sortedBy { it.key.code }
         .flatMap { it.value }
 
-    private fun transmitWornWearables(wearablesMap: Map<WearableType, List<WornWearable>>) {
-        if (!wearablesSyncedFromServer) return
-        val c = circuit ?: return
+    /**
+     * Enqueues `AgentIsNowWearing` (and `AgentWearablesRequest` if any worn item lacks an asset ID).
+     * Invoked exclusively from [WornWearablesStore.mutate] / [WornWearablesStore.updateAndTransmit]
+     * while `wearablesSyncLock` is held so outgoing wire packets match commit order.
+     */
+    private fun sendWornWearablesLocked(wearablesMap: Map<WearableType, List<WornWearable>>): Boolean {
+        val c = circuit ?: return false
         val list = flattenWornWearables(wearablesMap).take(WearableType.MAX_WORN_WEARABLES)
-        wearableSerial.getAndIncrement()
         c.send(Messages.agentIsNowWearing(agentId, sessionId, list.map { it.itemId to it.wearableType.code }, includeAllSlots = true))
         if (list.any { it.assetId == Messages.NULL_UUID }) {
             c.send(Messages.agentWearablesRequest(agentId, sessionId))
         }
+        return true
     }
 
     /**
@@ -16212,53 +17555,53 @@ class ViewerSession(
             }
         }
         val effectiveReplace = replace || !slot.allowsMultipleLayers
-        val current = _wornWearables.value
-        val existingList = current[slot].orEmpty()
-        val replacedIds = if (effectiveReplace) {
-            existingList.map { it.itemId }.filter { it != resolved.id }.toSet()
-        } else {
-            emptySet()
-        }
-        val layerName = slot.rlvaName
-        if (!rlva.canAddOutfit(layerName) || (replacedIds.isNotEmpty() && !rlva.canRemoveOutfit(layerName))) {
-            val msg = "Outfit changes are restricted by RLVa"
-            _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaOutfitRestricted))
-            return OutfitActionResult.BlockedByRlva(msg)
-        }
-        val resolvedAssetId = resolved.assetId?.takeUnless { it == Messages.NULL_UUID }
-        val matchingExisting = existingList.firstOrNull { it.itemId == resolved.id }
-        val effectiveAssetId = resolvedAssetId
-            ?: matchingExisting?.assetId?.takeUnless { it == Messages.NULL_UUID }
-        if (effectiveAssetId == null) {
-            val msg = "Could not load linked item \"${resolved.name}\""
-            _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.LinkedItemLoadFailed(resolved.name)))
-            requestAgentWearables()
-            return OutfitActionResult.Failed(msg)
-        }
-        if (!wearablesSyncedFromServer) {
-            if (wearablesRequestSent.compareAndSet(false, true)) {
-                circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
-            }
-            val msg = "Syncing current wearables from server; try again in a moment"
-            _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.WearablesSyncingFromServer))
-            return OutfitActionResult.Failed(msg)
-        }
-        val alreadyInSlot = existingList.any { it.itemId == resolved.id }
-        val currentTotal = current.values.sumOf { it.size }
-        val newTotal = currentTotal - replacedIds.size + if (alreadyInSlot) 0 else 1
-        if (newTotal > WearableType.MAX_WORN_WEARABLES) {
-            val msg = "Cannot wear more than ${WearableType.MAX_WORN_WEARABLES} wearables at once"
-            val _ = _notices.tryEmit(
-                ViewerNotice.Error(
-                    text = msg,
-                    typedReason = SessionNoticeReason.MaxWornWearablesExceeded(WearableType.MAX_WORN_WEARABLES),
-                    expectedUserError = true,
-                ),
-            )
-            return OutfitActionResult.Failed(msg)
-        }
         val inv = _inventory.value
         if (inv.isLibraryItem(resolved)) {
+            val current = wornWearables.value
+            val existingList = current[slot].orEmpty()
+            val replacedIds = if (effectiveReplace) {
+                existingList.map { it.itemId }.filter { it != resolved.id }.toSet()
+            } else {
+                emptySet()
+            }
+            val layerName = slot.rlvaName
+            if (!rlva.canAddOutfit(layerName) || (replacedIds.isNotEmpty() && !rlva.canRemoveOutfit(layerName))) {
+                val msg = "Outfit changes are restricted by RLVa"
+                _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaOutfitRestricted))
+                return OutfitActionResult.BlockedByRlva(msg)
+            }
+            val resolvedAssetId = resolved.assetId?.takeUnless { it == Messages.NULL_UUID }
+            val matchingExisting = existingList.firstOrNull { it.itemId == resolved.id }
+            val effectiveAssetId = resolvedAssetId
+                ?: matchingExisting?.assetId?.takeUnless { it == Messages.NULL_UUID }
+            if (effectiveAssetId == null) {
+                val msg = "Could not load linked item \"${resolved.name}\""
+                _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.LinkedItemLoadFailed(resolved.name)))
+                requestAgentWearables()
+                return OutfitActionResult.Failed(msg)
+            }
+            if (!wornWearablesStore.isSyncedFromServer) {
+                if (wearablesRequestSent.compareAndSet(false, true)) {
+                    circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
+                }
+                val msg = "Syncing current wearables from server; try again in a moment"
+                _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.WearablesSyncingFromServer))
+                return OutfitActionResult.Failed(msg)
+            }
+            val alreadyInSlot = existingList.any { it.itemId == resolved.id }
+            val currentTotal = current.values.sumOf { it.size }
+            val newTotal = currentTotal - replacedIds.size + if (alreadyInSlot) 0 else 1
+            if (newTotal > WearableType.MAX_WORN_WEARABLES) {
+                val msg = "Cannot wear more than ${WearableType.MAX_WORN_WEARABLES} wearables at once"
+                val _ = _notices.tryEmit(
+                    ViewerNotice.Error(
+                        text = msg,
+                        typedReason = SessionNoticeReason.MaxWornWearablesExceeded(WearableType.MAX_WORN_WEARABLES),
+                        expectedUserError = true,
+                    ),
+                )
+                return OutfitActionResult.Failed(msg)
+            }
             if (resolved.isLink) {
                 val msg = "Cannot copy inventory link \"${resolved.name}\"."
                 _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.CannotCopyInventoryLink(resolved.name)))
@@ -16309,43 +17652,106 @@ class ViewerSession(
             system(statusText)
             return OutfitActionResult.Success(itemCount = 1, detail = statusText)
         }
-        val newWorn = WornWearable(
-            wearableType = slot,
-            itemId = resolved.id,
-            assetId = effectiveAssetId,
-            name = resolved.name.ifBlank { slot.label },
-        )
-        val updated = LinkedHashMap(current)
-        updated[slot] = if (effectiveReplace) {
-            listOf(newWorn)
-        } else if (alreadyInSlot) {
-            existingList.map { if (it.itemId == resolved.id) newWorn else it }
-        } else {
-            existingList + newWorn
-        }
-        val updatedSlotLayers = updated[slot].orEmpty()
-        val slotOrderDescriptions = if (slot.allowsMultipleLayers) {
-            WearableLayerOrderPlanner.plan(mapOf(slot to updatedSlotLayers)).descriptionsByTargetId
-        } else {
-            emptyMap()
-        }
-        val stackableOrderBySlot = buildStackableOrderBySlot(updated, setOf(slot))
+
+        var committedReplacedIds: Set<UUID> = emptySet()
+        var committedOrderDescriptions: Map<UUID, String> = emptyMap()
+        var committedStackableOrder: Map<WearableType, List<UUID>> = emptyMap()
+        var failureResult: OutfitActionResult? = null
+        var noticeToEmit: ViewerNotice? = null
+        var requestWearablesAfterLock = false
+        var sendInitialWearablesRequestAfterLock = false
         enqueueGuardedWearableLayerOrderMutation(
-            stackableOrderBySlot = stackableOrderBySlot,
+            guardLayerOrder = slot.allowsMultipleLayers,
             triggerSync = true,
             mutateLocalState = {
-                _wornWearables.value = updated
-                resetAppearanceEditingDirty()
-                transmitWornWearables(updated)
+                wornWearablesStore.mutate(transmit = ::sendWornWearablesLocked) { current, syncedFromServer ->
+                    val existingList = current[slot].orEmpty()
+                    val replacedIds = if (effectiveReplace) {
+                        existingList.map { it.itemId }.filter { it != resolved.id }.toSet()
+                    } else {
+                        emptySet()
+                    }
+                    val layerName = slot.rlvaName
+                    if (!rlva.canAddOutfit(layerName) || (replacedIds.isNotEmpty() && !rlva.canRemoveOutfit(layerName))) {
+                        val msg = "Outfit changes are restricted by RLVa"
+                        noticeToEmit = ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaOutfitRestricted)
+                        failureResult = OutfitActionResult.BlockedByRlva(msg)
+                        return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+                    }
+                    val resolvedAssetId = resolved.assetId?.takeUnless { it == Messages.NULL_UUID }
+                    val matchingExisting = existingList.firstOrNull { it.itemId == resolved.id }
+                    val effectiveAssetId = resolvedAssetId
+                        ?: matchingExisting?.assetId?.takeUnless { it == Messages.NULL_UUID }
+                    if (effectiveAssetId == null) {
+                        val msg = "Could not load linked item \"${resolved.name}\""
+                        noticeToEmit = ViewerNotice.Error(msg, typedReason = SessionNoticeReason.LinkedItemLoadFailed(resolved.name))
+                        requestWearablesAfterLock = true
+                        failureResult = OutfitActionResult.Failed(msg)
+                        return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+                    }
+                    if (!syncedFromServer) {
+                        val msg = "Syncing current wearables from server; try again in a moment"
+                        noticeToEmit = ViewerNotice.Error(msg, typedReason = SessionNoticeReason.WearablesSyncingFromServer)
+                        sendInitialWearablesRequestAfterLock = true
+                        failureResult = OutfitActionResult.Failed(msg)
+                        return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+                    }
+                    val alreadyInSlot = existingList.any { it.itemId == resolved.id }
+                    val currentTotal = current.values.sumOf { it.size }
+                    val newTotal = currentTotal - replacedIds.size + if (alreadyInSlot) 0 else 1
+                    if (newTotal > WearableType.MAX_WORN_WEARABLES) {
+                        val msg = "Cannot wear more than ${WearableType.MAX_WORN_WEARABLES} wearables at once"
+                        noticeToEmit = ViewerNotice.Error(
+                            text = msg,
+                            typedReason = SessionNoticeReason.MaxWornWearablesExceeded(WearableType.MAX_WORN_WEARABLES),
+                            expectedUserError = true,
+                        )
+                        failureResult = OutfitActionResult.Failed(msg)
+                        return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+                    }
+                    val newWorn = WornWearable(
+                        wearableType = slot,
+                        itemId = resolved.id,
+                        assetId = effectiveAssetId,
+                        name = resolved.name.ifBlank { slot.label },
+                    )
+                    val updated = LinkedHashMap(current)
+                    updated[slot] = if (effectiveReplace) {
+                        listOf(newWorn)
+                    } else if (alreadyInSlot) {
+                        existingList.map { if (it.itemId == resolved.id) newWorn else it }
+                    } else {
+                        existingList + newWorn
+                    }
+                    val updatedSlotLayers = updated[slot].orEmpty()
+                    committedReplacedIds = replacedIds
+                    committedOrderDescriptions = if (slot.allowsMultipleLayers) {
+                        WearableLayerOrderPlanner.plan(mapOf(slot to updatedSlotLayers)).descriptionsByTargetId
+                    } else {
+                        emptyMap()
+                    }
+                    committedStackableOrder = buildStackableOrderBySlot(updated, setOf(slot))
+                    resetAppearanceEditingDirty()
+                    WornWearablesStore.MutationDecision(updated, Unit, commit = true, transmit = true)
+                }
             },
+            shouldEnqueueCofSync = { failureResult == null },
             cofMutation = {
                 cofCoordinator.syncAddItems(
                     itemsToLink = listOf(resolved),
-                    replacedItemIds = replacedIds,
-                    wearableOrderDescriptions = slotOrderDescriptions,
+                    replacedItemIds = committedReplacedIds,
+                    wearableOrderDescriptions = committedOrderDescriptions,
                 )
             },
+            resolveStackableOrderAfterMutation = { committedStackableOrder },
         )
+        noticeToEmit?.let { val _ = _notices.tryEmit(it) }
+        if (requestWearablesAfterLock) {
+            requestAgentWearables()
+        } else if (sendInitialWearablesRequestAfterLock && wearablesRequestSent.compareAndSet(false, true)) {
+            circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
+        }
+        failureResult?.let { return it }
         system("Wearing ${resolved.name} (${slot.label})")
         return OutfitActionResult.Success(itemCount = 1, detail = "Wearing ${resolved.name} (${slot.label})")
     }
@@ -16383,15 +17789,16 @@ class ViewerSession(
             _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaRemoveWearableRestricted(wearableType)))
             return OutfitActionResult.BlockedByRlva(msg)
         }
-        val current = _wornWearables.value
-        val existingList = current[wearableType].orEmpty()
-        if (existingList.isEmpty()) {
-            return OutfitActionResult.NotWorn("${wearableType.label} is not currently worn.")
-        }
-        val updated = LinkedHashMap(current)
-        updated.remove(wearableType)
-        _wornWearables.value = updated
-        transmitWornWearables(updated)
+        val existingList = wornWearablesStore.mutate(transmit = ::sendWornWearablesLocked) { current, _ ->
+            val layers = current[wearableType].orEmpty()
+            if (layers.isEmpty()) {
+                WornWearablesStore.MutationDecision(current, null, commit = false, transmit = false)
+            } else {
+                val updated = LinkedHashMap(current)
+                updated.remove(wearableType)
+                WornWearablesStore.MutationDecision(updated, layers, commit = true, transmit = true)
+            }
+        } ?: return OutfitActionResult.NotWorn("${wearableType.label} is not currently worn.")
         val cofId = currentOutfitFolderId()
         val removedIds = existingList.map { it.itemId }.toSet()
         appearanceBakeCoordinator.enqueueCofMutationAndSync(triggerSync = true) {
@@ -16432,24 +17839,32 @@ class ViewerSession(
         }
         val inv = _inventory.value
         val unwrappedId = inv.findItem(itemId)?.let { inv.linkTargetId(it) }
-        val current = _wornWearables.value
-        val matched = current.entries.firstNotNullOfOrNull { (slot, layers) ->
-            layers.firstOrNull { it.itemId == itemId }?.let { slot to it }
-        } ?: unwrappedId?.let { target ->
-            current.entries.firstNotNullOfOrNull { (slot, layers) ->
-                layers.firstOrNull { it.itemId == target }?.let { slot to it }
-            }
-        }
-        if (matched != null) {
+        var matchedSlot: WearableType? = null
+        var matchedTargetWearable: WornWearable? = null
+        var matchedStackableOrder: Map<WearableType, List<UUID>> = emptyMap()
+        var earlyFailure: OutfitActionResult? = null
+        var noticeToEmit: ViewerNotice? = null
+        var mutationToken: Any? = null
+        val committedMatched = wornWearablesStore.mutate(transmit = ::sendWornWearablesLocked) { current, _ ->
+            val matched = current.entries.firstNotNullOfOrNull { (slot, layers) ->
+                layers.firstOrNull { it.itemId == itemId }?.let { slot to it }
+            } ?: unwrappedId?.let { target ->
+                current.entries.firstNotNullOfOrNull { (slot, layers) ->
+                    layers.firstOrNull { it.itemId == target }?.let { slot to it }
+                }
+            } ?: return@mutate WornWearablesStore.MutationDecision(current, false, commit = false, transmit = false)
+
             val (slot, targetWearable) = matched
             if (slot.isBodyPart) {
-                _notices.tryEmit(ViewerNotice.Error("Cannot remove required body part (${slot.label}) without a replacement", typedReason = SessionNoticeReason.CannotRemoveRequiredBodyPart(slot)))
-                return OutfitActionResult.MandatoryBodyPart(slot)
+                noticeToEmit = ViewerNotice.Error("Cannot remove required body part (${slot.label}) without a replacement", typedReason = SessionNoticeReason.CannotRemoveRequiredBodyPart(slot))
+                earlyFailure = OutfitActionResult.MandatoryBodyPart(slot)
+                return@mutate WornWearablesStore.MutationDecision(current, false, commit = false, transmit = false)
             }
             if (!rlva.canRemoveOutfit(slot.rlvaName)) {
                 val msg = "Removing ${slot.label} is restricted by RLVa"
-                _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaRemoveWearableRestricted(slot)))
-                return OutfitActionResult.BlockedByRlva(msg)
+                noticeToEmit = ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaRemoveWearableRestricted(slot))
+                earlyFailure = OutfitActionResult.BlockedByRlva(msg)
+                return@mutate WornWearablesStore.MutationDecision(current, false, commit = false, transmit = false)
             }
             val remaining = current[slot].orEmpty().filterNot { it.itemId == targetWearable.itemId }
             val updated = LinkedHashMap(current)
@@ -16458,24 +17873,49 @@ class ViewerSession(
             } else {
                 updated[slot] = remaining
             }
+            val stackableOrderBySlot = buildStackableOrderBySlot(updated, setOf(slot))
+            if (stackableOrderBySlot.isNotEmpty()) {
+                val token = Any()
+                val _ = pendingLayerOrderMutations.add(token)
+                mutationToken = token
+            }
+            matchedSlot = slot
+            matchedTargetWearable = targetWearable
+            matchedStackableOrder = stackableOrderBySlot
+            WornWearablesStore.MutationDecision(updated, true, commit = true, transmit = true)
+        }
+        noticeToEmit?.let { val _ = _notices.tryEmit(it) }
+        earlyFailure?.let { return it }
+        if (committedMatched) {
+            val slot = matchedSlot!!
+            val targetWearable = matchedTargetWearable!!
             val cofId = currentOutfitFolderId()
             val targetIds = setOfNotNull(itemId, targetWearable.itemId, unwrappedId)
-            val stackableOrderBySlot = buildStackableOrderBySlot(updated, setOf(slot))
-            enqueueGuardedWearableLayerOrderMutation(
-                stackableOrderBySlot = stackableOrderBySlot,
-                triggerSync = true,
-                mutateLocalState = {
-                    _wornWearables.value = updated
-                    transmitWornWearables(updated)
-                },
-                cofMutation = {
-                    if (cofId != null) {
-                        cofCoordinator.removeLinksMatching(cofId, targetIds)
-                    } else {
-                        false
+            val token = mutationToken
+            var handedOffToCofSync = false
+            try {
+                appearanceBakeCoordinator.enqueueCofMutationAndSync(triggerSync = true) {
+                    try {
+                        val shouldSyncOrder = if (cofId != null) {
+                            cofCoordinator.removeLinksMatching(cofId, targetIds)
+                        } else {
+                            false
+                        }
+                        if (shouldSyncOrder && matchedStackableOrder.isNotEmpty()) {
+                            val _ = syncStackableLayerOrders(matchedStackableOrder)
+                        }
+                    } finally {
+                        if (token != null) {
+                            releaseWearableLayerOrderMutation(token)
+                        }
                     }
-                },
-            )
+                }
+                handedOffToCofSync = true
+            } finally {
+                if (token != null && !handedOffToCofSync) {
+                    releaseWearableLayerOrderMutation(token)
+                }
+            }
             val displayName = targetWearable.name.ifBlank { slot.label }
             system("Took off $displayName")
             return OutfitActionResult.Success(itemCount = 1, detail = "Took off $displayName")
@@ -16557,107 +17997,146 @@ class ViewerSession(
         }
         val inv = _inventory.value
         val unwrappedId = inv.findItem(itemId)?.let { inv.linkTargetId(it) }
-        val current = _wornWearables.value
         val cofId = currentOutfitFolderId()
         val cofItems = cofId?.let { inv.items[it] }.orEmpty()
 
-        val liveMatch = current.entries.firstNotNullOfOrNull { (slot, layers) ->
-            layers.firstOrNull { it.itemId == itemId }?.let { slot to it.itemId }
-        } ?: unwrappedId?.let { target ->
-            current.entries.firstNotNullOfOrNull { (slot, layers) ->
-                layers.firstOrNull { it.itemId == target }?.let { slot to it.itemId }
-            }
-        }
-        val matched = liveMatch ?: cofItems.firstNotNullOfOrNull { entry ->
-            if (entry.assetType != AT_LINK || entry.assetId == null || entry.id == entry.assetId) {
-                return@firstNotNullOfOrNull null
-            }
-            if (!isWearableItem(entry, inv)) return@firstNotNullOfOrNull null
-            val entrySlot = resolveWearableSlot(entry, inv) ?: return@firstNotNullOfOrNull null
-            val entryTargetId = inv.linkTargetId(entry)
-            if (entry.id == itemId || entry.assetId == itemId || entryTargetId == itemId ||
-                (unwrappedId != null && (entry.assetId == unwrappedId || entryTargetId == unwrappedId))
-            ) {
-                entrySlot to entryTargetId
-            } else {
-                null
-            }
-        } ?: return OutfitActionResult.NotWorn("Wearable layer is not currently worn.")
-
-        val (slot, targetItemId) = matched
-        val layers = ArrayList<WornWearable>(current[slot].orEmpty())
-        val knownItemIds = HashSet<UUID>(layers.size + cofItems.size)
-        for (slotLayers in current.values) {
-            for (worn in slotLayers) {
-                val _ = knownItemIds.add(worn.itemId)
-            }
-        }
-        if (cofItems.isNotEmpty()) {
-            val cofSlotEntries = ArrayList<InventoryItem>()
-            for (entry in cofItems) {
-                if (entry.assetType != AT_LINK || entry.assetId == null || entry.id == entry.assetId) continue
-                if (!isWearableItem(entry, inv)) continue
-                if (resolveWearableSlot(entry, inv) != slot) continue
-                val entryTargetId = inv.linkTargetId(entry)
-                if (entryTargetId in knownItemIds || entry.id in knownItemIds) continue
-                val _ = cofSlotEntries.add(entry)
-            }
-            val orderedCofEntries = WearableLayerOrderCodec.sortBySlotOrder(
-                entries = cofSlotEntries,
-                slotOf = { slot },
-                descriptionOf = { it.description },
-            )
-            for (entry in orderedCofEntries) {
-                val entryTargetId = inv.linkTargetId(entry)
-                if (entryTargetId in knownItemIds || entry.id in knownItemIds) continue
-                val resolved = inv.resolveItem(entry)
-                val resolvedName = resolved.name.ifBlank { entry.name }.ifBlank { slot.label }
-                val wearableAssetId = if (resolved.isLink) Messages.NULL_UUID else (resolved.assetId ?: Messages.NULL_UUID)
-                val _ = knownItemIds.add(entryTargetId)
-                val _ = layers.add(
-                    WornWearable(
-                        wearableType = slot,
-                        itemId = entryTargetId,
-                        assetId = wearableAssetId,
-                        name = resolvedName,
-                    ),
-                )
-            }
-        }
-        val index = layers.indexOfFirst { it.itemId == targetItemId }
-        if (index < 0) {
-            return OutfitActionResult.NotWorn("Wearable layer is not currently worn.")
-        }
-        if (!slot.allowsMultipleLayers || layers.size < 2) {
-            return OutfitActionResult.Failed("${slot.label} cannot be reordered without multiple worn layers.")
-        }
-        val targetIndex = (index + delta).coerceIn(0, layers.lastIndex)
-        if (targetIndex == index) {
-            val edge = if (delta > 0) "top" else "bottom"
-            return OutfitActionResult.Failed("Layer is already at the $edge of ${slot.label}.")
-        }
-        if (!rlva.canModifyOutfit() || !rlva.canAddOutfit(slot.rlvaName) || !rlva.canRemoveOutfit(slot.rlvaName)) {
-            val detail = "Reordering ${slot.label} layers is restricted by RLVa"
-            _notices.tryEmit(ViewerNotice.Error(detail, typedReason = SessionNoticeReason.RlvaReorderWearableRestricted(slot)))
-            return OutfitActionResult.BlockedByRlva(detail)
-        }
-        val reordered = layers.toMutableList()
-        val moved = reordered.removeAt(index)
-        reordered.add(targetIndex, moved)
-        val updated = LinkedHashMap(current)
-        updated[slot] = reordered
-        val stackableOrderBySlot = buildStackableOrderBySlot(updated, setOf(slot))
-        enqueueGuardedWearableLayerOrderMutation(
-            stackableOrderBySlot = stackableOrderBySlot,
-            triggerSync = true,
-            mutateLocalState = {
-                if (wearablesSyncedFromServer) {
-                    _wornWearables.value = updated
-                    transmitWornWearables(updated)
+        var movedSlot: WearableType? = null
+        var committedStackableOrder: Map<WearableType, List<UUID>> = emptyMap()
+        var failureResult: OutfitActionResult? = null
+        var noticeToEmit: ViewerNotice? = null
+        var mutationToken: Any? = null
+        wornWearablesStore.mutate(transmit = ::sendWornWearablesLocked) { current, syncedFromServer ->
+            val liveMatch = current.entries.firstNotNullOfOrNull { (slot, layers) ->
+                layers.firstOrNull { it.itemId == itemId }?.let { slot to it.itemId }
+            } ?: unwrappedId?.let { target ->
+                current.entries.firstNotNullOfOrNull { (slot, layers) ->
+                    layers.firstOrNull { it.itemId == target }?.let { slot to it.itemId }
                 }
-            },
-            cofMutation = { true },
-        )
+            }
+            val matched = liveMatch ?: cofItems.firstNotNullOfOrNull { entry ->
+                if (entry.assetType != AT_LINK || entry.assetId == null || entry.id == entry.assetId) {
+                    return@firstNotNullOfOrNull null
+                }
+                if (!isWearableItem(entry, inv)) return@firstNotNullOfOrNull null
+                val entrySlot = resolveWearableSlot(entry, inv) ?: return@firstNotNullOfOrNull null
+                val entryTargetId = inv.linkTargetId(entry)
+                if (entry.id == itemId || entry.assetId == itemId || entryTargetId == itemId ||
+                    (unwrappedId != null && (entry.assetId == unwrappedId || entryTargetId == unwrappedId))
+                ) {
+                    entrySlot to entryTargetId
+                } else {
+                    null
+                }
+            }
+            if (matched == null) {
+                failureResult = OutfitActionResult.NotWorn("Wearable layer is not currently worn.")
+                return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+            }
+
+            val (slot, targetItemId) = matched
+            val layers = ArrayList<WornWearable>(current[slot].orEmpty())
+            val knownItemIds = HashSet<UUID>(layers.size + cofItems.size)
+            for (slotLayers in current.values) {
+                for (worn in slotLayers) {
+                    val _ = knownItemIds.add(worn.itemId)
+                }
+            }
+            if (cofItems.isNotEmpty()) {
+                val cofSlotEntries = ArrayList<InventoryItem>()
+                for (entry in cofItems) {
+                    if (entry.assetType != AT_LINK || entry.assetId == null || entry.id == entry.assetId) continue
+                    if (!isWearableItem(entry, inv)) continue
+                    if (resolveWearableSlot(entry, inv) != slot) continue
+                    val entryTargetId = inv.linkTargetId(entry)
+                    if (entryTargetId in knownItemIds || entry.id in knownItemIds) continue
+                    val _ = cofSlotEntries.add(entry)
+                }
+                val orderedCofEntries = WearableLayerOrderCodec.sortBySlotOrder(
+                    entries = cofSlotEntries,
+                    slotOf = { slot },
+                    descriptionOf = { it.description },
+                )
+                for (entry in orderedCofEntries) {
+                    val entryTargetId = inv.linkTargetId(entry)
+                    if (entryTargetId in knownItemIds || entry.id in knownItemIds) continue
+                    val resolved = inv.resolveItem(entry)
+                    val resolvedName = resolved.name.ifBlank { entry.name }.ifBlank { slot.label }
+                    val wearableAssetId = if (resolved.isLink) Messages.NULL_UUID else (resolved.assetId ?: Messages.NULL_UUID)
+                    val _ = knownItemIds.add(entryTargetId)
+                    val _ = layers.add(
+                        WornWearable(
+                            wearableType = slot,
+                            itemId = entryTargetId,
+                            assetId = wearableAssetId,
+                            name = resolvedName,
+                        ),
+                    )
+                }
+            }
+            val index = layers.indexOfFirst { it.itemId == targetItemId }
+            if (index < 0) {
+                failureResult = OutfitActionResult.NotWorn("Wearable layer is not currently worn.")
+                return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+            }
+            if (!slot.allowsMultipleLayers || layers.size < 2) {
+                failureResult = OutfitActionResult.Failed("${slot.label} cannot be reordered without multiple worn layers.")
+                return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+            }
+            val targetIndex = (index + delta).coerceIn(0, layers.lastIndex)
+            if (targetIndex == index) {
+                val edge = if (delta > 0) "top" else "bottom"
+                failureResult = OutfitActionResult.Failed("Layer is already at the $edge of ${slot.label}.")
+                return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+            }
+            if (!rlva.canModifyOutfit() || !rlva.canAddOutfit(slot.rlvaName) || !rlva.canRemoveOutfit(slot.rlvaName)) {
+                val detail = "Reordering ${slot.label} layers is restricted by RLVa"
+                noticeToEmit = ViewerNotice.Error(detail, typedReason = SessionNoticeReason.RlvaReorderWearableRestricted(slot))
+                failureResult = OutfitActionResult.BlockedByRlva(detail)
+                return@mutate WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+            }
+            val reordered = layers.toMutableList()
+            val moved = reordered.removeAt(index)
+            reordered.add(targetIndex, moved)
+            val updated = LinkedHashMap(current)
+            updated[slot] = reordered
+            val stackableOrderBySlot = buildStackableOrderBySlot(updated, setOf(slot))
+            if (stackableOrderBySlot.isNotEmpty()) {
+                val token = Any()
+                val _ = pendingLayerOrderMutations.add(token)
+                mutationToken = token
+            }
+            movedSlot = slot
+            committedStackableOrder = stackableOrderBySlot
+            WornWearablesStore.MutationDecision(
+                nextWearables = updated,
+                result = Unit,
+                commit = syncedFromServer,
+                transmit = syncedFromServer,
+            )
+        }
+        noticeToEmit?.let { val _ = _notices.tryEmit(it) }
+        failureResult?.let { return it }
+        val slot = movedSlot!!
+        val token = mutationToken
+        var handedOffToCofSync = false
+        try {
+            appearanceBakeCoordinator.enqueueCofMutationAndSync(triggerSync = true) {
+                try {
+                    if (committedStackableOrder.isNotEmpty()) {
+                        val _ = syncStackableLayerOrders(committedStackableOrder)
+                    }
+                } finally {
+                    if (token != null) {
+                        releaseWearableLayerOrderMutation(token)
+                    }
+                }
+            }
+            handedOffToCofSync = true
+        } finally {
+            if (token != null && !handedOffToCofSync) {
+                releaseWearableLayerOrderMutation(token)
+            }
+        }
         return OutfitActionResult.Success(itemCount = 1, detail = "Updated layer order for ${slot.label}")
     }
 
@@ -16743,6 +18222,7 @@ class ViewerSession(
         shouldRunCofSync: () -> Boolean = { true },
         onSkippedCofSync: () -> Unit = {},
         cofMutation: suspend () -> Boolean,
+        resolveStackableOrderAfterMutation: (() -> Map<WearableType, List<UUID>>)? = null,
     ): Boolean {
         val mutationToken = if (guardLayerOrder) Any() else null
         if (mutationToken != null) {
@@ -16757,10 +18237,11 @@ class ViewerSession(
             val runSync: suspend () -> Boolean = {
                 appearanceBakeCoordinator.runCofMutationAndSync(triggerSync = triggerSync) {
                     val shouldSyncOrder = cofMutation()
+                    val effectiveOrder = resolveStackableOrderAfterMutation?.invoke() ?: stackableOrderBySlot
                     if (!shouldSyncOrder) {
                         false
-                    } else if (stackableOrderBySlot.isNotEmpty()) {
-                        syncStackableLayerOrders(stackableOrderBySlot)
+                    } else if (effectiveOrder.isNotEmpty()) {
+                        syncStackableLayerOrders(effectiveOrder)
                     } else {
                         true
                     }
@@ -16807,24 +18288,19 @@ class ViewerSession(
     }
 
     internal fun reconcileWornWearablesWithCof() {
-        if (pendingLayerOrderMutations.isNotEmpty()) return
-        synchronized(wearablesSyncLock) {
-            if (pendingLayerOrderMutations.isNotEmpty()) return
+        val _ = wornWearablesStore.reconcileWithCof(
+            shouldSkip = { pendingLayerOrderMutations.isNotEmpty() },
+        ) { current ->
             val inv = _inventory.value
-            val cofId = inv.currentOutfitFolderId() ?: return
-            if (cofId !in inv.loaded) return
+            val cofId = inv.currentOutfitFolderId() ?: return@reconcileWithCof null
+            if (cofId !in inv.loaded) return@reconcileWithCof null
             val cofItems = inv.items[cofId].orEmpty()
-            if (cofItems.isEmpty()) return
-            val current = _wornWearables.value
-            if (current.isEmpty()) return
-            val reconciled = WearableLayerOrderPlanner.reconcileWithCof(
+            if (cofItems.isEmpty()) return@reconcileWithCof null
+            WearableLayerOrderPlanner.reconcileWithCof(
                 wornWearables = current,
                 cofItems = cofItems,
                 resolveTargetId = { inv.linkTargetId(it) },
             )
-            if (reconciled != current) {
-                _wornWearables.value = reconciled
-            }
         }
     }
 
@@ -16898,7 +18374,7 @@ class ViewerSession(
 
     /**
      * Remove all currently worn non-mandatory clothing wearables in a single
-     * [transmitWornWearables] call and a single [CofSyncCoordinator] sync.
+     * [WornWearablesStore] commit/transmit and a single [CofSyncCoordinator] sync.
      *
      * Mandatory body parts (`SHAPE`, `SKIN`, `HAIR`, `EYES`) and RLVa-restricted slots
      * (`@remoutfit=n`) are preserved, and skipped RLVa-locked items are reported in the returned
@@ -16910,50 +18386,59 @@ class ViewerSession(
             return OutfitActionResult.NotConnected
         }
         outfitMutationBusyResult()?.let { return it }
-        val current = _wornWearables.value
         val inv = _inventory.value
         val cofId = currentOutfitFolderId()
-        val updated = LinkedHashMap<WearableType, List<WornWearable>>(current.size)
         val removedTargetIds = LinkedHashSet<UUID>()
+        val cofLinkIdsToRemove = LinkedHashSet<UUID>()
         var removedCount = 0
         var skippedRlvaCount = 0
 
-        for ((slot, layers) in current.entries.sortedBy { it.key.code }) {
-            if (layers.isEmpty()) continue
-            if (slot.isBodyPart) {
-                updated[slot] = layers
-                continue
-            }
-            if (!rlva.canRemoveOutfit(slot.rlvaName)) {
-                updated[slot] = layers
-                skippedRlvaCount += layers.size
-                continue
-            }
-            for (worn in layers) {
-                removedTargetIds.add(worn.itemId)
-                removedCount++
-            }
-        }
-
-        val cofLinkIdsToRemove = LinkedHashSet<UUID>()
-        if (cofId != null) {
-            val cofItems = inv.items[cofId].orEmpty()
-            for (item in cofItems) {
-                if (item.assetType == AT_LINK_FOLDER) continue
-                if (!item.isDeletableCofLink()) continue
-                if (!isWearableItem(item, inv) || isBodyPartItem(item, inv)) continue
-                val targetId = inv.linkTargetId(item)
-                if (targetId in removedTargetIds || item.id in removedTargetIds) continue
-                val slot = resolveWearableSlot(item, inv) ?: continue
-                if (slot.isBodyPart) continue
-                if (!rlva.canRemoveOutfit(slot.rlvaName)) {
-                    skippedRlvaCount++
+        wornWearablesStore.mutate(transmit = ::sendWornWearablesLocked) { current, _ ->
+            val updated = LinkedHashMap<WearableType, List<WornWearable>>(current.size)
+            for ((slot, layers) in current.entries.sortedBy { it.key.code }) {
+                if (layers.isEmpty()) continue
+                if (slot.isBodyPart) {
+                    updated[slot] = layers
                     continue
                 }
-                cofLinkIdsToRemove.add(item.id)
-                removedTargetIds.add(targetId)
-                removedCount++
+                if (!rlva.canRemoveOutfit(slot.rlvaName)) {
+                    updated[slot] = layers
+                    skippedRlvaCount += layers.size
+                    continue
+                }
+                for (worn in layers) {
+                    val _ = removedTargetIds.add(worn.itemId)
+                    removedCount++
+                }
             }
+
+            if (cofId != null) {
+                val cofItems = inv.items[cofId].orEmpty()
+                for (item in cofItems) {
+                    if (item.assetType == AT_LINK_FOLDER) continue
+                    if (!item.isDeletableCofLink()) continue
+                    if (!isWearableItem(item, inv) || isBodyPartItem(item, inv)) continue
+                    val targetId = inv.linkTargetId(item)
+                    if (targetId in removedTargetIds || item.id in removedTargetIds) continue
+                    val slot = resolveWearableSlot(item, inv) ?: continue
+                    if (slot.isBodyPart) continue
+                    if (!rlva.canRemoveOutfit(slot.rlvaName)) {
+                        skippedRlvaCount++
+                        continue
+                    }
+                    val _ = cofLinkIdsToRemove.add(item.id)
+                    val _ = removedTargetIds.add(targetId)
+                    removedCount++
+                }
+            }
+
+            val wearablesChanged = removedCount > 0 && updated != current
+            WornWearablesStore.MutationDecision(
+                nextWearables = updated,
+                result = Unit,
+                commit = wearablesChanged,
+                transmit = wearablesChanged,
+            )
         }
 
         if (removedCount == 0) {
@@ -16963,12 +18448,6 @@ class ViewerSession(
                 return OutfitActionResult.BlockedByRlva(msg)
             }
             return OutfitActionResult.NotWorn("No removable clothing is currently worn.")
-        }
-
-        val wearablesChanged = updated != current
-        if (wearablesChanged) {
-            _wornWearables.value = updated
-            transmitWornWearables(updated)
         }
         val allCofRemovalTargets = LinkedHashSet<UUID>(removedTargetIds.size + cofLinkIdsToRemove.size).apply {
             addAll(removedTargetIds)
@@ -16998,6 +18477,20 @@ class ViewerSession(
      * that distinguishes disconnected state, RLVa denials, empty folders, pending wearable sync,
      * and folder load failures.
      */
+    private sealed interface WearOutfitPhase1Result {
+        data class Completed(val result: OutfitActionResult) : WearOutfitPhase1Result
+        data class NeedsLibraryMaterialization(
+            val sourceFolderName: String,
+            val personalParentId: UUID?,
+            val wearableEntries: List<Pair<WearableType, InventoryItem>>,
+            val attachmentItems: List<InventoryItem>,
+            val gestureItems: List<InventoryItem>,
+            val totalUnresolved: Int,
+            val limitExceeded: Boolean,
+            val attachmentsBlockedByRlva: Boolean,
+        ) : WearOutfitPhase1Result
+    }
+
     suspend fun wearOutfitFolderResult(folderId: UUID, replace: Boolean = true): OutfitActionResult {
         if (!isConnectedForOutfitAction()) {
             _notices.tryEmit(ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected))
@@ -17022,17 +18515,17 @@ class ViewerSession(
             return OutfitActionResult.Failed("Already copying \"$folderName\" to My Inventory…")
         }
         try {
-            return withOutfitMutationLock(folderId = folderId) {
+            val phase1 = withOutfitMutationLock(folderId = folderId) {
                 if (!isConnectedForOutfitAction()) {
                     _notices.tryEmit(ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected))
-                    return@withOutfitMutationLock OutfitActionResult.NotConnected
+                    return@withOutfitMutationLock WearOutfitPhase1Result.Completed(OutfitActionResult.NotConnected)
                 }
                 val freshInvBefore = _inventory.value
                 val freshCofId = freshInvBefore.currentOutfitFolderId()
                 if (folderId == freshCofId || freshInvBefore.isCurrentOutfitFolder(folderId)) {
                     val msg = "Current Outfit cannot be worn as an outfit folder."
                     _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.CurrentOutfitFolderActionDisallowed(OutfitFolderAction.WEAR)))
-                    return@withOutfitMutationLock OutfitActionResult.Failed(msg)
+                    return@withOutfitMutationLock WearOutfitPhase1Result.Completed(OutfitActionResult.Failed(msg))
                 }
                 val freshTrashId = freshInvBefore.trashFolderId()
                 if (freshInvBefore.folders[folderId]?.typeDefault == 14 ||
@@ -17040,9 +18533,119 @@ class ViewerSession(
                 ) {
                     val msg = "Restore this folder from Trash before wearing it as an outfit."
                     _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.FolderInTrashBeforeOutfitAction(OutfitFolderAction.WEAR)))
-                    return@withOutfitMutationLock OutfitActionResult.Failed(msg)
+                    return@withOutfitMutationLock WearOutfitPhase1Result.Completed(OutfitActionResult.Failed(msg))
                 }
-                wearOutfitFolderResultInternal(folderId, replace, freshInvBefore, freshCofId, isLibrarySourceFolder)
+                wearOutfitFolderResultPhase1(folderId, replace, freshInvBefore, freshCofId, isLibrarySourceFolder)
+            }
+            val copyPlan = when (phase1) {
+                is WearOutfitPhase1Result.Completed -> return phase1.result
+                is WearOutfitPhase1Result.NeedsLibraryMaterialization -> phase1
+            }
+
+            // Perform personal destination folder creation and bounded-concurrency library item
+            // copies outside outfitMutationMutex so unrelated outfit actions are not blocked
+            // for the entire network waterfall.
+            val fixedDestinationFolderId = if (isLibrarySourceFolder) {
+                val personalParentId = copyPlan.personalParentId
+                if (personalParentId == null) {
+                    val msg = "Personal inventory is not ready yet; try again in a moment."
+                    _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.PersonalInventoryNotReady))
+                    return OutfitActionResult.Failed(msg)
+                }
+                try {
+                    createInventoryFolderAsync(personalParentId, copyPlan.sourceFolderName, folderType = 47)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val msg = e.message?.takeIf { it.isNotBlank() }
+                        ?: "Could not create personal folder for \"${copyPlan.sourceFolderName}\"."
+                    _notices.tryEmit(
+                        ViewerNotice.Error(
+                            msg,
+                            typedReason = SessionNoticeReason.CreatePersonalFolderFailed(
+                                copyPlan.sourceFolderName,
+                                e.message?.takeIf { it.isNotBlank() },
+                            ),
+                        ),
+                    )
+                    return OutfitActionResult.Failed(msg)
+                }
+            } else {
+                null
+            }
+
+            val materialized = materializeLibraryOutfitItems(
+                sourceName = copyPlan.sourceFolderName,
+                fixedDestinationFolderId = fixedDestinationFolderId,
+                wearableEntries = copyPlan.wearableEntries,
+                attachmentItems = copyPlan.attachmentItems,
+                gestureItems = copyPlan.gestureItems,
+            )
+            if (materialized.failureMessage != null) {
+                if (fixedDestinationFolderId != null) {
+                    try {
+                        try {
+                            purgeInventoryFolderAsync(fixedDestinationFolderId)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            // Best-effort purge; still attempt folder removal below.
+                        }
+                        removeInventoryFolderAsync(fixedDestinationFolderId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Best-effort rollback; preserve original copy failure result.
+                    }
+                }
+                return OutfitActionResult.Failed(materialized.failureMessage)
+            }
+
+            return withOutfitMutationLock(folderId = folderId) {
+                if (!isConnectedForOutfitAction()) {
+                    _notices.tryEmit(ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected))
+                    return@withOutfitMutationLock OutfitActionResult.NotConnected
+                }
+                val freshInv = _inventory.value
+                val freshCofId = freshInv.currentOutfitFolderId()
+                if (replace && freshCofId != null) {
+                    val cofLinks = freshInv.items[freshCofId].orEmpty().filter { it.assetType == AT_LINK }
+                    if (cofLinks.isNotEmpty()) {
+                        ensureLinkTargetsLoaded(cofLinks)
+                    }
+                }
+                val postCopyInv = _inventory.value
+                val plan = planWearOutfitItems(
+                    inv = postCopyInv,
+                    wearableItems = materialized.wearableEntries,
+                    attachmentItems = materialized.attachmentItems,
+                    gestureItems = materialized.gestureItems,
+                    replace = replace,
+                    sortWearablesByDescription = false,
+                )
+                val combinedUnresolved = copyPlan.totalUnresolved + plan.totalUnresolved
+                val combinedLimitExceeded = copyPlan.limitExceeded || plan.limitExceeded
+                val combinedAttachmentsBlocked = copyPlan.attachmentsBlockedByRlva || plan.attachmentsBlockedByRlva
+                if (plan.totalValidated == 0) {
+                    return@withOutfitMutationLock failEmptyWearOutfitPlan(
+                        plan = plan,
+                        totalUnresolved = combinedUnresolved,
+                        limitExceeded = combinedLimitExceeded,
+                    )
+                }
+                emitNonFatalWearOutfitPlanNotices(
+                    totalUnresolved = combinedUnresolved,
+                    limitExceeded = combinedLimitExceeded,
+                    attachmentsBlockedByRlva = combinedAttachmentsBlocked,
+                )
+                applyWearOutfitPlan(
+                    inv = postCopyInv,
+                    cofId = freshCofId,
+                    effectiveBaseFolderId = fixedDestinationFolderId ?: folderId,
+                    isLibrarySourceFolder = isLibrarySourceFolder,
+                    replace = replace,
+                    plan = plan,
+                )
             }
         } finally {
             if (isLibrarySourceFolder) {
@@ -17142,114 +18745,334 @@ class ViewerSession(
         return false
     }
 
+    private data class LibraryCopyRequest(
+        val source: InventoryItem,
+        val targetFolderId: UUID,
+        val sourceOwnerId: UUID,
+    )
+
+    private sealed interface LibraryCopyOutcome {
+        data class Direct(val copiedId: UUID) : LibraryCopyOutcome
+        data object NeedsFolderRefresh : LibraryCopyOutcome
+        data class Failed(val error: Throwable) : LibraryCopyOutcome
+    }
+
+    private data class WearOutfitPlan(
+        val updatedWearables: LinkedHashMap<WearableType, MutableList<WornWearable>>,
+        val removedWearableIds: HashSet<UUID>,
+        val lockedWearableTargetIds: HashSet<UUID>,
+        val appliedWearableEntries: List<Pair<WearableType, InventoryItem>>,
+        val appliedWearableItems: List<InventoryItem>,
+        val validatedAttachmentItems: List<InventoryItem>,
+        val validatedGestureItems: List<InventoryItem>,
+        val unresolvedWearables: Int,
+        val totalUnresolved: Int,
+        val limitExceeded: Boolean,
+        val rlvaBlockedCount: Int,
+        val attachmentsBlockedByRlva: Boolean,
+    ) {
+        val totalValidated: Int
+            get() = appliedWearableItems.size + validatedAttachmentItems.size + validatedGestureItems.size
+    }
+
     private suspend fun materializeLibraryOutfitItems(
         sourceName: String,
         fixedDestinationFolderId: UUID?,
         wearableEntries: List<Pair<WearableType, InventoryItem>>,
         attachmentItems: List<InventoryItem>,
         gestureItems: List<InventoryItem> = emptyList(),
-        updatedWearables: MutableMap<WearableType, MutableList<WornWearable>>,
-        removedWearableIds: MutableSet<UUID>,
-        replace: Boolean,
-        lockedWearableSlots: Set<WearableType> = emptySet(),
         keepNonLibraryItem: (InventoryItem) -> InventoryItem = { it },
     ): MaterializedLibraryOutfit {
-        val copiedBySourceId = HashMap<UUID, InventoryItem>()
-        val failedSourceIds = HashSet<UUID>()
+        val initialInv = _inventory.value
+        val uniqueRequests = LinkedHashMap<UUID, LibraryCopyRequest>()
+        val failedSourceIds = LinkedHashSet<UUID>()
         var firstCopyError: Throwable? = null
 
-        suspend fun copyLibrarySourceItem(rawItem: InventoryItem): InventoryItem? {
+        fun recordFailure(sourceId: UUID, error: Throwable) {
+            val _ = failedSourceIds.add(sourceId)
+            if (firstCopyError == null) {
+                firstCopyError = error
+            }
+        }
+
+        fun enqueueLibraryItem(rawItem: InventoryItem) {
+            val resolved = initialInv.resolveItem(rawItem)
+            if (!initialInv.isLibraryItem(resolved)) return
+            if (resolved.id in uniqueRequests || resolved.id in failedSourceIds) return
+            if (initialInv.isItemInCurrentOutfit(resolved)) {
+                recordFailure(
+                    resolved.id,
+                    IllegalArgumentException("Items in Current Outfit cannot be copied directly."),
+                )
+                return
+            }
+            if (initialInv.isItemInTrash(resolved)) {
+                recordFailure(
+                    resolved.id,
+                    IllegalArgumentException("Restore \"${resolved.name}\" from Trash before copying it."),
+                )
+                return
+            }
+            if (resolved.isLink) {
+                recordFailure(
+                    resolved.id,
+                    IllegalArgumentException("Cannot copy inventory link \"${resolved.name}\"."),
+                )
+                return
+            }
+            if (!resolved.canOwnerCopy) {
+                recordFailure(
+                    resolved.id,
+                    IllegalArgumentException("Cannot copy \"${resolved.name}\" because you do not have copy permission."),
+                )
+                return
+            }
+            val targetFolderId = fixedDestinationFolderId ?: defaultFolderForAssetType(resolved.assetType)
+            if (targetFolderId == Messages.NULL_UUID ||
+                initialInv.isLibraryFolder(targetFolderId) ||
+                initialInv.isCurrentOutfitFolder(targetFolderId)
+            ) {
+                recordFailure(
+                    resolved.id,
+                    IllegalStateException("Personal inventory is not ready yet; try again in a moment."),
+                )
+                return
+            }
+            val sourceOwnerId = initialInv.libraryOwnerId
+                ?: resolved.ownerId.takeUnless { it == Messages.NULL_UUID }
+                ?: agentId
+            uniqueRequests[resolved.id] = LibraryCopyRequest(
+                source = resolved,
+                targetFolderId = targetFolderId,
+                sourceOwnerId = sourceOwnerId,
+            )
+        }
+
+        for ((_, rawItem) in wearableEntries) enqueueLibraryItem(rawItem)
+        for (rawItem in attachmentItems) enqueueLibraryItem(rawItem)
+        for (rawItem in gestureItems) enqueueLibraryItem(rawItem)
+
+        val requests = uniqueRequests.values.toList()
+        val copiedBySourceId = HashMap<UUID, InventoryItem>(requests.size)
+
+        if (requests.isNotEmpty()) {
+            val beforeIdsByFolder = HashMap<UUID, Set<UUID>>()
+            for (req in requests) {
+                if (req.targetFolderId !in beforeIdsByFolder) {
+                    beforeIdsByFolder[req.targetFolderId] =
+                        initialInv.items[req.targetFolderId].orEmpty().mapTo(HashSet()) { it.id }
+                }
+            }
+
+            val repo = inventoryRepository()
+            val outcomes = arrayOfNulls<LibraryCopyOutcome>(requests.size)
+            val nextIndex = AtomicInteger(0)
+            val workerCount = minOf(LIBRARY_OUTFIT_COPY_CONCURRENCY, requests.size)
+            coroutineScope {
+                repeat(workerCount) {
+                    launch {
+                        while (true) {
+                            ensureActive()
+                            val idx = nextIndex.getAndIncrement()
+                            if (idx >= requests.size) break
+                            val req = requests[idx]
+                            outcomes[idx] = try {
+                                if (!isConnectedForOutfitAction()) {
+                                    LibraryCopyOutcome.Failed(IllegalStateException("Not connected to Second Life"))
+                                } else {
+                                    val returnedIdStr = repo.copyItem(
+                                        itemId = req.source.id.toString(),
+                                        targetFolderId = req.targetFolderId.toString(),
+                                        newName = "",
+                                        oldAgentId = req.sourceOwnerId,
+                                        notifyFolderMutated = false,
+                                    )
+                                    val copiedId = returnedIdStr
+                                        ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                                        ?.takeIf {
+                                            it != Messages.NULL_UUID &&
+                                                it != req.source.id &&
+                                                it != req.targetFolderId
+                                        }
+                                    if (copiedId != null) {
+                                        LibraryCopyOutcome.Direct(copiedId)
+                                    } else {
+                                        LibraryCopyOutcome.NeedsFolderRefresh
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                LibraryCopyOutcome.Failed(e)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val directEntries = ArrayList<Pair<LibraryCopyRequest, UUID>>()
+            val refreshRequestsByFolder = LinkedHashMap<UUID, MutableList<LibraryCopyRequest>>()
+            for (idx in requests.indices) {
+                val req = requests[idx]
+                when (val outcome = outcomes[idx]) {
+                    is LibraryCopyOutcome.Direct -> directEntries += req to outcome.copiedId
+
+                    LibraryCopyOutcome.NeedsFolderRefresh -> {
+                        val _ = refreshRequestsByFolder.getOrPut(req.targetFolderId) { mutableListOf() }.add(req)
+                    }
+
+                    is LibraryCopyOutcome.Failed -> recordFailure(req.source.id, outcome.error)
+
+                    null -> recordFailure(
+                        req.source.id,
+                        java.io.IOException("Could not copy \"${req.source.name}\" to My Inventory."),
+                    )
+                }
+            }
+
+            if (directEntries.isNotEmpty()) {
+                val directIds = Array(directEntries.size) { directEntries[it].second }
+                recordLocalInventoryIds(*directIds)
+                val byFolder = LinkedHashMap<UUID, MutableList<Pair<UUID, InventoryItem>>>()
+                for ((req, copiedId) in directEntries) {
+                    val synthetic = req.source.copy(
+                        id = copiedId,
+                        parentId = req.targetFolderId,
+                        name = req.source.name,
+                        ownerId = agentId,
+                    ).withRecomputedCrc32()
+                    val _ = byFolder.getOrPut(req.targetFolderId) { mutableListOf() }.add(copiedId to synthetic)
+                }
+                updateInventoryState(folderIndexMaintained = true) { st, index ->
+                    val nextItems = st.items.toMutableMap()
+                    val nextFolders = st.folders.toMutableMap()
+                    var foldersChanged = false
+                    for ((folderId, additions) in byFolder) {
+                        val currentDest = st.items[folderId].orEmpty()
+                        val existingById = currentDest.associateBy { it.id }
+                        val addedIds = HashSet<UUID>(additions.size)
+                        val resolvedAdditions = ArrayList<InventoryItem>(additions.size)
+                        for ((copiedId, synthetic) in additions) {
+                            val _ = addedIds.add(copiedId)
+                            resolvedAdditions += existingById[copiedId] ?: synthetic
+                            index[copiedId] = folderId
+                        }
+                        val merged = ArrayList<InventoryItem>(currentDest.size + resolvedAdditions.size)
+                        for (existing in currentDest) {
+                            if (existing.id !in addedIds) {
+                                merged += existing
+                            }
+                        }
+                        merged.addAll(resolvedAdditions)
+                        merged.sortBy { it.name.lowercase() }
+                        nextItems[folderId] = merged
+                        st.folders[folderId]?.let { existingFolder ->
+                            nextFolders[folderId] = existingFolder.copy(version = existingFolder.version + additions.size)
+                            foldersChanged = true
+                        }
+                    }
+                    if (foldersChanged) {
+                        st.copy(items = nextItems, folders = nextFolders)
+                    } else {
+                        st.copy(items = nextItems)
+                    }
+                }
+                val latestInv = _inventory.value
+                for ((req, copiedId) in directEntries) {
+                    val copiedItem = latestInv.findItem(copiedId)
+                    if (copiedItem == null || latestInv.isLibraryItem(copiedItem)) {
+                        recordFailure(
+                            req.source.id,
+                            java.io.IOException("Could not copy \"${req.source.name}\" to My Inventory."),
+                        )
+                    } else {
+                        copiedBySourceId[req.source.id] = copiedItem
+                    }
+                }
+            }
+
+            if (refreshRequestsByFolder.isNotEmpty()) {
+                val claimedIds = HashSet<UUID>(directEntries.size)
+                for ((_, copiedId) in directEntries) {
+                    val _ = claimedIds.add(copiedId)
+                }
+                val matchedFallbackIds = ArrayList<UUID>()
+                for ((targetFolderId, folderRequests) in refreshRequestsByFolder) {
+                    var refreshError: Throwable? = null
+                    try {
+                        fetchInventoryFolder(targetFolderId, force = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        refreshError = t
+                    }
+                    val beforeIds = beforeIdsByFolder[targetFolderId].orEmpty()
+                    val latestInv = _inventory.value
+                    val folderItems = latestInv.items[targetFolderId].orEmpty()
+                    for (req in folderRequests) {
+                        val candidates = folderItems.filter { candidate ->
+                            candidate.id != Messages.NULL_UUID &&
+                                candidate.id != req.source.id &&
+                                candidate.id != targetFolderId &&
+                                candidate.id !in beforeIds &&
+                                candidate.id !in claimedIds &&
+                                candidate.assetType == req.source.assetType &&
+                                (req.source.assetId == null || candidate.assetId == null || candidate.assetId == req.source.assetId)
+                        }
+                        val matched = candidates.firstOrNull { it.name.equals(req.source.name, ignoreCase = true) }
+                            ?: candidates.firstOrNull()
+                        if (matched == null || latestInv.isLibraryItem(matched)) {
+                            recordFailure(
+                                req.source.id,
+                                java.io.IOException(
+                                    "Server did not confirm inventory copy of \"${req.source.name}\".",
+                                    refreshError,
+                                ),
+                            )
+                        } else {
+                            val _ = claimedIds.add(matched.id)
+                            matchedFallbackIds += matched.id
+                            copiedBySourceId[req.source.id] = matched
+                        }
+                    }
+                }
+                if (matchedFallbackIds.isNotEmpty()) {
+                    recordLocalInventoryIds(*matchedFallbackIds.toTypedArray())
+                }
+            }
+        }
+
+        fun resolveMaterialized(rawItem: InventoryItem): InventoryItem? {
             val currentInv = _inventory.value
             val resolved = currentInv.resolveItem(rawItem)
             if (!currentInv.isLibraryItem(resolved)) return keepNonLibraryItem(rawItem)
-            copiedBySourceId[resolved.id]?.let { return it }
-            if (resolved.id in failedSourceIds) return null
-            if (resolved.isLink) {
-                val _ = failedSourceIds.add(resolved.id)
-                if (firstCopyError == null) {
-                    firstCopyError = IllegalArgumentException("Cannot copy inventory link \"${resolved.name}\".")
-                }
-                return null
-            }
-            if (!resolved.canOwnerCopy) {
-                val _ = failedSourceIds.add(resolved.id)
-                if (firstCopyError == null) {
-                    firstCopyError = IllegalArgumentException("Cannot copy \"${resolved.name}\" because you do not have copy permission.")
-                }
-                return null
-            }
-            val targetFolderId = fixedDestinationFolderId ?: defaultFolderForAssetType(resolved.assetType)
-            if (targetFolderId == Messages.NULL_UUID || currentInv.isLibraryFolder(targetFolderId)) {
-                val _ = failedSourceIds.add(resolved.id)
-                if (firstCopyError == null) {
-                    firstCopyError = IllegalStateException("Personal inventory is not ready yet; try again in a moment.")
-                }
-                return null
-            }
-            return try {
-                val copiedId = copyInventoryItemAsync(resolved.id, targetFolderId)
-                val latestInv = _inventory.value
-                val copiedItem = latestInv.findItem(copiedId)
-                if (copiedItem == null || latestInv.isLibraryItem(copiedItem)) {
-                    val _ = failedSourceIds.add(resolved.id)
-                    if (firstCopyError == null) {
-                        firstCopyError = java.io.IOException("Could not copy \"${resolved.name}\" to My Inventory.")
-                    }
-                    null
-                } else {
-                    copiedBySourceId[resolved.id] = copiedItem
-                    copiedItem
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val _ = failedSourceIds.add(resolved.id)
-                if (firstCopyError == null) firstCopyError = e
-                null
-            }
+            return copiedBySourceId[resolved.id]
         }
 
         val materializedWearableEntries = mutableListOf<Pair<WearableType, InventoryItem>>()
         val materializedWearables = mutableListOf<InventoryItem>()
         for ((slot, rawItem) in wearableEntries) {
-            val sourceTargetId = _inventory.value.linkTargetId(rawItem)
-            val materialized = copyLibrarySourceItem(rawItem)
+            val materialized = resolveMaterialized(rawItem)
             if (materialized != null) {
                 materializedWearableEntries += slot to materialized
                 materializedWearables += materialized
-                val materializedTargetId = _inventory.value.linkTargetId(materialized)
-                if (materializedTargetId != sourceTargetId) {
-                    updatedWearables[slot]?.let { bucket ->
-                        for (i in bucket.indices) {
-                            if (bucket[i].itemId == sourceTargetId) {
-                                bucket[i] = bucket[i].copy(
-                                    itemId = materializedTargetId,
-                                    name = materialized.name.ifBlank { slot.label },
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                val _ = updatedWearables[slot]?.removeAll { it.itemId == sourceTargetId }
-                if (updatedWearables[slot].isNullOrEmpty()) {
-                    val prior = _wornWearables.value[slot].orEmpty()
-                    if (prior.isNotEmpty() && (!replace || slot.isBodyPart || slot in lockedWearableSlots)) {
-                        updatedWearables[slot] = prior.toMutableList()
-                        for (p in prior) {
-                            val _ = removedWearableIds.remove(p.itemId)
-                        }
-                    }
-                }
             }
         }
-        val materializedAttachments = attachmentItems.mapNotNull { copyLibrarySourceItem(it) }
-        val materializedGestures = gestureItems.mapNotNull { copyLibrarySourceItem(it) }
+        val materializedAttachments = attachmentItems.mapNotNull(::resolveMaterialized)
+        val materializedGestures = gestureItems.mapNotNull(::resolveMaterialized)
 
         if (materializedWearables.isEmpty() && materializedAttachments.isEmpty() && materializedGestures.isEmpty()) {
             val msg = firstCopyError?.message?.takeIf { it.isNotBlank() }
                 ?: "Could not copy \"$sourceName\" to My Inventory."
-            val _ = _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.CopyToMyInventoryFailed(sourceName, firstCopyError?.message?.takeIf { it.isNotBlank() })))
+            val _ = _notices.tryEmit(
+                ViewerNotice.Error(
+                    msg,
+                    typedReason = SessionNoticeReason.CopyToMyInventoryFailed(
+                        sourceName,
+                        firstCopyError?.message?.takeIf { it.isNotBlank() },
+                    ),
+                ),
+            )
             return MaterializedLibraryOutfit(
                 wearableEntries = emptyList(),
                 wearableItems = emptyList(),
@@ -17274,53 +19097,21 @@ class ViewerSession(
         )
     }
 
-    private suspend fun wearOutfitFolderResultInternal(
-        folderId: UUID,
+    private fun planWearOutfitItems(
+        inv: InventoryState,
+        wearableItems: List<Pair<WearableType, InventoryItem>>,
+        attachmentItems: List<InventoryItem>,
+        gestureItems: List<InventoryItem>,
         replace: Boolean,
-        invBefore: InventoryState,
-        cofId: UUID?,
-        isLibrarySourceFolder: Boolean,
-    ): OutfitActionResult {
-        ensureOutfitAndCofLoaded(folderId, cofId, invBefore)?.let { return it }
-
-        val resolvedContents = outfitFolderResolver.resolve(folderId)
-        if (replace && cofId != null) {
-            val cofLinks = _inventory.value.items[cofId].orEmpty().filter { it.assetType == AT_LINK }
-            if (cofLinks.isNotEmpty()) {
-                ensureLinkTargetsLoaded(cofLinks)
-            }
-        }
-
-        val inv = _inventory.value
-        val wearableItems = resolvedContents.wearableItems
-        val attachmentItems = resolvedContents.attachmentItems
-        val gestureItems = resolvedContents.gestureItems
-        if (resolvedContents.rawItemCount == 0) {
-            val clothingAllowed = if (replace) rlva.canModifyOutfit() else rlva.canAddOutfit()
-            if (!clothingAllowed) {
-                val msg = "Outfit changes are restricted by RLVa"
-                _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaOutfitRestricted))
-                return OutfitActionResult.BlockedByRlva(msg)
-            }
-            return OutfitActionResult.Failed("Outfit folder is empty")
-        }
-        if (wearableItems.isEmpty() && attachmentItems.isEmpty() && gestureItems.isEmpty()) {
-            return OutfitActionResult.Failed("Outfit folder contains no wearable items")
-        }
-        if ((replace || wearableItems.isNotEmpty()) && !wearablesSyncedFromServer) {
-            if (wearablesRequestSent.compareAndSet(false, true)) {
-                circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
-            }
-            return OutfitActionResult.Failed("Syncing current wearables from server; try again in a moment")
-        }
-
+        sortWearablesByDescription: Boolean = true,
+    ): WearOutfitPlan {
         val updatedWearables = LinkedHashMap<WearableType, MutableList<WornWearable>>()
         val removedWearableIds = HashSet<UUID>()
         val lockedWearableTargetIds = HashSet<UUID>()
         val lockedWearableSlots = HashSet<WearableType>()
         if (replace) {
             // Preserve mandatory base body parts and RLVa-locked slots unless validly replaceable.
-            for ((slot, existingList) in _wornWearables.value) {
+            for ((slot, existingList) in wornWearables.value) {
                 if (existingList.isEmpty()) continue
                 if (slot.isBodyPart) {
                     updatedWearables[slot] = existingList.toMutableList()
@@ -17337,7 +19128,7 @@ class ViewerSession(
                 }
             }
         } else {
-            for ((slot, existingList) in _wornWearables.value) {
+            for ((slot, existingList) in wornWearables.value) {
                 if (existingList.isNotEmpty()) {
                     updatedWearables[slot] = existingList.toMutableList()
                 }
@@ -17350,11 +19141,15 @@ class ViewerSession(
         var unresolvedWearables = 0
         var limitExceeded = false
         var rlvaBlockedCount = 0
-        val orderedWearableItems = app.linkpoint.core.model.WearableLayerOrderCodec.sortBySlotOrder(
-            entries = wearableItems,
-            slotOf = { it.first },
-            descriptionOf = { it.second.description },
-        )
+        val orderedWearableItems = if (sortWearablesByDescription) {
+            app.linkpoint.core.model.WearableLayerOrderCodec.sortBySlotOrder(
+                entries = wearableItems,
+                slotOf = { it.first },
+                descriptionOf = { it.second.description },
+            )
+        } else {
+            wearableItems
+        }
         for ((slot, item) in orderedWearableItems) {
             val layerName = slot.rlvaName
             val targetId = inv.linkTargetId(item)
@@ -17406,7 +19201,7 @@ class ViewerSession(
                     continue
                 }
                 removedWearableIds += replacedInSlot
-                removedWearableIds.remove(targetId)
+                val _ = removedWearableIds.remove(targetId)
                 updatedWearables[slot] = mutableListOf(newWorn)
                 appliedWearableEntries += slot to item
                 appliedWearableItems += item
@@ -17420,7 +19215,7 @@ class ViewerSession(
                     limitExceeded = true
                     continue
                 }
-                removedWearableIds.remove(targetId)
+                val _ = removedWearableIds.remove(targetId)
                 val bucket = updatedWearables.getOrPut(slot) { mutableListOf() }
                 val existingIdx = bucket.indexOfFirst { it.itemId == targetId }
                 if (existingIdx >= 0) {
@@ -17486,43 +19281,66 @@ class ViewerSession(
             validatedGestureItems += item
         }
 
-        val totalUnresolved = unresolvedWearables + unresolvedAttachments + unresolvedGestures
-        val totalValidated = appliedWearableItems.size + validatedAttachmentItems.size + validatedGestureItems.size
-        if (totalValidated == 0) {
-            if (totalUnresolved > 0) {
-                val _ = _notices.tryEmit(
-                    ViewerNotice.Error(
-                        text = "Skipped $totalUnresolved broken outfit link${if (totalUnresolved == 1) "" else "s"}",
-                        typedReason = SessionNoticeReason.BrokenOutfitLinksSkipped(totalUnresolved),
-                        reasonCode = ViewerNotice.REASON_BROKEN_OUTFIT_LINKS,
-                    ),
-                )
-                if (unresolvedWearables > 0) {
-                    requestAgentWearables()
-                }
-            }
-            if (rlvaBlockedCount > 0) {
-                val msg = "Outfit changes are restricted by RLVa"
-                _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaOutfitRestricted))
-                return OutfitActionResult.BlockedByRlva(msg)
-            }
-            val msg = when {
-                totalUnresolved > 0 -> "Outfit folder has no valid wearable items"
-                limitExceeded -> "Cannot wear more than ${WearableType.MAX_WORN_WEARABLES} wearables at once"
-                else -> "Outfit folder contains no wearable items"
-            }
-            if (limitExceeded) {
-                val _ = _notices.tryEmit(
-                    ViewerNotice.Error(
-                        text = msg,
-                        typedReason = SessionNoticeReason.MaxWornWearablesExceeded(WearableType.MAX_WORN_WEARABLES),
-                        expectedUserError = true,
-                    ),
-                )
-            }
-            return OutfitActionResult.Failed(msg)
-        }
+        return WearOutfitPlan(
+            updatedWearables = updatedWearables,
+            removedWearableIds = removedWearableIds,
+            lockedWearableTargetIds = lockedWearableTargetIds,
+            appliedWearableEntries = appliedWearableEntries,
+            appliedWearableItems = appliedWearableItems,
+            validatedAttachmentItems = validatedAttachmentItems,
+            validatedGestureItems = validatedGestureItems,
+            unresolvedWearables = unresolvedWearables,
+            totalUnresolved = unresolvedWearables + unresolvedAttachments + unresolvedGestures,
+            limitExceeded = limitExceeded,
+            rlvaBlockedCount = rlvaBlockedCount,
+            attachmentsBlockedByRlva = attachmentsBlockedByRlva,
+        )
+    }
 
+    private fun failEmptyWearOutfitPlan(
+        plan: WearOutfitPlan,
+        totalUnresolved: Int = plan.totalUnresolved,
+        limitExceeded: Boolean = plan.limitExceeded,
+    ): OutfitActionResult {
+        if (totalUnresolved > 0) {
+            val _ = _notices.tryEmit(
+                ViewerNotice.Error(
+                    text = "Skipped $totalUnresolved broken outfit link${if (totalUnresolved == 1) "" else "s"}",
+                    typedReason = SessionNoticeReason.BrokenOutfitLinksSkipped(totalUnresolved),
+                    reasonCode = ViewerNotice.REASON_BROKEN_OUTFIT_LINKS,
+                ),
+            )
+            if (plan.unresolvedWearables > 0) {
+                requestAgentWearables()
+            }
+        }
+        if (plan.rlvaBlockedCount > 0) {
+            val msg = "Outfit changes are restricted by RLVa"
+            _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaOutfitRestricted))
+            return OutfitActionResult.BlockedByRlva(msg)
+        }
+        val msg = when {
+            totalUnresolved > 0 -> "Outfit folder has no valid wearable items"
+            limitExceeded -> "Cannot wear more than ${WearableType.MAX_WORN_WEARABLES} wearables at once"
+            else -> "Outfit folder contains no wearable items"
+        }
+        if (limitExceeded) {
+            val _ = _notices.tryEmit(
+                ViewerNotice.Error(
+                    text = msg,
+                    typedReason = SessionNoticeReason.MaxWornWearablesExceeded(WearableType.MAX_WORN_WEARABLES),
+                    expectedUserError = true,
+                ),
+            )
+        }
+        return OutfitActionResult.Failed(msg)
+    }
+
+    private fun emitNonFatalWearOutfitPlanNotices(
+        totalUnresolved: Int,
+        limitExceeded: Boolean,
+        attachmentsBlockedByRlva: Boolean,
+    ) {
         if (totalUnresolved > 0) {
             val _ = _notices.tryEmit(
                 ViewerNotice.Error(
@@ -17544,67 +19362,126 @@ class ViewerSession(
         if (attachmentsBlockedByRlva) {
             _notices.tryEmit(ViewerNotice.Error("Outfit changes are restricted by RLVa", typedReason = SessionNoticeReason.RlvaOutfitRestricted))
         }
+    }
 
-        var activeInv = inv
-        var effectiveWearableItems: List<InventoryItem> = appliedWearableItems
-        var effectiveAttachmentItems: List<InventoryItem> = validatedAttachmentItems
-        var effectiveGestureItems: List<InventoryItem> = validatedGestureItems
-        var effectiveBaseFolderId = folderId
+    private suspend fun wearOutfitFolderResultPhase1(
+        folderId: UUID,
+        replace: Boolean,
+        invBefore: InventoryState,
+        cofId: UUID?,
+        isLibrarySourceFolder: Boolean,
+    ): WearOutfitPhase1Result {
+        ensureOutfitAndCofLoaded(folderId, cofId, invBefore)?.let {
+            return WearOutfitPhase1Result.Completed(it)
+        }
+
+        val resolvedContents = outfitFolderResolver.resolve(folderId)
+        if (replace && cofId != null) {
+            val cofLinks = _inventory.value.items[cofId].orEmpty().filter { it.assetType == AT_LINK }
+            if (cofLinks.isNotEmpty()) {
+                ensureLinkTargetsLoaded(cofLinks)
+            }
+        }
+
+        val inv = _inventory.value
+        val wearableItems = resolvedContents.wearableItems
+        val attachmentItems = resolvedContents.attachmentItems
+        val gestureItems = resolvedContents.gestureItems
+        if (resolvedContents.rawItemCount == 0) {
+            val clothingAllowed = if (replace) rlva.canModifyOutfit() else rlva.canAddOutfit()
+            if (!clothingAllowed) {
+                val msg = "Outfit changes are restricted by RLVa"
+                _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaOutfitRestricted))
+                return WearOutfitPhase1Result.Completed(OutfitActionResult.BlockedByRlva(msg))
+            }
+            return WearOutfitPhase1Result.Completed(OutfitActionResult.Failed("Outfit folder is empty"))
+        }
+        if (wearableItems.isEmpty() && attachmentItems.isEmpty() && gestureItems.isEmpty()) {
+            return WearOutfitPhase1Result.Completed(OutfitActionResult.Failed("Outfit folder contains no wearable items"))
+        }
+        if ((replace || wearableItems.isNotEmpty()) && !wornWearablesStore.isSyncedFromServer) {
+            if (wearablesRequestSent.compareAndSet(false, true)) {
+                circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
+            }
+            return WearOutfitPhase1Result.Completed(OutfitActionResult.Failed("Syncing current wearables from server; try again in a moment"))
+        }
+
+        val plan = planWearOutfitItems(
+            inv = inv,
+            wearableItems = wearableItems,
+            attachmentItems = attachmentItems,
+            gestureItems = gestureItems,
+            replace = replace,
+        )
+        if (plan.totalValidated == 0) {
+            return WearOutfitPhase1Result.Completed(failEmptyWearOutfitPlan(plan))
+        }
 
         val needsLibraryMaterialization = isLibrarySourceFolder || containsLibraryItems(
-            inv = activeInv,
-            wearableEntries = appliedWearableEntries,
-            attachmentItems = validatedAttachmentItems,
-            gestureItems = validatedGestureItems,
+            inv = inv,
+            wearableEntries = plan.appliedWearableEntries,
+            attachmentItems = plan.validatedAttachmentItems,
+            gestureItems = plan.validatedGestureItems,
         )
         if (needsLibraryMaterialization) {
-            val sourceFolderName = activeInv.folders[folderId]?.name?.trim().takeUnless { it.isNullOrBlank() }
+            val sourceFolderName = inv.folders[folderId]?.name?.trim().takeUnless { it.isNullOrBlank() }
                 ?: if (isLibrarySourceFolder) "Library Outfit" else "Outfit"
-            val fixedDestinationFolderId = if (isLibrarySourceFolder) {
-                val personalParentId = activeInv.personalSystemFolderId(48)
-                    ?: activeInv.rootId?.takeUnless { it == Messages.NULL_UUID || activeInv.isLibraryFolder(it) }
-                if (personalParentId == null) {
+            val personalParentId = if (isLibrarySourceFolder) {
+                val parentId = inv.personalSystemFolderId(48)
+                    ?: inv.rootId?.takeUnless { it == Messages.NULL_UUID || inv.isLibraryFolder(it) }
+                if (parentId == null) {
                     val msg = "Personal inventory is not ready yet; try again in a moment."
                     _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.PersonalInventoryNotReady))
-                    return OutfitActionResult.Failed(msg)
+                    return WearOutfitPhase1Result.Completed(OutfitActionResult.Failed(msg))
                 }
-                try {
-                    createInventoryFolderAsync(personalParentId, sourceFolderName)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val msg = e.message?.takeIf { it.isNotBlank() }
-                        ?: "Could not create personal folder for \"$sourceFolderName\"."
-                    _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.CreatePersonalFolderFailed(sourceFolderName, e.message?.takeIf { it.isNotBlank() })))
-                    return OutfitActionResult.Failed(msg)
-                }
+                parentId
             } else {
                 null
             }
-
-            val materialized = materializeLibraryOutfitItems(
-                sourceName = sourceFolderName,
-                fixedDestinationFolderId = fixedDestinationFolderId,
-                wearableEntries = appliedWearableEntries,
-                attachmentItems = validatedAttachmentItems,
-                gestureItems = validatedGestureItems,
-                updatedWearables = updatedWearables,
-                removedWearableIds = removedWearableIds,
-                replace = replace,
-                lockedWearableSlots = lockedWearableSlots,
+            return WearOutfitPhase1Result.NeedsLibraryMaterialization(
+                sourceFolderName = sourceFolderName,
+                personalParentId = personalParentId,
+                wearableEntries = plan.appliedWearableEntries,
+                attachmentItems = plan.validatedAttachmentItems,
+                gestureItems = plan.validatedGestureItems,
+                totalUnresolved = plan.totalUnresolved,
+                limitExceeded = plan.limitExceeded,
+                attachmentsBlockedByRlva = plan.attachmentsBlockedByRlva,
             )
-            if (materialized.failureMessage != null) {
-                return OutfitActionResult.Failed(materialized.failureMessage)
-            }
-
-            effectiveWearableItems = materialized.wearableItems
-            effectiveAttachmentItems = materialized.attachmentItems
-            effectiveGestureItems = materialized.gestureItems
-            if (fixedDestinationFolderId != null) {
-                effectiveBaseFolderId = fixedDestinationFolderId
-            }
-            activeInv = _inventory.value
         }
+
+        emitNonFatalWearOutfitPlanNotices(
+            totalUnresolved = plan.totalUnresolved,
+            limitExceeded = plan.limitExceeded,
+            attachmentsBlockedByRlva = plan.attachmentsBlockedByRlva,
+        )
+        return WearOutfitPhase1Result.Completed(
+            applyWearOutfitPlan(
+                inv = inv,
+                cofId = cofId,
+                effectiveBaseFolderId = folderId,
+                isLibrarySourceFolder = false,
+                replace = replace,
+                plan = plan,
+            ),
+        )
+    }
+
+    private suspend fun applyWearOutfitPlan(
+        inv: InventoryState,
+        cofId: UUID?,
+        effectiveBaseFolderId: UUID,
+        isLibrarySourceFolder: Boolean,
+        replace: Boolean,
+        plan: WearOutfitPlan,
+    ): OutfitActionResult {
+        val activeInv = inv
+        val updatedWearables = plan.updatedWearables
+        val removedWearableIds = plan.removedWearableIds
+        val lockedWearableTargetIds = plan.lockedWearableTargetIds
+        val effectiveWearableItems = plan.appliedWearableItems
+        val effectiveAttachmentItems = plan.validatedAttachmentItems
+        val effectiveGestureItems = plan.validatedGestureItems
 
         val incomingTargetIds = (
             effectiveWearableItems.map { activeInv.linkTargetId(it) } +
@@ -17629,6 +19506,19 @@ class ViewerSession(
                             6, 49 -> attachmentsToDetach += cofTargetId
                             AT_GESTURE -> gesturesToDeactivate += cofTargetId
                         }
+                    }
+                }
+            }
+            for (gesture in _activeGestures.value) {
+                val targetId = activeInv.findItem(gesture.itemId)?.let { activeInv.linkTargetId(it) } ?: gesture.itemId
+                if (gesture.itemId != Messages.NULL_UUID &&
+                    targetId != Messages.NULL_UUID &&
+                    targetId !in incomingTargetIds &&
+                    gesture.itemId !in incomingTargetIds
+                ) {
+                    gesturesToDeactivate += gesture.itemId
+                    if (targetId != gesture.itemId) {
+                        gesturesToDeactivate += targetId
                     }
                 }
             }
@@ -17718,9 +19608,10 @@ class ViewerSession(
             }
         }
 
-        val layerPlan = WearableLayerOrderPlanner.plan(updatedWearables)
-        val stackableOrderDescriptions = layerPlan.descriptionsByTargetId
-        val stackableOrderBySlot = layerPlan.orderedTargetIdsBySlot
+        val initialLayerPlan = WearableLayerOrderPlanner.plan(updatedWearables)
+        var stackableOrderDescriptions = initialLayerPlan.descriptionsByTargetId
+        var committedStackableOrder = initialLayerPlan.orderedTargetIdsBySlot
+        val touchedWearableSlots = plan.appliedWearableEntries.mapTo(HashSet()) { it.first }
         var totalApplied = 0
         val folder = _inventory.value.folders[effectiveBaseFolderId]
         val appliedAttachmentItems = mutableListOf<InventoryItem>()
@@ -17731,40 +19622,31 @@ class ViewerSession(
             null
         }
         val _ = runGuardedWearableLayerOrderMutation(
-            stackableOrderBySlot = stackableOrderBySlot,
+            stackableOrderBySlot = committedStackableOrder,
             triggerSync = true,
             mutateLocalState = {
                 if (effectiveWearableItems.isNotEmpty() || removedWearableIds.isNotEmpty()) {
-                    val snapshot = updatedWearables.filterValues { it.isNotEmpty() }.mapValues { (_, list) -> list.toList() }
-                    _wornWearables.value = snapshot
+                    val snapshot = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                        if (replace) {
+                            updatedWearables.filterValues { it.isNotEmpty() }.mapValues { (_, list) -> list.toList() }
+                        } else {
+                            val merged = LinkedHashMap(current)
+                            for (slot in touchedWearableSlots) {
+                                val layers = updatedWearables[slot].orEmpty()
+                                if (layers.isEmpty()) merged.remove(slot) else merged[slot] = layers.toList()
+                            }
+                            merged
+                        }
+                    }
+                    val committedPlan = WearableLayerOrderPlanner.plan(snapshot)
+                    stackableOrderDescriptions = committedPlan.descriptionsByTargetId
+                    committedStackableOrder = committedPlan.orderedTargetIdsBySlot
                     resetAppearanceEditingDirty()
-                    transmitWornWearables(snapshot)
                 }
 
                 if (effectiveAttachmentItems.isNotEmpty()) {
-                    val batchPendingIds = LinkedHashSet<UUID>()
-                    val rezItems = effectiveAttachmentItems.map { att ->
-                        val targetId = activeInv.linkTargetId(att)
-                        val resolved = activeInv.resolveItem(att)
-                        batchPendingIds += targetId
-                        batchPendingIds += att.id
-                        appliedAttachmentItems += att
-                        Messages.AttachmentRezItem(
-                            itemId = targetId,
-                            ownerId = resolved.ownerId.takeUnless { it == Messages.NULL_UUID } ?: agentId,
-                            attachmentPt = Messages.ATTACHMENT_ADD_FLAG,
-                            itemFlags = resolved.flags.toLong(),
-                            groupMask = resolved.groupMask,
-                            everyoneMask = resolved.everyoneMask,
-                            nextOwnerMask = resolved.nextOwnerMask,
-                            name = resolved.name,
-                            description = resolved.description,
-                        )
-                    }
-                    attachmentStateReconciler.recordBatchPendingAttach(batchPendingIds)
-                    for (pkt in Messages.rezMultipleAttachmentsFromInvChunked(agentId, sessionId, rezItems, firstDetachAll = false)) {
-                        circuit!!.send(pkt)
-                    }
+                    appliedAttachmentItems += effectiveAttachmentItems
+                    transmitBatchAttachments(effectiveAttachmentItems, activeInv)
                 }
 
                 appliedGestureItems = if (effectiveGestureItems.isNotEmpty()) {
@@ -17797,7 +19679,7 @@ class ViewerSession(
 
                                     // Protect unresolved zero-flag wearable links unless server wearables
                                     // are synced and live worn state confirms the entry is not a body part.
-                                    isUnresolvedAmbiguousWearable && (!wearablesSyncedFromServer || cofIsBodyPart) -> Unit
+                                    isUnresolvedAmbiguousWearable && (!wornWearablesStore.isSyncedFromServer || cofIsBodyPart) -> Unit
 
                                     cofSlot != null || cofEffType == 5 -> {
                                         val slotLocked = (cofSlot != null && !rlva.canRemoveOutfit(cofSlot.rlvaName)) ||
@@ -17921,7 +19803,7 @@ class ViewerSession(
             return OutfitActionResult.NotWorn("No items from \"$folderName\" are currently worn.")
         }
 
-        val currentWearables = _wornWearables.value
+        val currentWearables = wornWearables.value
         val updatedWearables = LinkedHashMap<WearableType, List<WornWearable>>(currentWearables.size)
         val removedWearableTargetIds = LinkedHashSet<UUID>()
         val modifiedStackableSlots = LinkedHashSet<WearableType>()
@@ -18178,15 +20060,25 @@ class ViewerSession(
         } else {
             emptySet()
         }
-        val stackableOrderBySlot = buildStackableOrderBySlot(updatedWearables, modifiedStackableSlots)
+        var committedStackableOrder = buildStackableOrderBySlot(updatedWearables, modifiedStackableSlots)
         val _ = runGuardedWearableLayerOrderMutation(
-            stackableOrderBySlot = stackableOrderBySlot,
+            stackableOrderBySlot = committedStackableOrder,
             triggerSync = true,
             mutateLocalState = {
                 if (wearablesChanged) {
-                    _wornWearables.value = updatedWearables
+                    val snapshot = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                        val merged = LinkedHashMap<WearableType, List<WornWearable>>(current.size)
+                        for ((slot, layers) in current) {
+                            if (layers.isEmpty()) continue
+                            val kept = layers.filterNot { it.itemId in removedWearableTargetIds }
+                            if (kept.isNotEmpty()) {
+                                merged[slot] = kept
+                            }
+                        }
+                        merged
+                    }
+                    committedStackableOrder = buildStackableOrderBySlot(snapshot, modifiedStackableSlots)
                     resetAppearanceEditingDirty()
-                    transmitWornWearables(updatedWearables)
                 }
 
                 if (sceneLocalIdsToDetach.isNotEmpty()) {
@@ -18239,6 +20131,7 @@ class ViewerSession(
                 }
                 removed
             },
+            resolveStackableOrderAfterMutation = { committedStackableOrder },
         )
 
         val itemWord = if (removedCount == 1) "item" else "items"
@@ -18414,7 +20307,7 @@ class ViewerSession(
     }
 
     private fun resolveWornWearable(wearableType: WearableType, itemId: UUID? = null): WornWearable? {
-        val layers = _wornWearables.value[wearableType].orEmpty()
+        val layers = wornWearables.value[wearableType].orEmpty()
         return if (itemId != null) {
             layers.firstOrNull { it.itemId == itemId }
         } else {
@@ -18478,7 +20371,7 @@ class ViewerSession(
 
     /** Resolve the currently worn Shape wearable's [InventoryItem], if present in loaded inventory. */
     fun wornShapeInventoryItem(state: InventoryState = _inventory.value): InventoryItem? {
-        val worn = _wornWearables.value[WearableType.SHAPE]?.firstOrNull()
+        val worn = wornWearables.value[WearableType.SHAPE]?.firstOrNull()
         if (worn != null && worn.itemId != Messages.NULL_UUID) {
             val found = state.findItem(worn.itemId) ?: return null
             val resolved = state.resolveItem(found)
@@ -18729,7 +20622,7 @@ class ViewerSession(
 
         var persisted = false
         try {
-            val wornShape = _wornWearables.value[WearableType.SHAPE]?.firstOrNull()
+            val wornShape = wornWearables.value[WearableType.SHAPE]?.firstOrNull()
             val shapeItem = if (saveAsNew) {
                 wornShapeInventoryItem(_inventory.value)
             } else {
@@ -18823,6 +20716,7 @@ class ViewerSession(
             }
             val editedShape = baseWearable.withVisualParams(visualParams)
 
+            appearanceBakeCoordinator.cancelPendingBackgroundBake()
             _appearanceSyncState.value = AppearanceSyncState.Uploading(
                 if (!shouldUpdateInPlace) "Saving new Shape wearable…" else "Uploading Shape wearable…",
             )
@@ -18837,14 +20731,17 @@ class ViewerSession(
                 // Upload confirmed: any later failure (COF sync, transmit,
                 // bake) is post-upload, so persisted must already be true.
                 persisted = true
-                val updatedWearables = LinkedHashMap(_wornWearables.value)
-                val prevList = updatedWearables[WearableType.SHAPE].orEmpty()
-                if (prevList.isNotEmpty()) {
-                    updatedWearables[WearableType.SHAPE] = prevList.mapIndexed { idx, prev ->
-                        if (prev.itemId == shapeItem.id || idx == 0) prev.copy(assetId = newAssetId) else prev
+                wornWearablesStore.mutate(transmit = ::sendWornWearablesLocked) { current, _ ->
+                    val prevList = current[WearableType.SHAPE].orEmpty()
+                    if (prevList.isEmpty()) {
+                        WornWearablesStore.MutationDecision(current, Unit, commit = false, transmit = false)
+                    } else {
+                        val updatedWearables = LinkedHashMap(current)
+                        updatedWearables[WearableType.SHAPE] = prevList.mapIndexed { idx, prev ->
+                            if (prev.itemId == shapeItem.id || idx == 0) prev.copy(assetId = newAssetId) else prev
+                        }
+                        WornWearablesStore.MutationDecision(updatedWearables, Unit, commit = true, transmit = true)
                     }
-                    _wornWearables.value = updatedWearables
-                    transmitWornWearables(updatedWearables)
                 }
             } else {
                 val (newItem, newAssetId, _) = persistWearableCopyViaUdp(
@@ -18863,19 +20760,21 @@ class ViewerSession(
                 val previousShapeId = shapeItem?.id ?: wornShape?.itemId?.takeUnless { it == Messages.NULL_UUID }
                 val replacedIds = previousShapeId?.takeIf { it != newItem.id }?.let { setOf(it) }.orEmpty()
                 syncWearableCofLinks(newItem, replacedIds)
-                val updatedWearables = LinkedHashMap(_wornWearables.value)
-                updatedWearables[WearableType.SHAPE] = listOf(
-                    WornWearable(
-                        wearableType = WearableType.SHAPE,
-                        itemId = newItem.id,
-                        assetId = newAssetId,
-                        name = targetName,
-                    ),
-                )
-                _wornWearables.value = updatedWearables
-                transmitWornWearables(updatedWearables)
+                val _ = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                    val updatedWearables = LinkedHashMap(current)
+                    updatedWearables[WearableType.SHAPE] = listOf(
+                        WornWearable(
+                            wearableType = WearableType.SHAPE,
+                            itemId = newItem.id,
+                            assetId = newAssetId,
+                            name = targetName,
+                        ),
+                    )
+                    updatedWearables
+                }
             }
             persisted = true
+            val persistedVisualParams = commitSavedWearableVisualParams(editedShape)
 
             if (appearanceBakeCoordinator.isSsaEnabled) {
                 _appearanceSyncState.value = AppearanceSyncState.Baking("Requesting grid bake…")
@@ -18900,7 +20799,7 @@ class ViewerSession(
             } else {
                 _appearanceSyncState.value = AppearanceSyncState.Baking("Syncing body shape to grid…")
                 if (circuit == null) throw java.io.IOException("Not connected to a grid.")
-                sendAgentSetAppearance(visualParams)
+                sendAgentSetAppearance(persistedVisualParams)
                 clearDirtyAppearanceSlot(WearableType.SHAPE)
                 markTerminalState()
                 _appearanceSyncState.value = AppearanceSyncState.Succeeded(
@@ -19021,6 +20920,9 @@ class ViewerSession(
             )
             try {
                 bakeJob.join()
+                if (bakeJob.isCancelled && appearanceBakeJob.get() == null && _appearanceSyncState.value.isActive) {
+                    _appearanceSyncState.value = AppearanceSyncState.Idle
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 bakeJob.cancel()
                 throw e
@@ -19051,7 +20953,7 @@ class ViewerSession(
      * fallback, returning null when unavailable or unparseable.
      */
     suspend fun fetchWornShapeAsset(): LLWearable? {
-        val worn = _wornWearables.value[WearableType.SHAPE]?.lastOrNull() ?: return null
+        val worn = wornWearables.value[WearableType.SHAPE]?.lastOrNull() ?: return null
         val assetId = worn.assetId.takeUnless { it == Messages.NULL_UUID }
             ?: wornShapeItem()?.assetId?.takeUnless { it == Messages.NULL_UUID }
             ?: return null
@@ -19183,33 +21085,57 @@ class ViewerSession(
     }
 
     /**
+     * Derive grid-sync visual parameters by applying only [savedWearable] onto the persisted
+     * parameter baseline in [scene], commit that result as the new persisted baseline, and update
+     * only [savedWearable]'s bytes in the live preview array so other dirty slots remain visible
+     * locally without leaking to the simulator.
+     */
+    private fun commitSavedWearableVisualParams(savedWearable: LLWearable): ByteArray {
+        val myId = selfId
+        val prev = scene.avatarAppearance(myId)
+        val persistedBase = prev?.persistedVisualParams?.takeIf { it.isNotEmpty() }
+            ?: VisualParams.defaultParams()
+        val persistedNext = savedWearable.applyToVisualParams(persistedBase)
+        if (myId != null) {
+            val previewBase = prev?.visualParams?.takeIf { it.isNotEmpty() } ?: persistedBase
+            val previewNext = savedWearable.applyToVisualParams(previewBase)
+            scene.commitPersistedVisualParams(
+                avatarId = myId,
+                persistedVisualParams = persistedNext,
+                previewVisualParams = previewNext,
+            )
+        }
+        return persistedNext
+    }
+
+    /**
      * Persist edited [visualParams] in-place onto the currently worn modifiable body shape wearable.
      *
      * Fetches the current shape asset via `ViewerAsset` (preserving unedited parameters and
      * permissions), encodes a valid `LLWearable` v22 payload, uploads it via `UpdateAgentInventory`
-     * (with UDP `AssetUploadRequest` + `UpdateInventoryItem` fallback), updates `_wornWearables`,
-     * transmits `AgentWearablesUpdate` + `AgentIsNowWearing`, and syncs appearance to the grid.
+     * (with UDP `AssetUploadRequest` + `UpdateInventoryItem` fallback), updates [wornWearablesStore],
+     * transmits `AgentIsNowWearing`, and syncs appearance to the grid.
      */
-    suspend fun saveWornShape(visualParams: ByteArray): ShapeSaveResult {
+    suspend fun saveWornShape(visualParams: ByteArray): ShapeSaveResult = runSessionAppearanceSave { markTerminalState ->
         requireConnected()
         checkRlvaShapePermission()?.let { msg ->
             _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaShapeRestricted))
-            return ShapeSaveResult.BlockedByRlva(msg)
+            return@runSessionAppearanceSave ShapeSaveResult.BlockedByRlva(msg)
         }
-        if (_wornWearables.value[WearableType.SHAPE].isNullOrEmpty()) {
-            return ShapeSaveResult.Error("No worn shape found to update. Use Save As to create a new shape.")
+        if (wornWearables.value[WearableType.SHAPE].isNullOrEmpty()) {
+            return@runSessionAppearanceSave ShapeSaveResult.Error("No worn shape found to update. Use Save As to create a new shape.")
         }
         val wornItem = resolveAuthoritativeWornItem(WearableType.SHAPE)
-            ?: return ShapeSaveResult.Error(
+            ?: return@runSessionAppearanceSave ShapeSaveResult.Error(
                 "Could not load worn shape inventory metadata. Use Save as New or Save As Copy to create a new shape or retry after loading its folder.",
             )
         if (!wornItem.canModify) {
-            return ShapeSaveResult.NotModifiable(
+            return@runSessionAppearanceSave ShapeSaveResult.NotModifiable(
                 "The currently worn shape is no-modify. Use Save as New or Save As Copy to create an editable copy.",
             )
         }
-        return try {
-            val wornShape = _wornWearables.value[WearableType.SHAPE]?.lastOrNull()
+        try {
+            val wornShape = wornWearables.value[WearableType.SHAPE]?.lastOrNull()
             val existingAssetId = wornShape?.assetId?.takeUnless { it == Messages.NULL_UUID }
                 ?: wornItem.assetId?.takeUnless { it == Messages.NULL_UUID }
                 ?: Messages.NULL_UUID
@@ -19219,7 +21145,7 @@ class ViewerSession(
                 null
             }
             if (loadedAsset != null && !loadedAsset.permissions.isModifiable) {
-                return ShapeSaveResult.NotModifiable("The currently worn shape is no-modify. Use Save As to create an editable copy.")
+                return@runSessionAppearanceSave ShapeSaveResult.NotModifiable("The currently worn shape is no-modify. Use Save As to create an editable copy.")
             }
             val existingAsset = loadedAsset ?: LLWearable(
                 name = wornItem.name.ifBlank { "Body Shape" },
@@ -19239,29 +21165,34 @@ class ViewerSession(
             )
             val updatedAsset = existingAsset.withVisualParams(visualParams)
             val payload = updatedAsset.serializeBytes()
+            _appearanceSyncState.value = AppearanceSyncState.Uploading(
+                "Uploading shape wearable…",
+            )
             val (savedItem, newAssetId) = persistWearableInPlaceViaUdp(
                 wearableType = WearableType.SHAPE,
                 item = wornItem,
                 payload = payload,
             )
-            val updatedWearables = LinkedHashMap(_wornWearables.value)
-            updatedWearables[WearableType.SHAPE] = listOf(
-                WornWearable(
-                    wearableType = WearableType.SHAPE,
-                    itemId = savedItem.id,
-                    assetId = newAssetId,
-                    name = savedItem.name.ifBlank { WearableType.SHAPE.label },
-                ),
-            )
-            _wornWearables.value = updatedWearables
-            transmitWornWearables(updatedWearables)
-            applyLocalVisualParams(visualParams)
+            val _ = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                val updatedWearables = LinkedHashMap(current)
+                updatedWearables[WearableType.SHAPE] = listOf(
+                    WornWearable(
+                        wearableType = WearableType.SHAPE,
+                        itemId = savedItem.id,
+                        assetId = newAssetId,
+                        name = savedItem.name.ifBlank { WearableType.SHAPE.label },
+                    ),
+                )
+                updatedWearables
+            }
+            val persistedVisualParams = commitSavedWearableVisualParams(updatedAsset)
             syncWearableAppearanceToGrid(
-                visualParams = visualParams,
+                visualParams = persistedVisualParams,
                 successMessage = "Saved body shape \"${savedItem.name}\"",
                 editedWearableType = WearableType.SHAPE,
                 parsedWearablesSeed = mapOf(newAssetId to updatedAsset),
             )
+            markTerminalState()
             val syncState = _appearanceSyncState.value
             if (syncState is AppearanceSyncState.Succeeded) {
                 clearDirtyAppearanceSlot(WearableType.SHAPE)
@@ -19276,6 +21207,11 @@ class ViewerSession(
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Failed to save body shape"
+            _appearanceSyncState.value = AppearanceSyncState.Failed(
+                message = msg.takeIf { it.isNotBlank() } ?: "Failed to save body shape",
+                retryable = true,
+            )
+            markTerminalState()
             _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.SaveShapeFailed(isNewShape = false, detail = e.message?.takeIf { it.isNotBlank() })))
             ShapeSaveResult.Error(msg)
         }
@@ -19291,20 +21227,20 @@ class ViewerSession(
         name: String,
         visualParams: ByteArray,
         description: String = "",
-    ): ShapeSaveResult {
+    ): ShapeSaveResult = runSessionAppearanceSave { markTerminalState ->
         requireConnected()
         checkRlvaShapePermission()?.let { msg ->
             _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.RlvaShapeRestricted))
-            return ShapeSaveResult.BlockedByRlva(msg)
+            return@runSessionAppearanceSave ShapeSaveResult.BlockedByRlva(msg)
         }
         val cleanName = name.trim().ifBlank { "Custom Shape" }.take(63)
         val cleanDesc = description.trim().take(127)
         val targetFolder = bodyPartsFolderId()
             ?: _inventory.value.rootId
-            ?: return ShapeSaveResult.Error("Body Parts inventory folder is not available yet.")
+            ?: return@runSessionAppearanceSave ShapeSaveResult.Error("Body Parts inventory folder is not available yet.")
 
-        return try {
-            val wornShape = _wornWearables.value[WearableType.SHAPE]?.lastOrNull()
+        try {
+            val wornShape = wornWearables.value[WearableType.SHAPE]?.lastOrNull()
             val previousShapeId = wornShape?.itemId
             val existingAssetId = wornShape?.assetId?.takeUnless { it == Messages.NULL_UUID }
                 ?: wornShapeItem()?.assetId?.takeUnless { it == Messages.NULL_UUID }
@@ -19324,6 +21260,9 @@ class ViewerSession(
                 textures = existingAsset?.textures.orEmpty(),
             )
             val updatedAsset = baseAsset.withVisualParams(visualParams)
+            _appearanceSyncState.value = AppearanceSyncState.Uploading(
+                "Saving new shape wearable…",
+            )
             val (savedItem, newAssetId, _) = persistWearableCopyViaUdp(
                 wearableType = WearableType.SHAPE,
                 wearableTypeCode = WearableType.SHAPE.code,
@@ -19338,24 +21277,26 @@ class ViewerSession(
             val replacedIds = previousShapeId?.takeIf { it != savedItem.id }?.let { setOf(it) } ?: emptySet()
             syncWearableCofLinks(savedItem, replacedIds)
 
-            val updatedWearables = LinkedHashMap(_wornWearables.value)
-            updatedWearables[WearableType.SHAPE] = listOf(
-                WornWearable(
-                    wearableType = WearableType.SHAPE,
-                    itemId = savedItem.id,
-                    assetId = newAssetId,
-                    name = savedItem.name,
-                ),
-            )
-            _wornWearables.value = updatedWearables
-            transmitWornWearables(updatedWearables)
-            applyLocalVisualParams(visualParams)
+            val _ = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                val updatedWearables = LinkedHashMap(current)
+                updatedWearables[WearableType.SHAPE] = listOf(
+                    WornWearable(
+                        wearableType = WearableType.SHAPE,
+                        itemId = savedItem.id,
+                        assetId = newAssetId,
+                        name = savedItem.name,
+                    ),
+                )
+                updatedWearables
+            }
+            val persistedVisualParams = commitSavedWearableVisualParams(updatedAsset)
             syncWearableAppearanceToGrid(
-                visualParams = visualParams,
+                visualParams = persistedVisualParams,
                 successMessage = "Saved and equipped new shape \"$cleanName\"",
                 editedWearableType = WearableType.SHAPE,
                 parsedWearablesSeed = mapOf(newAssetId to updatedAsset),
             )
+            markTerminalState()
             val syncState = _appearanceSyncState.value
             if (syncState is AppearanceSyncState.Succeeded) {
                 clearDirtyAppearanceSlot(WearableType.SHAPE)
@@ -19370,6 +21311,11 @@ class ViewerSession(
             throw e
         } catch (e: Exception) {
             val msg = e.message ?: "Failed to save new body shape"
+            _appearanceSyncState.value = AppearanceSyncState.Failed(
+                message = msg.takeIf { it.isNotBlank() } ?: "Failed to save new body shape",
+                retryable = true,
+            )
+            markTerminalState()
             _notices.tryEmit(ViewerNotice.Error(msg, typedReason = SessionNoticeReason.SaveShapeFailed(isNewShape = true, detail = e.message?.takeIf { it.isNotBlank() })))
             ShapeSaveResult.Error(msg)
         }
@@ -19449,7 +21395,7 @@ class ViewerSession(
      * Save an edited [LLWearable] in place via standard UDP `AssetUploadRequest` (+ outbound Xfer
      * for payloads >1000 bytes) and `UpdateInventoryItem`, preserving existing `My Outfits` links
      * and any untouched sibling layers in multi-layer slots.
-     * Updates disk cache, `_inventory`, `_wornWearables`, transmits `AgentIsNowWearing`, and sends
+     * Updates disk cache, `_inventory`, [wornWearablesStore], transmits `AgentIsNowWearing`, and sends
      * `AgentSetAppearance` (or triggers an SSA rebake) to update avatar appearance.
      */
     suspend fun saveWearableInPlace(
@@ -19479,6 +21425,7 @@ class ViewerSession(
         val targetItemId = invItem.id
         val preparedWearable = wearable.copy(typeCode = wearableType.code)
         val payload = preparedWearable.serializeBytes()
+        appearanceBakeCoordinator.cancelPendingBackgroundBake()
         _appearanceSyncState.value = AppearanceSyncState.Uploading(
             "Uploading ${wearableType.label.lowercase()} wearable…",
         )
@@ -19505,21 +21452,20 @@ class ViewerSession(
             assetId = newAssetId,
             name = wearable.name.ifBlank { worn.name.ifBlank { wearableType.label } },
         )
-        val updatedWearables = LinkedHashMap(_wornWearables.value)
-        val latestLayers = updatedWearables[wearableType].orEmpty()
-        updatedWearables[wearableType] = if (latestLayers.any { it.itemId == worn.itemId }) {
-            latestLayers.map { if (it.itemId == worn.itemId) updatedWorn else it }
-        } else if (!wearableType.allowsMultipleLayers) {
-            listOf(updatedWorn)
-        } else {
-            latestLayers + updatedWorn
+        val _ = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+            val updatedWearables = LinkedHashMap(current)
+            val latestLayers = updatedWearables[wearableType].orEmpty()
+            updatedWearables[wearableType] = if (latestLayers.any { it.itemId == worn.itemId }) {
+                latestLayers.map { if (it.itemId == worn.itemId) updatedWorn else it }
+            } else if (!wearableType.allowsMultipleLayers) {
+                listOf(updatedWorn)
+            } else {
+                latestLayers + updatedWorn
+            }
+            updatedWearables
         }
-        _wornWearables.value = updatedWearables
-        transmitWornWearables(updatedWearables)
 
-        val effectiveVisualParams = visualParams
-            ?: wearable.applyToVisualParams(scene.avatarAppearance(selfId)?.visualParams ?: VisualParams.defaultParams())
-        applyLocalVisualParams(effectiveVisualParams)
+        val effectiveVisualParams = commitSavedWearableVisualParams(preparedWearable)
         syncWearableAppearanceToGrid(
             visualParams = effectiveVisualParams,
             successMessage = "Saved ${wearableType.label.lowercase()} \"${updatedWorn.name}\"",
@@ -19566,6 +21512,7 @@ class ViewerSession(
 
         val cleanName = newName.trim().ifBlank { "${wearable.name.ifBlank { wearableType.label }} (Copy)" }.take(63)
         val cleanDesc = wearable.description.ifBlank { "Saved from Linkpoint" }.take(127)
+        appearanceBakeCoordinator.cancelPendingBackgroundBake()
         _appearanceSyncState.value = AppearanceSyncState.Uploading(
             "Saving new ${wearableType.label.lowercase()} wearable…",
         )
@@ -19598,7 +21545,7 @@ class ViewerSession(
             name = cleanName,
         )
         val preSyncWearables = WearableLayerOrderPlanner.planReplacement(
-            currentWearables = _wornWearables.value,
+            currentWearables = wornWearables.value,
             slot = wearableType,
             newWorn = newWorn,
             replacedItemId = existingInSlot?.itemId,
@@ -19619,7 +21566,7 @@ class ViewerSession(
                     preSyncSlotOrder?.let { slot to it }
                 },
             )
-            val updatedWearables = _wornWearables.updateAndGet { current ->
+            val updatedWearables = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
                 WearableLayerOrderPlanner.planReplacement(
                     currentWearables = current,
                     slot = wearableType,
@@ -19627,7 +21574,6 @@ class ViewerSession(
                     replacedItemId = existingInSlot?.itemId,
                 )
             }
-            transmitWornWearables(updatedWearables)
             if (wearableType.allowsMultipleLayers) {
                 val postSyncSlotOrder = WearableLayerOrderPlanner.plan(updatedWearables).orderedTargetIdsBySlot[wearableType]
                 if (postSyncSlotOrder != null && postSyncSlotOrder != preSyncSlotOrder) {
@@ -19651,9 +21597,7 @@ class ViewerSession(
             }
         }
 
-        val effectiveVisualParams = visualParams
-            ?: prepared.applyToVisualParams(scene.avatarAppearance(selfId)?.visualParams ?: VisualParams.defaultParams())
-        applyLocalVisualParams(effectiveVisualParams)
+        val effectiveVisualParams = commitSavedWearableVisualParams(prepared)
         syncWearableAppearanceToGrid(
             visualParams = effectiveVisualParams,
             successMessage = "Saved copy \"$cleanName\" and baked on grid",
@@ -19804,6 +21748,9 @@ class ViewerSession(
 
     /** Fetch & decode a Second Life notecard asset (`AssetType = 7`) via `ViewerAsset`. */
     suspend fun readNotecard(assetId: UUID): Pair<String, List<SlurlDestination>> {
+        if (assetId == Messages.NULL_UUID) {
+            throw java.io.IOException("This notecard has no readable asset ID.")
+        }
         val cacheKey = "notecard_$assetId"
         val cached = withContext(Dispatchers.IO) { assetDiskCache?.get(cacheKey) }
         val bytes = if (cached != null) {
@@ -20443,18 +22390,10 @@ class ViewerSession(
             emptySet()
         }
         circuit!!.send(
-            Messages.rezSingleAttachmentFromInv(
-                agentId = agentId,
-                sessionId = sessionId,
+            buildSingleAttachmentRezPacket(
                 itemId = targetId,
-                ownerId = resolved.ownerId.takeUnless { it == Messages.NULL_UUID } ?: agentId,
+                resolved = resolved,
                 attachmentPt = wirePt,
-                itemFlags = resolved.flags,
-                groupMask = resolved.groupMask,
-                everyoneMask = resolved.everyoneMask,
-                nextOwnerMask = resolved.nextOwnerMask,
-                name = resolved.name,
-                description = resolved.description,
             ),
         )
         attachmentStateReconciler.recordAttach(
@@ -21278,6 +23217,15 @@ class ViewerSession(
     }
 
     private fun resolveAndValidateRezItem(item: InventoryItem): RezItemValidation {
+        if (!rlva.canRez()) {
+            val msg = "Rezzing objects is blocked by RLVa restrictions."
+            return RezItemValidation.Invalid(
+                result = OutfitActionResult.BlockedByRlva(msg),
+                errorMessage = msg,
+                typedReason = SessionNoticeReason.RlvaRezRestricted,
+                emitNoticeInResult = true,
+            )
+        }
         val inv = _inventory.value
         val resolved = inv.resolveItem(item)
         if (inv.isItemInTrash(item) || inv.isItemInTrash(resolved)) {
@@ -21410,24 +23358,126 @@ class ViewerSession(
         val attachmentRawItems: List<InventoryItem>,
         val attachments: List<InventoryItem>,
         val rlvaBlocked: Boolean,
+        val unsyncedWearablesSkipped: Boolean,
+        val limitNotified: Boolean,
     )
+
+    private fun validateFolderForOutfitWear(
+        folderId: UUID,
+        inv: InventoryState = _inventory.value,
+    ): OutfitActionResult.Failed? {
+        val cofId = inv.currentOutfitFolderId()
+        if (folderId == cofId || inv.isCurrentOutfitFolder(folderId)) {
+            val msg = "Current Outfit cannot be worn as an outfit folder."
+            val _ = _notices.tryEmit(
+                ViewerNotice.Error(
+                    msg,
+                    typedReason = SessionNoticeReason.CurrentOutfitFolderActionDisallowed(OutfitFolderAction.WEAR),
+                ),
+            )
+            return OutfitActionResult.Failed(msg)
+        }
+        val trashId = inv.trashFolderId()
+        if (inv.folders[folderId]?.typeDefault == 14 || (trashId != null && inv.isInSubtree(folderId, trashId))) {
+            val msg = "Restore this folder from Trash before wearing it as an outfit."
+            val _ = _notices.tryEmit(
+                ViewerNotice.Error(
+                    msg,
+                    typedReason = SessionNoticeReason.FolderInTrashBeforeOutfitAction(OutfitFolderAction.WEAR),
+                ),
+            )
+            return OutfitActionResult.Failed(msg)
+        }
+        return null
+    }
+
+    private fun unresolvedFolderOutfitLinks(
+        rawItems: List<InventoryItem>,
+        inv: InventoryState,
+    ): List<InventoryItem> = rawItems.mapNotNull { item ->
+        val resolution = wearingLinkResolver.resolve(item, inv) as? WearingLinkResolution.NeedsFetch
+            ?: return@mapNotNull null
+        val isAttachmentLink = resolution.unresolvedLink.invType == 6 ||
+            resolution.unresolvedLink.invType == 17 ||
+            resolution.unresolvedLink.invType == 22
+        if (isAttachmentLink || allWornWearables().none { it.itemId == resolution.targetId && it.assetId != Messages.NULL_UUID }) {
+            resolution.unresolvedLink
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Serialized suspend entry point for batch-wearing all wearable (`assetType` 5, 13) and
+     * attachment (`assetType` 6, 49) items inside [folderId] (e.g. Unpack and Wear).
+     *
+     * Validates connection and Current Outfit / Trash exclusions both before and after acquiring
+     * [outfitMutationMutex] via [withOutfitMutationLock], prefetches unloaded link targets and
+     * materializes library items outside the mutex before re-acquiring the lock for planning and
+     * commit, preserves additive wear semantics and attachment-only wearing while
+     * `wearablesSyncedFromServer` is false, and returns a typed [OutfitActionResult].
+     */
+    suspend fun wearFolderOutfitItemsResult(folderId: UUID): OutfitActionResult {
+        if (!isConnectedForOutfitAction()) {
+            val _ = _notices.tryEmit(
+                ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected),
+            )
+            return OutfitActionResult.NotConnected
+        }
+        validateFolderForOutfitWear(folderId)?.let { return it }
+        val inv = _inventory.value
+        val rawItems = inv.items[folderId].orEmpty()
+        val unresolvedLinks = unresolvedFolderOutfitLinks(rawItems, inv)
+        if (unresolvedLinks.isNotEmpty() && hasItemFetchCapability()) {
+            if (!wornWearablesStore.isSyncedFromServer) {
+                wearablesRequestSent.set(true)
+                circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
+                val syncMsg = "Syncing current wearables from server; try again in a moment"
+                val _ = _notices.tryEmit(
+                    ViewerNotice.Error(syncMsg, typedReason = SessionNoticeReason.WearablesSyncingFromServer),
+                )
+                val hasUnresolvedAttachmentLinks = unresolvedLinks.any {
+                    it.invType == 6 || it.invType == 17 || it.invType == 22
+                }
+                if (hasUnresolvedAttachmentLinks) {
+                    ensureLinkTargetsLoaded(unresolvedLinks)
+                    if (!isConnectedForOutfitAction()) {
+                        val _ = _notices.tryEmit(
+                            ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected),
+                        )
+                        return OutfitActionResult.NotConnected
+                    }
+                    validateFolderForOutfitWear(folderId)?.let { return it }
+                }
+                val result = applyFolderOutfitItemsResult(
+                    folderId = folderId,
+                    notifyUnsyncedWearables = false,
+                )
+                return if (result is OutfitActionResult.Success && result.itemCount == 0 && !wornWearablesStore.isSyncedFromServer) {
+                    OutfitActionResult.Failed(syncMsg)
+                } else {
+                    result
+                }
+            }
+            ensureLinkTargetsLoaded(unresolvedLinks)
+            if (!isConnectedForOutfitAction()) {
+                val _ = _notices.tryEmit(
+                    ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected),
+                )
+                return OutfitActionResult.NotConnected
+            }
+            validateFolderForOutfitWear(folderId)?.let { return it }
+        }
+        return applyFolderOutfitItemsResult(folderId = folderId, notifyUnsyncedWearables = true)
+    }
 
     fun wearFolderOutfitItems(folderId: UUID): Int {
         requireConnected()
+        validateFolderForOutfitWear(folderId)?.let { return 0 }
+        outfitMutationBusyResult()?.let { return 0 }
         val inv = _inventory.value
         val rawItems = inv.items[folderId].orEmpty()
-        val unresolvedLinks = rawItems.mapNotNull { item ->
-            val resolution = wearingLinkResolver.resolve(item, inv) as? WearingLinkResolution.NeedsFetch
-                ?: return@mapNotNull null
-            val isAttachmentLink = resolution.unresolvedLink.invType == 6 ||
-                resolution.unresolvedLink.invType == 17 ||
-                resolution.unresolvedLink.invType == 22
-            if (isAttachmentLink || allWornWearables().none { it.itemId == resolution.targetId && it.assetId != Messages.NULL_UUID }) {
-                resolution.unresolvedLink
-            } else {
-                null
-            }
-        }
+        val unresolvedLinks = unresolvedFolderOutfitLinks(rawItems, inv)
         val estimatedCount = rawItems.count { item ->
             if (inv.isItemInTrash(item)) return@count false
             val resolved = inv.resolveItem(item)
@@ -21443,7 +23493,7 @@ class ViewerSession(
             resolveWearableSlot(item, inv) == null && (eff == 6 || eff == 49)
         }
         if (unresolvedLinks.isNotEmpty() && hasItemFetchCapability()) {
-            if (!wearablesSyncedFromServer) {
+            if (!wornWearablesStore.isSyncedFromServer) {
                 wearablesRequestSent.set(true)
                 circuit?.send(Messages.agentWearablesRequest(agentId, sessionId))
                 val _ = _notices.tryEmit(ViewerNotice.Error("Syncing current wearables from server; try again in a moment", typedReason = SessionNoticeReason.WearablesSyncingFromServer))
@@ -21455,50 +23505,36 @@ class ViewerSession(
                         if (hasUnresolvedAttachmentLinks) {
                             ensureLinkTargetsLoaded(unresolvedLinks)
                             if (!isConnectedForOutfitAction()) return@launch
+                            if (validateFolderForOutfitWear(folderId) != null) return@launch
                         }
-                        if (hasResolvedLibraryOutfitItems(folderId, _inventory.value)) {
-                            withOutfitMutationLock(folderId = folderId) {
-                                if (!isConnectedForOutfitAction()) return@withOutfitMutationLock
-                                val _ = applyFolderOutfitItemsAsync(
-                                    folderId = folderId,
-                                    notifyUnsyncedWearables = false,
-                                )
-                            }
-                        } else {
-                            val _ = applyFolderOutfitItems(
-                                folderId = folderId,
-                                notifyUnsyncedWearables = false,
-                            )
-                        }
+                        val _ = applyFolderOutfitItemsAsync(
+                            folderId = folderId,
+                            notifyUnsyncedWearables = false,
+                        )
                     }
                     return estimateAttachmentCount()
                 }
-                return applyFolderOutfitItems(folderId, notifyUnsyncedWearables = false)
+                return tryWithOutfitMutationLock(folderId = folderId, onBusy = { 0 }) {
+                    applyFolderOutfitItems(folderId, notifyUnsyncedWearables = false)
+                }
             }
             scope.launch {
                 ensureLinkTargetsLoaded(unresolvedLinks)
                 if (!isConnectedForOutfitAction()) return@launch
-                if (hasResolvedLibraryOutfitItems(folderId, _inventory.value)) {
-                    withOutfitMutationLock(folderId = folderId) {
-                        if (!isConnectedForOutfitAction()) return@withOutfitMutationLock
-                        val _ = applyFolderOutfitItemsAsync(folderId)
-                    }
-                } else {
-                    val _ = applyFolderOutfitItems(folderId)
-                }
+                if (validateFolderForOutfitWear(folderId) != null) return@launch
+                val _ = applyFolderOutfitItemsAsync(folderId)
             }
             return estimatedCount
         }
         if (hasResolvedLibraryOutfitItems(folderId, inv)) {
             scope.launch {
-                withOutfitMutationLock(folderId = folderId) {
-                    if (!isConnectedForOutfitAction()) return@withOutfitMutationLock
-                    val _ = applyFolderOutfitItemsAsync(folderId)
-                }
+                val _ = applyFolderOutfitItemsAsync(folderId)
             }
-            return if (wearablesSyncedFromServer) estimatedCount else estimateAttachmentCount()
+            return if (wornWearablesStore.isSyncedFromServer) estimatedCount else estimateAttachmentCount()
         }
-        return applyFolderOutfitItems(folderId)
+        return tryWithOutfitMutationLock(folderId = folderId, onBusy = { 0 }) {
+            applyFolderOutfitItems(folderId)
+        }
     }
 
     private fun prepareFolderOutfitItems(
@@ -21508,7 +23544,7 @@ class ViewerSession(
         val inv = _inventory.value
         val rawItems = inv.items[folderId].orEmpty()
         val updatedWearables = LinkedHashMap<WearableType, MutableList<WornWearable>>()
-        for ((slot, existingList) in _wornWearables.value) {
+        for ((slot, existingList) in wornWearables.value) {
             if (existingList.isNotEmpty()) {
                 updatedWearables[slot] = existingList.toMutableList()
             }
@@ -21524,7 +23560,7 @@ class ViewerSession(
         var unsyncedWearablesSkipped = false
         var limitNotified = false
         var rlvaBlocked = false
-        val wearablesSynced = wearablesSyncedFromServer
+        val wearablesSynced = wornWearablesStore.isSyncedFromServer
         val wearableCandidates = mutableListOf<Pair<WearableType, InventoryItem>>()
         val nonWearableItems = mutableListOf<InventoryItem>()
         for (rawItem in rawItems) {
@@ -21690,6 +23726,8 @@ class ViewerSession(
             attachmentRawItems = attachmentRawItems,
             attachments = attachments,
             rlvaBlocked = rlvaBlocked,
+            unsyncedWearablesSkipped = unsyncedWearablesSkipped,
+            limitNotified = limitNotified,
         )
     }
 
@@ -21697,48 +23735,35 @@ class ViewerSession(
         folderId: UUID,
         updatedWearables: Map<WearableType, List<WornWearable>>,
         appliedWearables: List<InventoryItem>,
+        appliedWearableSlots: Set<WearableType>,
         attachments: List<InventoryItem>,
         replacedIds: Set<UUID>,
         modifiedStackableSlots: Set<WearableType>,
         rlvaBlocked: Boolean,
     ): Int {
         val wearableSnapshot = updatedWearables.filterValues { it.isNotEmpty() }.mapValues { (_, list) -> list.toList() }
-        val layerPlan = WearableLayerOrderPlanner.plan(wearableSnapshot)
-        val stackableOrderBySlot = buildStackableOrderBySlot(wearableSnapshot, modifiedStackableSlots)
+        var layerPlan = WearableLayerOrderPlanner.plan(wearableSnapshot)
+        var committedStackableOrder = buildStackableOrderBySlot(wearableSnapshot, modifiedStackableSlots)
         val count = appliedWearables.size + attachments.size
         enqueueGuardedWearableLayerOrderMutation(
-            stackableOrderBySlot = stackableOrderBySlot,
-            guardLayerOrder = count > 0 && stackableOrderBySlot.isNotEmpty(),
+            stackableOrderBySlot = committedStackableOrder,
+            guardLayerOrder = count > 0 && committedStackableOrder.isNotEmpty(),
             triggerSync = true,
             mutateLocalState = {
                 if (appliedWearables.isNotEmpty()) {
-                    _wornWearables.value = wearableSnapshot
-                    transmitWornWearables(wearableSnapshot)
+                    val committedSnapshot = wornWearablesStore.updateAndTransmit(transmit = ::sendWornWearablesLocked) { current ->
+                        val merged = LinkedHashMap(current)
+                        for (slot in appliedWearableSlots) {
+                            val layers = wearableSnapshot[slot].orEmpty()
+                            if (layers.isEmpty()) merged.remove(slot) else merged[slot] = layers
+                        }
+                        merged
+                    }
+                    layerPlan = WearableLayerOrderPlanner.plan(committedSnapshot)
+                    committedStackableOrder = buildStackableOrderBySlot(committedSnapshot, modifiedStackableSlots)
                 }
                 if (attachments.isNotEmpty()) {
-                    val inv = _inventory.value
-                    val batchPendingIds = LinkedHashSet<UUID>()
-                    val rezItems = attachments.map { att ->
-                        val targetId = inv.linkTargetId(att)
-                        val resolved = inv.resolveItem(att)
-                        batchPendingIds += targetId
-                        batchPendingIds += att.id
-                        Messages.AttachmentRezItem(
-                            itemId = targetId,
-                            ownerId = resolved.ownerId.takeUnless { it == Messages.NULL_UUID } ?: agentId,
-                            attachmentPt = Messages.ATTACHMENT_ADD_FLAG,
-                            itemFlags = resolved.flags.toLong(),
-                            groupMask = resolved.groupMask,
-                            everyoneMask = resolved.everyoneMask,
-                            nextOwnerMask = resolved.nextOwnerMask,
-                            name = resolved.name,
-                            description = resolved.description,
-                        )
-                    }
-                    attachmentStateReconciler.recordBatchPendingAttach(batchPendingIds)
-                    for (pkt in Messages.rezMultipleAttachmentsFromInvChunked(agentId, sessionId, rezItems, firstDetachAll = false)) {
-                        circuit!!.send(pkt)
-                    }
+                    transmitBatchAttachments(attachments, _inventory.value)
                 }
                 if (count == 0 && rlvaBlocked) {
                     val _ = _notices.tryEmit(ViewerNotice.Error("Outfit changes are restricted by RLVa", typedReason = SessionNoticeReason.RlvaOutfitRestricted))
@@ -21752,12 +23777,56 @@ class ViewerSession(
                     wearableOrderDescriptions = layerPlan.descriptionsByTargetId,
                 )
             },
+            resolveStackableOrderAfterMutation = { committedStackableOrder },
         )
         if (count > 0) {
             val folderName = _inventory.value.folders[folderId]?.name ?: "folder"
             system("Wearing $count item${if (count == 1) "" else "s"} from $folderName…")
         }
         return count
+    }
+
+    private fun transmitBatchAttachments(
+        attachmentItems: List<InventoryItem>,
+        inv: InventoryState,
+    ) {
+        if (attachmentItems.isEmpty()) return
+        val resolveTargetId: (UUID) -> UUID = { id -> inv.findItem(id)?.let { inv.linkTargetId(it) } ?: id }
+        val plan = attachmentStateReconciler.planBatchAttach(
+            candidates = attachmentItems,
+            scene = scene,
+            selfId = agentId,
+            targetIdOf = { inv.linkTargetId(it) },
+            resolveTargetId = resolveTargetId,
+        )
+        if (plan.itemsToRez.isEmpty()) return
+        val batchPendingIds = LinkedHashSet<UUID>()
+        val rezItems = plan.itemsToRez.map { att ->
+            val targetId = inv.linkTargetId(att)
+            val resolved = inv.resolveItem(att)
+            batchPendingIds += targetId
+            batchPendingIds += att.id
+            Messages.AttachmentRezItem(
+                itemId = targetId,
+                ownerId = resolved.ownerId.takeUnless { it == Messages.NULL_UUID } ?: agentId,
+                attachmentPt = Messages.ATTACHMENT_ADD_FLAG,
+                itemFlags = resolved.flags.toLong(),
+                groupMask = resolved.groupMask,
+                everyoneMask = resolved.everyoneMask,
+                nextOwnerMask = resolved.nextOwnerMask,
+                name = resolved.name,
+                description = resolved.description,
+            )
+        }
+        attachmentStateReconciler.recordBatchPendingAttach(
+            itemIds = batchPendingIds,
+            scene = scene,
+            selfId = agentId,
+            resolveTargetId = resolveTargetId,
+        )
+        for (pkt in Messages.rezMultipleAttachmentsFromInvChunked(agentId, sessionId, rezItems, firstDetachAll = false)) {
+            circuit!!.send(pkt)
+        }
     }
 
     private fun applyFolderOutfitItems(
@@ -21772,6 +23841,7 @@ class ViewerSession(
             folderId = folderId,
             updatedWearables = prepared.updatedWearables,
             appliedWearables = prepared.appliedWearables,
+            appliedWearableSlots = prepared.appliedWearableEntries.mapTo(HashSet()) { it.first },
             attachments = prepared.attachments,
             replacedIds = prepared.replacedIds,
             modifiedStackableSlots = prepared.modifiedStackableSlots,
@@ -21779,46 +23849,157 @@ class ViewerSession(
         )
     }
 
+    private fun folderOutfitCommitResult(
+        folderId: UUID,
+        count: Int,
+        rlvaBlocked: Boolean,
+        unsyncedWearablesSkipped: Boolean,
+        limitNotified: Boolean,
+    ): OutfitActionResult = when {
+        count > 0 -> {
+            val folderName = _inventory.value.folders[folderId]?.name ?: "folder"
+            OutfitActionResult.Success(
+                itemCount = count,
+                detail = "Wearing $count item${if (count == 1) "" else "s"} from $folderName…",
+            )
+        }
+
+        rlvaBlocked -> OutfitActionResult.BlockedByRlva("Outfit changes are restricted by RLVa")
+
+        unsyncedWearablesSkipped -> OutfitActionResult.Failed(
+            "Syncing current wearables from server; try again in a moment",
+        )
+
+        limitNotified -> OutfitActionResult.Failed(
+            "Cannot wear more than ${WearableType.MAX_WORN_WEARABLES} wearables at once",
+        )
+
+        else -> OutfitActionResult.Success(itemCount = 0)
+    }
+
+    private sealed interface FolderOutfitPhase1Result {
+        data class Completed(val result: OutfitActionResult) : FolderOutfitPhase1Result
+
+        data class NeedsLibraryMaterialization(val prepared: PreparedFolderOutfitItems) : FolderOutfitPhase1Result
+    }
+
+    private suspend fun applyFolderOutfitItemsResult(
+        folderId: UUID,
+        notifyUnsyncedWearables: Boolean = true,
+    ): OutfitActionResult {
+        val phase1 = withOutfitMutationLock(folderId = folderId) {
+            if (!isConnectedForOutfitAction()) {
+                val _ = _notices.tryEmit(
+                    ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected),
+                )
+                return@withOutfitMutationLock FolderOutfitPhase1Result.Completed(OutfitActionResult.NotConnected)
+            }
+            validateFolderForOutfitWear(folderId)?.let {
+                return@withOutfitMutationLock FolderOutfitPhase1Result.Completed(it)
+            }
+            val prepared = prepareFolderOutfitItems(
+                folderId = folderId,
+                notifyUnsyncedWearables = notifyUnsyncedWearables,
+            )
+            if (!containsLibraryItems(prepared.inv, prepared.appliedWearableEntries, prepared.attachmentRawItems)) {
+                val count = commitFolderOutfitItems(
+                    folderId = folderId,
+                    updatedWearables = prepared.updatedWearables,
+                    appliedWearables = prepared.appliedWearables,
+                    appliedWearableSlots = prepared.appliedWearableEntries.mapTo(HashSet()) { it.first },
+                    attachments = prepared.attachments,
+                    replacedIds = prepared.replacedIds,
+                    modifiedStackableSlots = prepared.modifiedStackableSlots,
+                    rlvaBlocked = prepared.rlvaBlocked,
+                )
+                return@withOutfitMutationLock FolderOutfitPhase1Result.Completed(
+                    folderOutfitCommitResult(
+                        folderId = folderId,
+                        count = count,
+                        rlvaBlocked = prepared.rlvaBlocked,
+                        unsyncedWearablesSkipped = prepared.unsyncedWearablesSkipped,
+                        limitNotified = prepared.limitNotified,
+                    ),
+                )
+            }
+            FolderOutfitPhase1Result.NeedsLibraryMaterialization(prepared)
+        }
+        val prepared = when (phase1) {
+            is FolderOutfitPhase1Result.Completed -> return phase1.result
+            is FolderOutfitPhase1Result.NeedsLibraryMaterialization -> phase1.prepared
+        }
+        val sourceFolderName = prepared.inv.folders[folderId]?.name?.trim().takeUnless { it.isNullOrBlank() } ?: "folder"
+        val materialized = materializeLibraryOutfitItems(
+            sourceName = sourceFolderName,
+            fixedDestinationFolderId = null,
+            wearableEntries = prepared.appliedWearableEntries,
+            attachmentItems = prepared.attachmentRawItems,
+            keepNonLibraryItem = { raw -> resolveLinkedItem(raw, _inventory.value) },
+        )
+        if (materialized.failureMessage != null) {
+            return OutfitActionResult.Failed(materialized.failureMessage)
+        }
+        if (!isConnectedForOutfitAction()) {
+            val _ = _notices.tryEmit(
+                ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected),
+            )
+            return OutfitActionResult.NotConnected
+        }
+        return withOutfitMutationLock(folderId = folderId) {
+            if (!isConnectedForOutfitAction()) {
+                val _ = _notices.tryEmit(
+                    ViewerNotice.Error("Not connected to Second Life", typedReason = SessionNoticeReason.NotConnected),
+                )
+                return@withOutfitMutationLock OutfitActionResult.NotConnected
+            }
+            validateFolderForOutfitWear(folderId)?.let { return@withOutfitMutationLock it }
+            val freshInv = _inventory.value
+            val freshPlan = planWearOutfitItems(
+                inv = freshInv,
+                wearableItems = materialized.wearableEntries,
+                attachmentItems = materialized.attachmentItems,
+                gestureItems = emptyList(),
+                replace = false,
+                sortWearablesByDescription = false,
+            )
+            if (freshPlan.limitExceeded) {
+                val _ = _notices.tryEmit(
+                    ViewerNotice.Error(
+                        text = "Cannot wear more than ${WearableType.MAX_WORN_WEARABLES} wearables at once",
+                        typedReason = SessionNoticeReason.MaxWornWearablesExceeded(WearableType.MAX_WORN_WEARABLES),
+                        expectedUserError = true,
+                    ),
+                )
+            }
+            val effectiveModifiedStackableSlots = freshPlan.appliedWearableEntries
+                .mapNotNullTo(LinkedHashSet()) { (slot, _) -> slot.takeIf { it.allowsMultipleLayers } }
+            val rlvaBlocked = prepared.rlvaBlocked || freshPlan.rlvaBlockedCount > 0
+            val count = commitFolderOutfitItems(
+                folderId = folderId,
+                updatedWearables = freshPlan.updatedWearables,
+                appliedWearables = freshPlan.appliedWearableItems,
+                appliedWearableSlots = freshPlan.appliedWearableEntries.mapTo(HashSet()) { it.first },
+                attachments = freshPlan.validatedAttachmentItems,
+                replacedIds = freshPlan.removedWearableIds,
+                modifiedStackableSlots = effectiveModifiedStackableSlots,
+                rlvaBlocked = rlvaBlocked,
+            )
+            folderOutfitCommitResult(
+                folderId = folderId,
+                count = count,
+                rlvaBlocked = rlvaBlocked,
+                unsyncedWearablesSkipped = prepared.unsyncedWearablesSkipped,
+                limitNotified = prepared.limitNotified || freshPlan.limitExceeded,
+            )
+        }
+    }
+
     private suspend fun applyFolderOutfitItemsAsync(
         folderId: UUID,
         notifyUnsyncedWearables: Boolean = true,
-    ): Int {
-        val prepared = prepareFolderOutfitItems(
-            folderId = folderId,
-            notifyUnsyncedWearables = notifyUnsyncedWearables,
-        )
-        var effectiveWearables = prepared.appliedWearables
-        var effectiveAttachments = prepared.attachments
-        var effectiveModifiedStackableSlots: Set<WearableType> = prepared.modifiedStackableSlots
-        if (containsLibraryItems(prepared.inv, prepared.appliedWearableEntries, prepared.attachmentRawItems)) {
-            val sourceFolderName = prepared.inv.folders[folderId]?.name?.trim().takeUnless { it.isNullOrBlank() } ?: "folder"
-            val materialized = materializeLibraryOutfitItems(
-                sourceName = sourceFolderName,
-                fixedDestinationFolderId = null,
-                wearableEntries = prepared.appliedWearableEntries,
-                attachmentItems = prepared.attachmentRawItems,
-                updatedWearables = prepared.updatedWearables,
-                removedWearableIds = prepared.replacedIds,
-                replace = false,
-                keepNonLibraryItem = { raw -> resolveLinkedItem(raw, _inventory.value) },
-            )
-            if (materialized.failureMessage != null || !isConnectedForOutfitAction()) {
-                return 0
-            }
-            effectiveWearables = materialized.wearableItems
-            effectiveAttachments = materialized.attachmentItems
-            effectiveModifiedStackableSlots = materialized.wearableEntries
-                .mapNotNullTo(LinkedHashSet()) { (slot, _) -> slot.takeIf { it.allowsMultipleLayers } }
-        }
-        return commitFolderOutfitItems(
-            folderId = folderId,
-            updatedWearables = prepared.updatedWearables,
-            appliedWearables = effectiveWearables,
-            attachments = effectiveAttachments,
-            replacedIds = prepared.replacedIds,
-            modifiedStackableSlots = effectiveModifiedStackableSlots,
-            rlvaBlocked = prepared.rlvaBlocked,
-        )
+    ): Int = when (val result = applyFolderOutfitItemsResult(folderId, notifyUnsyncedWearables)) {
+        is OutfitActionResult.Success -> result.itemCount
+        else -> 0
     }
 
     /** Copy an item from a rezzed task's contents into an agent inventory folder (`MoveTaskInventory`). */
@@ -22114,6 +24295,38 @@ class ViewerSession(
     }
 
     /**
+     * Silently dismiss a ScriptQuestion runtime permission prompt locally without sending
+     * `ScriptAnswerYes` (works even while disconnected so stale prompts can always be closed).
+     */
+    fun ignoreScriptPermission(prompt: ScriptPermissionPrompt) {
+        val removed = mutableListOf<ScriptPermissionPrompt>()
+        _scriptPermissions.update { list ->
+            removed.clear()
+            list.filterNot { candidate ->
+                val matches = candidate.taskId == prompt.taskId && candidate.itemId == prompt.itemId
+                if (matches) removed += candidate
+                matches
+            }
+        }
+        val perms = prompt.permissionLabels.joinToString(", ")
+        val obj = prompt.objectName.ifBlank { "Scripted Object" }
+        val owner = prompt.objectOwner.ifBlank { "Unknown" }
+        val prefix = if (prompt.requiresCaution) "[Script Security Audit] " else "[Script Permissions] "
+        system("${prefix}Ignored $perms for $obj (Owner: $owner)")
+        val refsToResolve = buildSet {
+            add(scriptPermissionRefId(prompt))
+            for (r in removed) add(scriptPermissionRefId(r))
+        }
+        for (refId in refsToResolve) {
+            resolveNotificationsByReference(
+                referenceId = refId,
+                status = NotificationStatus.DISMISSED,
+                resolutionSummary = "Ignored",
+            )
+        }
+    }
+
+    /**
      * Answer an incoming Second Life Experience permission prompt (`ALLOW`, `IGNORE`, or `BLOCK`).
      *
      * - [ExperiencePermissionDecision.IGNORE] dismisses the prompt locally without a server write.
@@ -22218,9 +24431,10 @@ class ViewerSession(
      * or when the active grid does not advertise `AgentExperiences` / `UpdateAgentExperiences`.
      */
     suspend fun refreshAgentExperiences(force: Boolean = false): Result<Unit> = agentExperiencesMutex.withLock {
+        val caps = awaitSettledCapabilities(listOf("AgentExperiences", "UpdateAgentExperiences"))
         val current = _agentExperiences.value
-        val agentCapUrl = _capabilities.value["AgentExperiences"]?.takeIf { it.isNotBlank() }
-        val updateCapUrl = _capabilities.value["UpdateAgentExperiences"]?.takeIf { it.isNotBlank() }
+        val agentCapUrl = caps["AgentExperiences"]?.takeIf { it.isNotBlank() }
+        val updateCapUrl = caps["UpdateAgentExperiences"]?.takeIf { it.isNotBlank() }
         val hasCaps = agentCapUrl != null && updateCapUrl != null
 
         if (_state.value != ConnectionState.CONNECTED) {
@@ -22417,7 +24631,7 @@ class ViewerSession(
             if (resolvedCachedOwner != cached.ownerName) {
                 cached.copy(ownerName = resolvedCachedOwner).also { updated ->
                     experienceSummaryCache[rawPrompt.experienceId] = updated
-                    _agentExperiences.update { it.copy(summaries = experienceSummaryCache.toMap()) }
+                    publishExperienceSummariesSnapshot()
                 }
             } else {
                 cached
@@ -22521,10 +24735,281 @@ class ViewerSession(
             requestNames(missingOwnerIds.toList())
         }
         if (fetchedById.isNotEmpty()) {
-            val snapshot = experienceSummaryCache.toMap()
-            _agentExperiences.update { it.copy(summaries = snapshot) }
+            publishExperienceSummariesSnapshot()
             applyCachedSummariesToPrompts(fetchedById)
         }
+    }
+
+    private fun publishExperienceSummariesSnapshot() {
+        val snapshot = experienceSummaryCache.toMap()
+        _agentExperiences.update { it.copy(summaries = snapshot) }
+        _parcelExperiences.update { it.copy(summaries = snapshot) }
+        _regionExperiences.update { it.copy(summaries = snapshot) }
+    }
+
+    /**
+     * Fetches the region/estate Key (`trusted`), Allowed, and Blocked Experience UUID lists from
+     * `RegionExperiences` via HTTP GET and batch-enriches uncached entries via `GetExperienceInfo`.
+     * Does not issue capability requests when the active grid does not advertise `RegionExperiences`.
+     */
+    suspend fun refreshRegionExperiences(force: Boolean = false): Result<Unit> = regionExperiencesMutex.withLock {
+        val caps = awaitSettledCapabilities(listOf("RegionExperiences"))
+        val current = _regionExperiences.value
+        val capUrl = caps["RegionExperiences"]?.takeIf { it.isNotBlank() }
+        val hasFindByName = !caps["FindExperienceByName"].isNullOrBlank()
+
+        if (_state.value != ConnectionState.CONNECTED) {
+            val err = "Session is reconnecting. Try again once connected."
+            _regionExperiences.update {
+                it.copy(
+                    loading = false,
+                    error = err,
+                    capabilitiesAvailable = capUrl != null,
+                    findByNameAvailable = hasFindByName,
+                )
+            }
+            return@withLock Result.failure(IllegalStateException(err))
+        }
+
+        if (capUrl == null) {
+            _regionExperiences.update {
+                it.copy(
+                    loading = false,
+                    error = null,
+                    capabilitiesAvailable = false,
+                    findByNameAvailable = hasFindByName,
+                )
+            }
+            return@withLock Result.success(Unit)
+        }
+
+        if (!force && current.loaded && current.error == null) {
+            fetchUncachedExperienceSummaries(current.keyIds + current.allowedIds + current.blockedIds)
+            return@withLock Result.success(Unit)
+        }
+
+        _regionExperiences.update {
+            it.copy(
+                loading = true,
+                error = null,
+                capabilitiesAvailable = true,
+                findByNameAvailable = hasFindByName,
+            )
+        }
+
+        val response = try {
+            endpointPolicy.validateUrl(capUrl, allowUnresolvedHost = true)
+            withContext(Dispatchers.IO) {
+                http.get(
+                    url = capUrl,
+                    headers = mapOf("Accept" to "application/llsd+xml"),
+                    timeoutMs = 15_000,
+                    maxResponseBytes = Caps.MAX_CAPABILITY_RESPONSE_BYTES,
+                )
+            }
+        } catch (e: CancellationException) {
+            _regionExperiences.update { it.copy(loading = false) }
+            throw e
+        } catch (e: Exception) {
+            val msg = e.message?.takeIf { it.isNotBlank() } ?: "Failed to load region Experiences."
+            _regionExperiences.update { it.copy(loading = false, error = msg) }
+            return@withLock Result.failure(IllegalStateException(msg, e))
+        }
+
+        if (!response.ok) {
+            val msg = "Failed to load region Experiences (HTTP ${response.status})."
+            _regionExperiences.update { it.copy(loading = false, error = msg) }
+            return@withLock Result.failure(HttpStatusException(response.status, msg))
+        }
+
+        val parsed = runCatching { Llsd.parseXml(response.body) }.getOrNull()
+        val lists = ExperienceProtocol.parseRegionExperiences(parsed)
+        if (lists == null) {
+            val msg = "Simulator returned an unreadable RegionExperiences response."
+            _regionExperiences.update { it.copy(loading = false, error = msg) }
+            return@withLock Result.failure(IllegalStateException(msg))
+        }
+
+        _regionExperiences.update {
+            it.copy(
+                keyIds = lists.key,
+                allowedIds = lists.allowed,
+                blockedIds = lists.blocked,
+                summaries = experienceSummaryCache.toMap(),
+                loading = false,
+                loaded = true,
+                error = null,
+                capabilitiesAvailable = true,
+                findByNameAvailable = hasFindByName,
+            )
+        }
+
+        fetchUncachedExperienceSummaries(lists.key + lists.allowed + lists.blocked)
+        Result.success(Unit)
+    }
+
+    /**
+     * Submits updated Key (`trusted`), Allowed, and Blocked Experience UUID lists to the
+     * `RegionExperiences` capability via HTTP POST and updates local state on HTTP 2xx.
+     */
+    suspend fun updateRegionExperiences(
+        keyIds: List<UUID>,
+        allowedIds: List<UUID>,
+        blockedIds: List<UUID>,
+    ): Result<Unit> = regionExperiencesMutex.withLock {
+        if (_state.value != ConnectionState.CONNECTED) {
+            return@withLock Result.failure(IllegalStateException("Session is reconnecting. Try again once connected."))
+        }
+        val capUrl = _capabilities.value["RegionExperiences"]?.takeIf { it.isNotBlank() }
+            ?: return@withLock Result.failure(IllegalStateException("This grid does not advertise RegionExperiences."))
+
+        val cleanKey = keyIds.filter { it != Messages.NULL_UUID }.distinct()
+        val cleanAllowed = allowedIds.filter { it != Messages.NULL_UUID }.distinct()
+        val cleanBlocked = blockedIds.filter { it != Messages.NULL_UUID }.distinct()
+        val payload = ExperienceProtocol.encodeRegionExperiencesPayload(
+            key = cleanKey,
+            allowed = cleanAllowed,
+            blocked = cleanBlocked,
+        )
+
+        val response = try {
+            endpointPolicy.validateUrl(capUrl, allowUnresolvedHost = true)
+            withContext(Dispatchers.IO) {
+                http.post(
+                    url = capUrl,
+                    body = payload,
+                    contentType = "application/llsd+xml",
+                    headers = mapOf("Accept" to "application/llsd+xml"),
+                    timeoutMs = 15_000,
+                    maxResponseBytes = Caps.MAX_CAPABILITY_RESPONSE_BYTES,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.message?.takeIf { it.isNotBlank() } ?: "Failed to update region Experiences."
+            return@withLock Result.failure(IllegalStateException(msg, e))
+        }
+
+        if (!response.ok) {
+            return@withLock Result.failure(
+                HttpStatusException(
+                    response.status,
+                    "Region Experiences update failed (HTTP ${response.status}).",
+                ),
+            )
+        }
+
+        val parsed = runCatching { Llsd.parseXml(response.body) }.getOrNull()
+        val rootMap = parsed.asLlsdMap()
+        val failedMessage = (rootMap?.get("failed") as? String)?.takeIf { it.isNotBlank() }
+            ?: (rootMap?.get("error") as? String)?.takeIf { it.isNotBlank() }
+        if (failedMessage != null) {
+            return@withLock Result.failure(IllegalStateException(failedMessage))
+        }
+
+        val returnedLists = if (
+            rootMap != null &&
+            (rootMap.containsKey("trusted") || rootMap.containsKey("allowed") || rootMap.containsKey("blocked"))
+        ) {
+            ExperienceProtocol.parseRegionExperiences(rootMap)
+        } else {
+            null
+        }
+        val nextKey = returnedLists?.key ?: cleanKey
+        val nextAllowed = returnedLists?.allowed ?: cleanAllowed
+        val nextBlocked = returnedLists?.blocked ?: cleanBlocked
+
+        _regionExperiences.update {
+            it.copy(
+                keyIds = nextKey,
+                allowedIds = nextAllowed,
+                blockedIds = nextBlocked,
+                summaries = experienceSummaryCache.toMap(),
+                loading = false,
+                loaded = true,
+                error = null,
+            )
+        }
+
+        fetchUncachedExperienceSummaries(nextKey + nextAllowed + nextBlocked)
+        Result.success(Unit)
+    }
+
+    /**
+     * Queries `FindExperienceByName` for Experiences matching [query], caches returned metadata
+     * into the session-scoped `GetExperienceInfo` cache, and returns the parsed summaries.
+     */
+    suspend fun findExperiencesByName(
+        query: String,
+        page: Int = 1,
+        pageSize: Int = 20,
+    ): Result<List<ExperienceSummary>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return Result.success(emptyList())
+        if (_state.value != ConnectionState.CONNECTED) {
+            return Result.failure(IllegalStateException("Session is reconnecting. Try again once connected."))
+        }
+        val capUrl = _capabilities.value["FindExperienceByName"]?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException("This grid does not advertise FindExperienceByName."))
+
+        val requestUrl = ExperienceProtocol.buildFindExperienceByNameUrl(
+            capUrl = capUrl,
+            query = trimmed,
+            page = page,
+            pageSize = pageSize,
+        )
+        val response = try {
+            endpointPolicy.validateUrl(requestUrl, allowUnresolvedHost = true)
+            withContext(Dispatchers.IO) {
+                http.get(
+                    url = requestUrl,
+                    headers = mapOf("Accept" to "application/llsd+xml"),
+                    timeoutMs = 15_000,
+                    maxResponseBytes = Caps.MAX_CAPABILITY_RESPONSE_BYTES,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.message?.takeIf { it.isNotBlank() } ?: "Failed to search Experiences."
+            return Result.failure(IllegalStateException(msg, e))
+        }
+
+        if (!response.ok) {
+            return Result.failure(
+                HttpStatusException(
+                    response.status,
+                    "Experience search failed (HTTP ${response.status}).",
+                ),
+            )
+        }
+
+        val parsed = runCatching { Llsd.parseXml(response.body) }.getOrNull()
+        val summaries = ExperienceProtocol.parseFindExperienceByName(parsed)
+        val missingOwnerIds = LinkedHashSet<UUID>()
+        val enriched = summaries.map { summary ->
+            val resolvedOwner = summary.ownerName.ifBlank {
+                summary.ownerId?.let { names[it] }.orEmpty()
+            }
+            val updated = if (resolvedOwner != summary.ownerName) {
+                summary.copy(ownerName = resolvedOwner)
+            } else {
+                summary
+            }
+            if (updated.ownerId != null && updated.ownerName.isBlank()) {
+                missingOwnerIds += updated.ownerId
+            }
+            experienceSummaryCache[updated.experienceId] = updated
+            updated
+        }
+        if (missingOwnerIds.isNotEmpty()) {
+            requestNames(missingOwnerIds.toList())
+        }
+        if (enriched.isNotEmpty()) {
+            publishExperienceSummariesSnapshot()
+        }
+        return Result.success(enriched)
     }
 
     private fun applyCachedSummariesToPrompts(summaries: Map<UUID, ExperienceSummary>) {
@@ -22900,6 +25385,41 @@ class ViewerSession(
         }
     }
 
+    /**
+     * Remove read, resolved, dismissed, and expired notifications from the Notification Center
+     * and return the removed snapshot in its pre-clear order so callers can offer Undo recovery.
+     */
+    fun clearReadNotificationsWithSnapshot(): List<NotificationRecord> {
+        var removed: List<NotificationRecord> = emptyList()
+        mutateNotifications { list ->
+            val (kept, cleared) = list.partition { it.status == NotificationStatus.UNREAD }
+            removed = cleared
+            kept
+        }
+        return removed
+    }
+
+    /**
+     * Restore previously cleared notifications by merging [removed] into the current list,
+     * deduplicating by ID (preserving newer entries), sorting newest-first, capping at
+     * [NotificationCodec.MAX_HISTORY], and persisting.
+     */
+    fun restoreClearedNotifications(removed: List<NotificationRecord>) {
+        if (removed.isEmpty()) return
+        mutateNotifications { current ->
+            val existingIds = current.mapTo(HashSet(current.size)) { it.id }
+            val uniqueRemoved = LinkedHashMap<String, NotificationRecord>(removed.size)
+            for (item in removed) {
+                if (item.id !in existingIds && item.id !in uniqueRemoved) {
+                    uniqueRemoved[item.id] = item
+                }
+            }
+            (current + uniqueRemoved.values)
+                .sortedByDescending { it.timestampMs }
+                .take(NotificationCodec.MAX_HISTORY)
+        }
+    }
+
     fun scriptPermissionRefId(prompt: ScriptPermissionPrompt): String = "perm:${prompt.taskId}:${prompt.itemId}:${prompt.questions}"
 
     fun experiencePermissionRefId(prompt: ExperiencePermissionPrompt): String = "exp_perm:${prompt.experienceId}"
@@ -23267,6 +25787,8 @@ class ViewerSession(
     }
 
     private fun recordScriptPermissionNotification(prompt: ScriptPermissionPrompt) {
+        val refId = scriptPermissionRefId(prompt)
+        val scriptRefPrefix = "perm:${prompt.taskId}:${prompt.itemId}:"
         val objectLabel = prompt.objectName.ifBlank { "Scripted Object" }
         val ownerLabel = prompt.objectOwner.ifBlank { "Unknown" }
         val permsLabel = prompt.permissionLabels.joinToString(", ")
@@ -23275,6 +25797,7 @@ class ViewerSession(
             prompt.requiresCaution -> "Elevated Script Permission Warning"
             else -> "Script Permission Request"
         }
+        val subtitle = "$objectLabel · Owner: $ownerLabel"
         val body = when {
             prompt.isDebitRequest ->
                 "Granting Debit L$ lets this script take L$ from your account. Deny unless you trust the owner."
@@ -23284,21 +25807,51 @@ class ViewerSession(
 
             else -> "Requests: $permsLabel"
         }
+        val timestampMs = prompt.receivedAt.takeIf { it > 0L } ?: clock()
+        val existingActive = _notifications.value.any {
+            it.kind == NotificationKind.SCRIPT_PERMISSION &&
+                it.isActive &&
+                (it.referenceId == refId || it.referenceId?.startsWith(scriptRefPrefix) == true)
+        }
+        if (existingActive) {
+            mutateNotifications { list ->
+                list.map { item ->
+                    if (
+                        item.kind == NotificationKind.SCRIPT_PERMISSION &&
+                        item.isActive &&
+                        (item.referenceId == refId || item.referenceId?.startsWith(scriptRefPrefix) == true)
+                    ) {
+                        item.copy(
+                            title = title,
+                            subtitle = subtitle,
+                            body = body,
+                            timestampMs = timestampMs,
+                            requiresCaution = prompt.requiresCaution,
+                            senderName = objectLabel,
+                            referenceId = refId,
+                        )
+                    } else {
+                        item
+                    }
+                }
+            }
+            return
+        }
         addNotification(
             NotificationRecord(
                 id = "notif_perm:${nextId()}:${clock()}",
                 category = NotificationCategory.ACTIONABLE,
                 kind = NotificationKind.SCRIPT_PERMISSION,
                 title = title,
-                subtitle = "$objectLabel · Owner: $ownerLabel",
+                subtitle = subtitle,
                 body = body,
-                timestampMs = prompt.receivedAt.takeIf { it > 0L } ?: clock(),
+                timestampMs = timestampMs,
                 status = NotificationStatus.UNREAD,
                 requiresCaution = prompt.requiresCaution,
                 senderId = prompt.taskId.toString(),
                 senderName = objectLabel,
                 senderIsObject = true,
-                referenceId = scriptPermissionRefId(prompt),
+                referenceId = refId,
                 sessionBound = true,
             ),
         )
@@ -25099,6 +27652,23 @@ class ViewerSession(
      */
     fun removeLocalTexture(localTextureId: UUID) {
         val restores = localTextures.removeTexture(localTextureId)
+        restoreLocalTextureFaces(restores)
+    }
+
+    /**
+     * Trim session-scoped Local Textures under OS memory pressure and restore any affected prim
+     * faces back to their original server texture UUIDs locally (no simulator packets sent).
+     *
+     * Returns the evicted synthetic texture UUIDs so callers can evict GPU allocations.
+     */
+    fun trimLocalTextures(aggressive: Boolean): List<UUID> {
+        val result = localTextures.trimMemory(aggressive = aggressive)
+        restoreLocalTextureFaces(result.faceRestores)
+        return result.evictedTextureIds
+    }
+
+    private fun restoreLocalTextureFaces(restores: List<app.linkpoint.core.image.LocalTextureFaceRestore>) {
+        if (restores.isEmpty()) return
         val byObject = restores.groupBy { it.localId }
         for ((objLocalId, faceRestores) in byObject) {
             val obj = scene.get(objLocalId) ?: continue
@@ -25588,6 +28158,23 @@ class ViewerSession(
         }
     }
 
+    private fun scriptAssetCacheKey(assetId: UUID): String = "$LSL_SCRIPT_CACHE_KEY_PREFIX$assetId"
+
+    private fun scheduleTaskInventoryRefresh(
+        localId: Long,
+        expectedCircuit: Circuit,
+        reqAgentId: UUID = agentId,
+        reqSessionId: UUID = sessionId,
+        delayMs: Long = TASK_INVENTORY_REFRESH_DELAY_MS,
+    ) {
+        scope.launch {
+            delay(delayMs)
+            if (_state.value == ConnectionState.CONNECTED && circuit === expectedCircuit) {
+                expectedCircuit.send(Messages.requestTaskInventory(reqAgentId, reqSessionId, localId))
+            }
+        }
+    }
+
     /** Rez a new default LSL script inside an in-world prim (`RezScript`, Low 304) and refresh its contents. */
     fun createTaskScript(
         localId: Long,
@@ -25596,18 +28183,26 @@ class ViewerSession(
     ) {
         requireConnected()
         requireCanModifyTaskObject(localId)
+        val expectedCircuit = circuit!!
+        val reqAgentId = agentId
+        val reqSessionId = sessionId
         val activeGroup = _activeGroupId.value ?: UUID(0, 0)
-        circuit!!.send(
+        expectedCircuit.send(
             Messages.rezScript(
-                agentId = agentId,
-                sessionId = sessionId,
+                agentId = reqAgentId,
+                sessionId = reqSessionId,
                 localId = localId,
                 groupId = activeGroup,
                 enabled = enabled,
                 name = name,
             ),
         )
-        circuit!!.send(Messages.requestTaskInventory(agentId, sessionId, localId))
+        scheduleTaskInventoryRefresh(
+            localId = localId,
+            expectedCircuit = expectedCircuit,
+            reqAgentId = reqAgentId,
+            reqSessionId = reqSessionId,
+        )
         system("Created script \"$name\" in object #$localId")
     }
 
@@ -25622,7 +28217,7 @@ class ViewerSession(
             markInventoryFolderStale(item.parentId)
         }
         scope.launch {
-            delay(250L)
+            delay(TASK_INVENTORY_REFRESH_DELAY_MS)
             if (state.value == ConnectionState.CONNECTED) {
                 circuit?.send(Messages.requestTaskInventory(agentId, sessionId, localId))
                 if (shouldRefreshSourceFolder) {
@@ -25710,7 +28305,7 @@ class ViewerSession(
             10 -> "lsltext_id"
             else -> "asset_id"
         }
-        val cacheKey = "${paramName}_$assetId"
+        val cacheKey = if (assetType == 10) scriptAssetCacheKey(assetId) else "${paramName}_$assetId"
         val cached = withContext(Dispatchers.IO) { assetDiskCache?.get(cacheKey) }
         val bytes = if (cached != null) {
             cached
@@ -25935,6 +28530,9 @@ class ViewerSession(
     ): ScriptCompileResult {
         requireConnected()
         requireCanModifyTaskObject(objectId = taskId)
+        val expectedCircuit = circuit
+        val reqAgentId = agentId
+        val reqSessionId = sessionId
         val loadedItem = (taskInventoriesBacking[taskId] ?: _taskInventories.value[taskId])
             ?.firstOrNull { it.itemId == itemId }
         if (loadedItem != null) {
@@ -25982,8 +28580,9 @@ class ViewerSession(
         }
         val errors = m2["errors"].asLlsdList().orEmpty().mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
         val newAssetId = (m2["new_asset"] as? UUID)?.takeIf {
-            it.mostSignificantBits != 0L || it.leastSignificantBits != 0L
+            it != Messages.NULL_UUID
         }
+        val success = m2["state"]?.toString() == "complete" || compiled
         val finalControlledRunning = compiled && running
         synchronized(scriptRunningStatesLock) {
             scriptRunningStatesBacking[taskId to itemId] = ScriptRunStatus(
@@ -25998,7 +28597,7 @@ class ViewerSession(
         if (newAssetId != null) {
             withContext(Dispatchers.IO) {
                 assetDiskCache?.put(
-                    "lsltext_$newAssetId",
+                    scriptAssetCacheKey(newAssetId),
                     source.toByteArray(Charsets.UTF_8),
                     expectedDirGeneration = expectedDirGen,
                 )
@@ -26010,9 +28609,19 @@ class ViewerSession(
                 _taskInventories.value = taskInventoriesBacking.toMap()
                 putTaskInventoryState(taskId, TaskInventoryLoadState.Loaded(updated))
             }
+        } else if (success && expectedCircuit != null) {
+            val localId = scene.findByFullId(taskId)?.localId
+            if (localId != null) {
+                scheduleTaskInventoryRefresh(
+                    localId = localId,
+                    expectedCircuit = expectedCircuit,
+                    reqAgentId = reqAgentId,
+                    reqSessionId = reqSessionId,
+                )
+            }
         }
         return ScriptCompileResult(
-            success = m2["state"]?.toString() == "complete" || compiled,
+            success = success,
             compiled = compiled && errors.isEmpty(),
             running = finalControlledRunning,
             errors = errors,
@@ -26082,11 +28691,13 @@ class ViewerSession(
             else -> m2["state"]?.toString() == "complete"
         }
         val errors = m2["errors"].asLlsdList().orEmpty().mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }
-        val newAssetId = m2["new_asset"] as? UUID
+        val newAssetId = (m2["new_asset"] as? UUID)?.takeIf {
+            it != Messages.NULL_UUID
+        }
         if (newAssetId != null) {
             withContext(Dispatchers.IO) {
                 assetDiskCache?.put(
-                    "lsltext_$newAssetId",
+                    scriptAssetCacheKey(newAssetId),
                     source.toByteArray(Charsets.UTF_8),
                     expectedDirGeneration = expectedDirGen,
                 )
@@ -26178,54 +28789,15 @@ class ViewerSession(
             }
         }
 
-        val inv = _inventory.value
-        val wornItems = if (cofId != null) inv.items[cofId].orEmpty() else emptyList()
-        val wearableOrderDescByTargetId = WearableLayerOrderPlanner.plan(_wornWearables.value).descriptionsByTargetId
-        val linkedTargetIds = HashSet<UUID>()
-        val linkRequests = ArrayList<AisLinkRequest>(wornItems.size + _wornWearables.value.size)
-        for (item in wornItems) {
-            if (item.assetType == AT_LINK_FOLDER) continue
-            val resolved = inv.resolveItem(item)
-            val targetId = inv.linkTargetId(item)
-            if (!linkedTargetIds.add(targetId)) continue
-            val effType = inv.effectiveAssetType(item)
-            val linkInvType = if (effType == 5 || effType == 13) 18 else resolved.invType
-            val wearableSlot = resolveWearableSlot(item, inv)
-            val linkDescription = WearableLayerOrderPlanner.resolveLinkDescription(
-                slot = wearableSlot,
-                targetId = targetId,
-                desiredDescriptions = wearableOrderDescByTargetId,
-                cofLinkDescription = item.description,
-                fallbackDescription = resolved.description,
-            )
-            linkRequests += AisLinkRequest(
-                targetId = targetId.toString(),
-                assetType = AT_LINK,
-                invType = linkInvType,
-                name = resolved.name.ifBlank { item.name },
-                description = linkDescription,
-            )
-        }
-        for ((slot, layers) in _wornWearables.value.entries.sortedBy { it.key.code }) {
-            for (worn in layers) {
-                if (worn.itemId == Messages.NULL_UUID || !linkedTargetIds.add(worn.itemId)) continue
-                val resolved = inv.findItem(worn.itemId)
-                val label = worn.name.ifBlank { resolved?.name ?: slot.label }
-                val linkDescription = WearableLayerOrderPlanner.resolveLinkDescription(
-                    slot = slot,
-                    targetId = worn.itemId,
-                    desiredDescriptions = wearableOrderDescByTargetId,
-                    fallbackDescription = resolved?.description ?: "",
-                )
-                linkRequests += AisLinkRequest(
-                    targetId = worn.itemId.toString(),
-                    assetType = AT_LINK,
-                    invType = 18,
-                    name = label,
-                    description = linkDescription,
-                )
-            }
-        }
+        val plan = OutfitLinkPlanner.plan(
+            inventory = _inventory.value,
+            cofId = cofId,
+            wornWearables = wornWearables.value,
+            confirmedMissingItemIds = confirmedMissingInventoryItemIds,
+            activeGestures = _activeGestures.value,
+            resolveWearableSlot = { item, state -> resolveWearableSlot(item, state) },
+        )
+        val linkRequests = plan.linkRequests
 
         val newFolderId = try {
             createInventoryFolderAsync(parentId, cleanName, folderType = 47)
@@ -26270,6 +28842,14 @@ class ViewerSession(
         }
 
         if (linkOutcome.failedCount > 0) {
+            formatSkippedBrokenOutfitLinks(plan.skippedBrokenLinkCount)?.let { skippedNote ->
+                val _ = _notices.tryEmit(
+                    ViewerNotice.Info(
+                        text = skippedNote,
+                        typedReason = SessionNoticeReason.BrokenOutfitLinksSkipped(plan.skippedBrokenLinkCount),
+                    ),
+                )
+            }
             val reason = linkOutcome.firstError?.message?.takeIf { it.isNotBlank() }
             val warning = "Partially saved outfit \"$cleanName\" (${linkOutcome.savedCount} linked, ${linkOutcome.failedCount} failed)"
             _notices.tryEmit(ViewerNotice.Error(warning, typedReason = SessionNoticeReason.SaveOutfitPartiallySaved(cleanName, linkOutcome.savedCount, linkOutcome.failedCount)))
@@ -26289,13 +28869,25 @@ class ViewerSession(
         appearanceBakeCoordinator.runCofMutationAndSync(triggerSync = true) {
             cofUpdated = cofCoordinator.syncAddItems(itemsToLink = emptyList(), baseOutfitFolder = savedFolder)
         }
-        system("Saved outfit \"$cleanName\" (${linkOutcome.savedCount} linked items)")
+        val skippedNote = formatSkippedBrokenOutfitLinks(plan.skippedBrokenLinkCount)
+        if (skippedNote != null) {
+            val _ = _notices.tryEmit(
+                ViewerNotice.Info(
+                    text = skippedNote,
+                    typedReason = SessionNoticeReason.BrokenOutfitLinksSkipped(plan.skippedBrokenLinkCount),
+                ),
+            )
+            system("Saved outfit \"$cleanName\" (${linkOutcome.savedCount} linked items; $skippedNote)")
+        } else {
+            system("Saved outfit \"$cleanName\" (${linkOutcome.savedCount} linked items)")
+        }
         return SaveOutfitResult.Success(
             folderId = newFolderId,
             outfitName = cleanName,
             linkedItemCount = linkOutcome.savedCount,
             unconfirmedItemCount = linkOutcome.unconfirmedCount,
             cofUpdated = cofUpdated,
+            skippedBrokenLinkCount = plan.skippedBrokenLinkCount,
         )
     }
 
@@ -26377,64 +28969,16 @@ class ViewerSession(
         }
 
         val inv = _inventory.value
-        val wornItems = if (cofId != null) inv.items[cofId].orEmpty() else emptyList()
-        val wearableOrderDescByTargetId = WearableLayerOrderPlanner.plan(_wornWearables.value).descriptionsByTargetId
-        val desiredLinksByTarget = LinkedHashMap<UUID, AisLinkRequest>()
-        val desiredWearableDescriptions = HashMap<UUID, String>()
-        for (item in wornItems) {
-            if (item.assetType == AT_LINK_FOLDER) continue
-            val resolved = inv.resolveItem(item)
-            val targetId = inv.linkTargetId(item)
-            if (targetId == Messages.NULL_UUID || targetId in desiredLinksByTarget) continue
-            val effType = inv.effectiveAssetType(item)
-            val linkInvType = if (effType == 5 || effType == 13) 18 else resolved.invType
-            val wearableSlot = resolveWearableSlot(item, inv)
-            val linkDescription = WearableLayerOrderPlanner.resolveLinkDescription(
-                slot = wearableSlot,
-                targetId = targetId,
-                desiredDescriptions = wearableOrderDescByTargetId,
-                cofLinkDescription = item.description,
-                fallbackDescription = resolved.description,
-            )
-            if (wearableSlot != null &&
-                wearableSlot.allowsMultipleLayers &&
-                WearableLayerOrderCodec.parseForSlot(linkDescription, wearableSlot) != null
-            ) {
-                desiredWearableDescriptions[targetId] = linkDescription
-            }
-            desiredLinksByTarget[targetId] = AisLinkRequest(
-                targetId = targetId.toString(),
-                assetType = AT_LINK,
-                invType = linkInvType,
-                name = resolved.name.ifBlank { item.name },
-                description = linkDescription,
-            )
-        }
-        for ((slot, layers) in _wornWearables.value.entries.sortedBy { it.key.code }) {
-            for (worn in layers) {
-                if (worn.itemId == Messages.NULL_UUID || worn.itemId in desiredLinksByTarget) continue
-                val resolved = inv.findItem(worn.itemId)
-                val label = worn.name.ifBlank { resolved?.name ?: slot.label }
-                val linkDescription = WearableLayerOrderPlanner.resolveLinkDescription(
-                    slot = slot,
-                    targetId = worn.itemId,
-                    desiredDescriptions = wearableOrderDescByTargetId,
-                    fallbackDescription = resolved?.description ?: "",
-                )
-                if (slot.allowsMultipleLayers &&
-                    WearableLayerOrderCodec.parseForSlot(linkDescription, slot) != null
-                ) {
-                    desiredWearableDescriptions[worn.itemId] = linkDescription
-                }
-                desiredLinksByTarget[worn.itemId] = AisLinkRequest(
-                    targetId = worn.itemId.toString(),
-                    assetType = AT_LINK,
-                    invType = 18,
-                    name = label,
-                    description = linkDescription,
-                )
-            }
-        }
+        val plan = OutfitLinkPlanner.plan(
+            inventory = inv,
+            cofId = cofId,
+            wornWearables = wornWearables.value,
+            confirmedMissingItemIds = confirmedMissingInventoryItemIds,
+            activeGestures = _activeGestures.value,
+            resolveWearableSlot = { item, state -> resolveWearableSlot(item, state) },
+        )
+        val desiredLinksByTarget = plan.desiredLinksByTarget
+        val desiredWearableDescriptions = plan.desiredWearableDescriptions
 
         val existingItems = inv.items[targetFolderId].orEmpty()
         val existingLinkIds = existingItems.asSequence()
@@ -26552,9 +29096,28 @@ class ViewerSession(
             }
         }
         val totalLinked = desiredLinksByTarget.size
-        val detail = "Updated \"${targetFolder.name}\" ($totalLinked linked items)"
+        val skippedNote = formatSkippedBrokenOutfitLinks(plan.skippedBrokenLinkCount)
+        val detail = if (skippedNote != null) {
+            "Updated \"${targetFolder.name}\" ($totalLinked linked items; $skippedNote)"
+        } else {
+            "Updated \"${targetFolder.name}\" ($totalLinked linked items)"
+        }
+        if (skippedNote != null) {
+            val _ = _notices.tryEmit(
+                ViewerNotice.Info(
+                    text = skippedNote,
+                    typedReason = SessionNoticeReason.BrokenOutfitLinksSkipped(plan.skippedBrokenLinkCount),
+                ),
+            )
+        }
         system(detail)
         return OutfitActionResult.Success(itemCount = totalLinked, detail = detail)
+    }
+
+    private fun formatSkippedBrokenOutfitLinks(skippedCount: Int): String? = if (skippedCount <= 0) {
+        null
+    } else {
+        "Skipped $skippedCount broken link${if (skippedCount == 1) "" else "s"} in outfit."
     }
 
     // ---- Profile Updates, Picks, Classifieds, Private Notes, Estate & Parcel Actions -----------
@@ -26805,7 +29368,7 @@ class ViewerSession(
         if (cur != null && cur.gridX == gridX && cur.gridY == gridY) {
             cur.name?.takeIf { it.isNotBlank() }?.let { return it }
         }
-        _mapBlocks.value[gridX to gridY]?.name?.takeIf { it.isNotBlank() }?.let { return it }
+        mapBlocksBacking[gridX to gridY]?.name?.takeIf { it.isNotBlank() }?.let { return it }
         if (_state.value != ConnectionState.CONNECTED) return null
         if (pendingMapNameTarget != null || activeRegionSearch != null) return null
         requestMapBlocks(gridX, gridX, gridY, gridY)
@@ -27018,23 +29581,35 @@ class ViewerSession(
             }
         }
         if (favoriteFlagUpdates.isNotEmpty()) {
-            _resolvedLandmarks.update { current ->
+            synchronized(resolvedLandmarksLock) {
+                val current = _resolvedLandmarks.value
+                if (current !== indexedResolvedLandmarksSnapshot) {
+                    rebuildResolvedLandmarkEnrichmentIndexesLocked(current)
+                }
                 val next = HashMap<UUID, ResolvedLandmark>(current.size + favoriteFlagUpdates.size)
                 next.putAll(current)
-                next.putAll(favoriteFlagUpdates)
-                next
+                for ((id, updated) in favoriteFlagUpdates) {
+                    val prev = next.put(id, updated)
+                    indexLandmarkForEnrichmentLocked(id, prev, updated)
+                }
+                _resolvedLandmarks.value = next
+                indexedResolvedLandmarksSnapshot = next
             }
         }
         if (toResolve.isEmpty()) return
 
         // Seed pending entries so the UI reflects loaded landmarks immediately.
-        _resolvedLandmarks.update { current ->
-            val next = HashMap(current)
+        synchronized(resolvedLandmarksLock) {
+            val current = _resolvedLandmarks.value
+            if (current !== indexedResolvedLandmarksSnapshot) {
+                rebuildResolvedLandmarkEnrichmentIndexesLocked(current)
+            }
+            var next: HashMap<UUID, ResolvedLandmark>? = null
             for ((item, isFav) in toResolve) {
-                val assetId = resolveLandmarkAssetId(item)
-                val existing = next[item.id]
+                val existing = (next ?: current)[item.id]
                 if (existing == null) {
-                    next[item.id] = ResolvedLandmark(
+                    val assetId = resolveLandmarkAssetId(item)
+                    val pending = ResolvedLandmark(
                         itemId = item.id,
                         assetId = assetId,
                         name = item.name,
@@ -27042,9 +29617,16 @@ class ViewerSession(
                         isFavorite = isFav,
                         status = ResolvedLandmark.Status.PENDING,
                     )
+                    val target = next ?: HashMap(current).also { next = it }
+                    val prev = target.put(item.id, pending)
+                    indexLandmarkForEnrichmentLocked(item.id, prev, pending)
                 }
             }
-            next
+            val published = next
+            if (published != null) {
+                _resolvedLandmarks.value = published
+                indexedResolvedLandmarksSnapshot = published
+            }
         }
 
         val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
@@ -27066,21 +29648,26 @@ class ViewerSession(
                     }.awaitAll().filterNotNull()
                 }
                 if (resolved.isNotEmpty()) {
-                    _resolvedLandmarks.update { current ->
+                    synchronized(resolvedLandmarksLock) {
+                        val current = _resolvedLandmarks.value
+                        if (current !== indexedResolvedLandmarksSnapshot) {
+                            rebuildResolvedLandmarkEnrichmentIndexesLocked(current)
+                        }
                         val next = HashMap<UUID, ResolvedLandmark>(current.size + resolved.size)
                         next.putAll(current)
                         for ((id, entry) in resolved) {
-                            next[id] = entry
+                            val prev = next.put(id, entry)
+                            indexLandmarkForEnrichmentLocked(id, prev, entry)
                         }
-                        next
+                        _resolvedLandmarks.value = next
+                        indexedResolvedLandmarksSnapshot = next
                     }
-                    val existingBlocks = _mapBlocks.value
                     val requestedCoords = HashSet<Pair<Int, Int>>()
                     for ((_, entry) in resolved) {
                         val gx = entry.gridX ?: continue
                         val gy = entry.gridY ?: continue
                         val key = gx to gy
-                        if (key !in existingBlocks && requestedCoords.add(key)) {
+                        if (!mapBlocksBacking.containsKey(key) && requestedCoords.add(key)) {
                             val _ = requestMapBlocksForViewport(
                                 minX = gx,
                                 maxX = gx,
@@ -27116,7 +29703,7 @@ class ViewerSession(
             null
         }
         if (assetData != null && assetData.gridX != null && assetData.gridY != null && assetData.regionHandle != null) {
-            val block = _mapBlocks.value[assetData.gridX to assetData.gridY]
+            val block = mapBlocksBacking[assetData.gridX to assetData.gridY]
             val currentRegion = _region.value?.takeIf { it.handle == assetData.regionHandle }
             val regionName = block?.name?.takeIf { it.isNotBlank() }
                 ?: currentRegion?.name?.takeIf { it.isNotBlank() }
@@ -27140,7 +29727,7 @@ class ViewerSession(
 
         // 2. Fallback path: match region-name hint against already-loaded map blocks or current region.
         if (hint != null) {
-            val matchedBlock = _mapBlocks.value.values.firstOrNull {
+            val matchedBlock = mapBlocksBacking.firstValueOrNull {
                 MapTiles.isBlockOnline(it) && it.name.equals(hint.regionName, ignoreCase = true)
             }
             if (matchedBlock != null) {
@@ -27203,34 +29790,57 @@ class ViewerSession(
     }
 
     private fun enrichResolvedLandmarksFromBlocks(blocks: List<MapBlockInfo>) {
-        if (blocks.isEmpty() || _resolvedLandmarks.value.isEmpty()) return
-        val byGrid = blocks.associateBy { it.x to it.y }
-        val byName = blocks.filter { MapTiles.isBlockOnline(it) }.associateBy { it.name.lowercase() }
-        _resolvedLandmarks.update { current ->
-            var changed = false
-            val next = HashMap(current)
-            for ((id, lm) in current) {
-                if (lm.gridX != null && lm.gridY != null && lm.regionName.isNullOrBlank()) {
-                    val blk = byGrid[lm.gridX to lm.gridY]
-                    if (blk != null && blk.name.isNotBlank()) {
-                        next[id] = lm.copy(regionName = blk.name)
-                        changed = true
+        if (blocks.isEmpty()) return
+        synchronized(resolvedLandmarksLock) {
+            val current = _resolvedLandmarks.value
+            if (current.isEmpty()) return
+            if (current !== indexedResolvedLandmarksSnapshot) {
+                rebuildResolvedLandmarkEnrichmentIndexesLocked(current)
+            }
+            if (landmarksNeedingRegionNameByGrid.isEmpty() && unresolvedLandmarksByRegionName.isEmpty()) {
+                return
+            }
+            var updates: HashMap<UUID, ResolvedLandmark>? = null
+            for (blk in blocks) {
+                if (landmarksNeedingRegionNameByGrid.isNotEmpty() && blk.name.isNotBlank()) {
+                    val gridMatches = landmarksNeedingRegionNameByGrid[blk.x to blk.y]
+                    if (gridMatches != null) {
+                        for (id in gridMatches) {
+                            val lm = current[id] ?: continue
+                            if (lm.gridX == blk.x && lm.gridY == blk.y && lm.regionName.isNullOrBlank()) {
+                                val target = updates ?: HashMap<UUID, ResolvedLandmark>().also { updates = it }
+                                target[id] = lm.copy(regionName = blk.name)
+                            }
+                        }
                     }
-                } else if (lm.status != ResolvedLandmark.Status.RESOLVED && !lm.regionName.isNullOrBlank()) {
-                    val blk = byName[lm.regionName.lowercase()]
-                    if (blk != null) {
-                        next[id] = lm.copy(
-                            regionHandle = MapTiles.regionHandle(blk.x, blk.y),
-                            regionName = blk.name,
-                            gridX = blk.x,
-                            gridY = blk.y,
-                            status = ResolvedLandmark.Status.RESOLVED,
-                        )
-                        changed = true
+                }
+                if (unresolvedLandmarksByRegionName.isNotEmpty() && MapTiles.isBlockOnline(blk)) {
+                    val nameMatches = unresolvedLandmarksByRegionName[blk.name.lowercase()]
+                    if (nameMatches != null) {
+                        for (id in nameMatches) {
+                            val lm = current[id] ?: continue
+                            if (lm.status != ResolvedLandmark.Status.RESOLVED && !lm.regionName.isNullOrBlank()) {
+                                val target = updates ?: HashMap<UUID, ResolvedLandmark>().also { updates = it }
+                                target[id] = lm.copy(
+                                    regionHandle = MapTiles.regionHandle(blk.x, blk.y),
+                                    regionName = blk.name,
+                                    gridX = blk.x,
+                                    gridY = blk.y,
+                                    status = ResolvedLandmark.Status.RESOLVED,
+                                )
+                            }
+                        }
                     }
                 }
             }
-            if (changed) next else current
+            val affected = updates ?: return
+            val next = HashMap(current)
+            for ((id, updated) in affected) {
+                val previous = next.put(id, updated)
+                indexLandmarkForEnrichmentLocked(id, previous, updated)
+            }
+            _resolvedLandmarks.value = next
+            indexedResolvedLandmarksSnapshot = next
         }
     }
 
@@ -27284,7 +29894,67 @@ class ViewerSession(
             agents = (_nearby.value.size + 1).coerceAtMost(255),
             mapImageId = Messages.NULL_UUID,
         )
+        mapBlocksDirty.set(false)
         _mapBlocks.value = mapBlocksBacking.toMap()
+        cancelMapStateFlushIfIdle()
+    }
+
+    private fun scheduleMapStateFlush() {
+        if (!mapStateFlushScheduled.compareAndSet(false, true)) return
+        synchronized(mapStateFlushLock) {
+            if (!mapStateFlushScheduled.get()) return
+            mapStateFlushJob?.cancel()
+            mapStateFlushJob = scope.launch {
+                delay(mapStateFlushWindowMs)
+                flushPendingMapState(fromScheduledJob = true)
+            }
+        }
+    }
+
+    /**
+     * Immediately publish any coalesced World Map state (`mapBlocks`, `mapItems`).
+     * Invoked automatically on the coalescing window; also callable from deterministic unit tests.
+     */
+    fun flushPendingMapState() {
+        flushPendingMapState(fromScheduledJob = false)
+    }
+
+    private fun flushPendingMapState(fromScheduledJob: Boolean) {
+        synchronized(mapStateFlushLock) {
+            if (fromScheduledJob && !mapStateFlushScheduled.get()) return
+            mapStateFlushScheduled.set(false)
+            if (!fromScheduledJob) {
+                mapStateFlushJob?.cancel()
+            }
+            mapStateFlushJob = null
+        }
+        if (mapBlocksDirty.getAndSet(false)) {
+            _mapBlocks.value = mapBlocksBacking.toMap()
+        }
+        if (mapItemsDirty.getAndSet(false)) {
+            _mapItems.value = mapItemsBacking.toMap()
+        }
+    }
+
+    private fun cancelMapStateFlushIfIdle() {
+        if (mapBlocksDirty.get() || mapItemsDirty.get()) return
+        synchronized(mapStateFlushLock) {
+            if (!mapBlocksDirty.get() && !mapItemsDirty.get()) {
+                mapStateFlushScheduled.set(false)
+                mapStateFlushJob?.cancel()
+                mapStateFlushJob = null
+            }
+        }
+    }
+
+    private fun resetMapStateCoalescing() {
+        synchronized(mapStateFlushLock) {
+            mapStateFlushScheduled.set(false)
+            mapStateFlushJob?.cancel()
+            mapStateFlushJob = null
+        }
+        mapBlocksDirty.set(false)
+        mapItemsDirty.set(false)
     }
 
     fun saveClassified(
@@ -28892,6 +31562,18 @@ class ViewerSession(
                 binaryBucket = Messages.uuidBytes(targetFolder),
             ),
         )
+        if (targetFolder != Messages.NULL_UUID) {
+            markInventoryFolderStale(targetFolder)
+            scope.launch {
+                try {
+                    fetchInventoryFolder(targetFolder)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Best-effort background refresh; folder remains stale for UI/manual retry.
+                }
+            }
+        }
         _groupNotices.update { list ->
             list.map { if (it.id == notice.id) it.copy(attachmentState = NoticeAttachmentState.ACCEPTED) else it }
         }
@@ -29631,15 +32313,14 @@ class ViewerSession(
 
     /**
      * Answer a text-box dialog with the typed [text]: it goes back as the label of the
-     * marker button, which is how llTextBox receives it. Empty text is not an answer
-     * (React-Linkpoint's rule, matching the official viewer), and text past
-     * [ScriptDialog.MAX_REPLY_BYTES] UTF-8 bytes cannot travel in the reply field;
-     * both return false and leave the dialog queued.
+     * marker button, which is how llTextBox receives it. Empty text (`""`) is valid and
+     * encodes as a 1-byte NUL-terminated Variable 1 field (used by scripts to clear
+     * hovertext, titles, or filters). Text past [ScriptDialog.MAX_REPLY_BYTES] UTF-8
+     * bytes cannot travel in the reply field and returns false, leaving the dialog queued.
      */
     fun answerDialogText(dialog: ScriptDialog, text: String): Boolean {
         requireConnected()
         if (!dialog.isTextBox) return false
-        if (text.isEmpty()) return false
         if (text.toByteArray(Charsets.UTF_8).size > ScriptDialog.MAX_REPLY_BYTES) return false
         circuit!!.send(Messages.scriptDialogReply(agentId, sessionId, dialog.objectId, dialog.channel, dialog.textBoxIndex, text))
         _dialogs.update { list -> list - dialog }
@@ -30625,7 +33306,7 @@ class ViewerSession(
         }
     }
 
-    private fun checkManualTeleportAllowedWhileSeated(): Boolean {
+    internal fun checkManualTeleportAllowedWhileSeated(): Boolean {
         val parented = scene.findByFullId(agentId)?.let { it.parentId != 0L } == true
         // pendingGroundSitAfterStand covers the arrival window where a ground sit
         // requested during a teleport has been queued for the destination but not yet
@@ -30692,7 +33373,7 @@ class ViewerSession(
         }
         val (gridX, gridY) = MapTiles.regionHandleToGrid(regionHandle)
         val health = MapTiles.regionHealth(
-            _mapBlocks.value[gridX to gridY],
+            mapBlocksBacking[gridX to gridY],
             _mapBlocksFetchedAtMs.value,
             clock(),
         )
@@ -30983,6 +33664,7 @@ class ViewerSession(
         val wasActive = synchronized(autoPilotLock) {
             val previouslyActive = hasActiveAgentUpdateInput()
             autoPilotStopDistance = stopDistanceMeters.coerceIn(1.0f, 10.0f)
+            lastAutoPilotEmittedYaw = Float.NaN
             val dist = computeDistanceToAvatar(targetId) ?: 0f
             _autoPilot.value = AutoPilotState.Following(
                 targetId = targetId,
@@ -31022,6 +33704,7 @@ class ViewerSession(
         val wasActive = synchronized(autoPilotLock) {
             val previouslyActive = hasActiveAgentUpdateInput()
             autoPilotStopDistance = stopDistanceMeters.coerceIn(0.8f, 10.0f)
+            lastAutoPilotEmittedYaw = Float.NaN
             _autoPilot.value = AutoPilotState.WalkingTo(
                 label = destLabel,
                 targetX = tx,
@@ -31046,6 +33729,8 @@ class ViewerSession(
                 pendingSitRequest = null
             }
             if (_autoPilot.value is AutoPilotState.Idle) return@synchronized false
+            lastAutoPilotEmittedYaw = Float.NaN
+            applySessionBodyYaw(bodyYaw)
             _autoPilot.value = AutoPilotState.Idle
             if (_state.value == ConnectionState.CONNECTED) {
                 setMovement(0, 0, 0, fly = _isFlying.value, fromAutoPilot = true)
@@ -31097,6 +33782,7 @@ class ViewerSession(
             if (ap is AutoPilotState.Idle) return@synchronized
             if (_state.value != ConnectionState.CONNECTED) {
                 pendingSitRequest = null
+                lastAutoPilotEmittedYaw = Float.NaN
                 _autoPilot.value = AutoPilotState.Idle
                 return@synchronized
             }
@@ -31177,6 +33863,7 @@ class ViewerSession(
                     if (horizDist <= autoPilotStopDistance && verticalArrived) {
                         // Within follow distance: face the target and pause walking until they move again.
                         setMovement(forward = 0, strafe = 0, up = 0, yaw = yaw, fly = wasFlying, fromAutoPilot = true)
+                        emitAutoPilotYawIfChanged(yaw)
                         return@synchronized
                     }
                 }
@@ -31198,6 +33885,7 @@ class ViewerSession(
                 fast = horizDist > 8.0f && rlva.canTempRun(),
                 fromAutoPilot = true,
             )
+            emitAutoPilotYawIfChanged(yaw)
         }
         sitToConfirm?.let { confirmSit(it) }
         systemMessage?.let { system(it) }
@@ -31251,6 +33939,7 @@ class ViewerSession(
                     val orderedGroups = synchronized(groupSessionOrder) {
                         groupSessionOrder.toList().takeLast(MAX_ACTIVE_GROUP_SESSIONS)
                     }
+                    val liveImChat = _chat.value.filter { !it.isHistorical && it.kind == ChatKind.IM }
                     val liveGroupChat = LinkedHashMap<UUID, List<GroupChatEntry>>()
                     for ((gid, entries) in _groupChat.value) {
                         val live = entries.filterNot { it.isHistorical }
@@ -31258,17 +33947,39 @@ class ViewerSession(
                             liveGroupChat[gid] = live
                         }
                     }
-                    val cursors = synchronized(unreadCursorLock) {
-                        HashMap(groupChatReadCursorIds)
+                    val activeConferenceSessions = LinkedHashMap(_conferenceSessions.value)
+                    val liveConferenceChat = LinkedHashMap<UUID, List<ConferenceChatEntry>>()
+                    for ((cid, entries) in _conferenceChat.value) {
+                        if (cid in activeConferenceSessions && entries.isNotEmpty()) {
+                            liveConferenceChat[cid] = entries.toList()
+                        }
+                    }
+                    val liveGroupNotices = _groupNotices.value.toList()
+                    val unreadNoticeTotal = _unreadNoticeCount.value
+                    val unreadGroupNotices = HashMap(_unreadGroupNoticeCounts.value)
+                    val (groupCursors, imCursors, conferenceCursors) = synchronized(unreadCursorLock) {
+                        Triple(
+                            HashMap(groupChatReadCursorIds),
+                            HashMap(imReadCursorIds),
+                            HashMap(conferenceReadCursorIds),
+                        )
                     }
                     val snapshot = ReconnectSessionSnapshot(
                         agentId = snapshotAgentId,
                         gridKey = currentGridKey,
                         groupSessionOrder = orderedGroups,
                         groupChat = liveGroupChat,
-                        groupChatReadCursorIds = cursors,
+                        groupChatReadCursorIds = groupCursors,
                         unreadGroupCounts = HashMap(_unreadGroupCounts.value),
                         presenceStatus = _presenceConfig.value.status,
+                        imChat = liveImChat,
+                        imReadCursorIds = imCursors,
+                        conferenceSessions = activeConferenceSessions,
+                        conferenceChat = liveConferenceChat,
+                        conferenceReadCursorIds = conferenceCursors,
+                        groupNotices = liveGroupNotices,
+                        unreadNoticeCount = unreadNoticeTotal,
+                        unreadGroupNoticeCounts = unreadGroupNotices,
                     )
                     synchronized(reconnectSnapshotLock) {
                         reconnectSnapshot = snapshot
@@ -31405,6 +34116,7 @@ class ViewerSession(
     }
 
     private fun resetSharedSessionState(uploadCancelReason: String? = null) {
+        _reconnectRestoreWatermark.value = ReconnectRestoreWatermark.EMPTY
         _agentPosition.value = null
         resetUnreadCounts()
         _payPrices.value = emptyMap()
@@ -31435,6 +34147,8 @@ class ViewerSession(
         experienceSummaryCache.clear()
         experienceFetchInFlight.clear()
         _agentExperiences.value = AgentExperiencesState()
+        _parcelExperiences.value = ParcelExperiencesState()
+        _regionExperiences.value = RegionExperiencesState()
         clearScriptControlState()
         clearFollowCamState()
         _cameraConstraintPlane.value = null
@@ -31479,6 +34193,7 @@ class ViewerSession(
         _estateSettings.value = EstateSettingsState()
         clearLandStatState()
         resetAppearanceEditingDirty()
+        resetMapStateCoalescing()
         mapBlocksBacking.clear()
         _mapBlocks.value = emptyMap()
         _mapBlocksFetchedAtMs.value = 0L
@@ -31495,7 +34210,9 @@ class ViewerSession(
         _mapBlocksLoading.value = false
         mapItemsBacking.clear()
         _mapItems.value = emptyMap()
-        _resolvedLandmarks.value = emptyMap()
+        synchronized(resolvedLandmarksLock) {
+            clearResolvedLandmarksLocked()
+        }
         mapBlockScheduler.clear()
         mapItemLastRequestedMs.clear()
         landmarkResolutionInFlight.clear()
@@ -31545,17 +34262,10 @@ class ViewerSession(
         cancelAllUdpDownloads()
         clearOfferProvenance()
         muteListSyncedFromServer = false
-        synchronized(wearablesSyncLock) {
-            wearablesSyncedFromServer = false
-            _wearablesSynced.value = false
-            initialWearablesSyncPending = false
-            lastAppliedWearablesSerial = -1L
-        }
+        wornWearablesStore.reset()
         wearablesRequestSent.set(false)
         pendingLayerOrderMutations.clear()
         confirmedMissingInventoryItemIds.clear()
-        _wornWearables.value = emptyMap()
-        wearableSerial.set(1L)
         regionTransitionReconcileJob.getAndSet(null)?.cancel()
         attachmentStateReconciler.clearAll()
         uiAppearanceSaveJob.getAndSet(null)?.cancel()
@@ -31575,6 +34285,23 @@ class ViewerSession(
     @Volatile private var controlFlags = 0L
 
     @Volatile private var bodyYaw = 0f
+
+    @Volatile private var lastAutoPilotEmittedYaw = Float.NaN
+
+    private fun applySessionBodyYaw(yawRadians: Float) {
+        val wrapped = CameraRig.wrapAngle(yawRadians)
+        bodyYaw = wrapped
+        val _ = _forcedYawEvents.tryEmit(wrapped)
+    }
+
+    private fun emitAutoPilotYawIfChanged(yawRadians: Float) {
+        val wrapped = CameraRig.wrapAngle(yawRadians)
+        val previous = lastAutoPilotEmittedYaw
+        if (!previous.isFinite() || kotlin.math.abs(CameraRig.wrapAngle(wrapped - previous)) > AUTOPILOT_YAW_EMIT_THRESHOLD_RAD) {
+            lastAutoPilotEmittedYaw = wrapped
+            val _ = _forcedYawEvents.tryEmit(wrapped)
+        }
+    }
 
     private enum class PendingSitTarget {
         STAND,
@@ -31717,46 +34444,48 @@ class ViewerSession(
      * do not drop a flying or falling avatar or leave scripted controls stuck.
      */
     fun haltMovement() {
-        val flying = _isFlying.value
-        val seated = _isSeated.value
-        val groundSitting = _isGroundSitting.value
-        val clearPosture = flying || seated || groundSitting
         val connected = _state.value == ConnectionState.CONNECTED
-        val f = if (flying) AgentControl.FLY else 0L
-        transientRunActive = false
-        if (primaryFireHeld) {
-            val wasMouselook = primaryFireMouselook
-            primaryFireHeld = false
-            primaryFireMouselook = false
-            pendingFireUpFlags = if (connected) {
-                if (wasMouselook) AgentControl.ML_LBUTTON_UP else AgentControl.LBUTTON_UP
-            } else {
-                0L
+        synchronized(autoPilotLock) {
+            val flying = _isFlying.value
+            val seated = _isSeated.value
+            val groundSitting = _isGroundSitting.value
+            val clearPosture = flying || seated || groundSitting
+            val f = if (flying) AgentControl.FLY else 0L
+            transientRunActive = false
+            if (primaryFireHeld) {
+                val wasMouselook = primaryFireMouselook
+                primaryFireHeld = false
+                primaryFireMouselook = false
+                pendingFireUpFlags = if (connected) {
+                    if (wasMouselook) AgentControl.ML_LBUTTON_UP else AgentControl.LBUTTON_UP
+                } else {
+                    0L
+                }
+            } else if (!connected) {
+                pendingFireUpFlags = 0L
             }
-        } else if (!connected) {
-            pendingFireUpFlags = 0L
-        }
-        controlFlags = f
-        _locomotion.update { cur ->
-            cur.copy(
-                forward = 0,
-                strafe = 0,
-                up = 0,
-                turn = 0,
-                isFlying = flying,
-                isRunning = false,
-                isSeated = seated,
-                isGroundSitting = groundSitting,
-                isFalling = if (clearPosture) false else cur.isFalling,
-                isPreJumping = if (clearPosture) false else cur.isPreJumping,
-                isJumping = if (clearPosture) false else cur.isJumping,
-                isLanding = if (clearPosture) false else cur.isLanding,
-                isSoftLanding = if (clearPosture) false else cur.isSoftLanding,
-                isFlyingSlow = if (flying) cur.isFlyingSlow else false,
-                isCrouching = if (clearPosture) false else cur.isCrouching,
-                isCrouchWalking = if (clearPosture) false else cur.isCrouchWalking,
-                isSwimming = if (seated || groundSitting) false else cur.isSwimming,
-            )
+            controlFlags = f
+            _locomotion.update { cur ->
+                cur.copy(
+                    forward = 0,
+                    strafe = 0,
+                    up = 0,
+                    turn = 0,
+                    isFlying = flying,
+                    isRunning = false,
+                    isSeated = seated,
+                    isGroundSitting = groundSitting,
+                    isFalling = if (clearPosture) false else cur.isFalling,
+                    isPreJumping = if (clearPosture) false else cur.isPreJumping,
+                    isJumping = if (clearPosture) false else cur.isJumping,
+                    isLanding = if (clearPosture) false else cur.isLanding,
+                    isSoftLanding = if (clearPosture) false else cur.isSoftLanding,
+                    isFlyingSlow = if (flying) cur.isFlyingSlow else false,
+                    isCrouching = if (clearPosture) false else cur.isCrouching,
+                    isCrouchWalking = if (clearPosture) false else cur.isCrouchWalking,
+                    isSwimming = if (seated || groundSitting) false else cur.isSwimming,
+                )
+            }
         }
         if (connected) {
             syncSimulatorAlwaysRun()
@@ -31919,7 +34648,7 @@ class ViewerSession(
         }
     }
 
-    private fun clearFlightState(clearPending: Boolean = true) {
+    internal fun clearFlightState(clearPending: Boolean = true) {
         synchronized(autoPilotLock) {
             if (clearPending) {
                 pendingFlyState = null
@@ -31986,7 +34715,11 @@ class ViewerSession(
         }
     }
 
-    private fun reconcileFlightState(simFlying: Boolean, onlyIfPendingExpired: Boolean) {
+    internal fun flightStateSnapshotForTest(): Triple<Boolean, Boolean, Boolean> = synchronized(autoPilotLock) {
+        Triple(_isFlying.value, _locomotion.value.isFlying, (controlFlags and AgentControl.FLY) != 0L)
+    }
+
+    internal fun reconcileFlightState(simFlying: Boolean, onlyIfPendingExpired: Boolean) {
         synchronized(autoPilotLock) {
             val now = monotonicClock()
             val pending = pendingFlyState
@@ -32104,13 +34837,15 @@ class ViewerSession(
                 AgentControl.YAW_NEG or
                 AgentControl.TURN_LEFT or
                 AgentControl.TURN_RIGHT
-            val baseFlags = controlFlags and yawFlagsMask.inv()
-            controlFlags = if (mouselook) {
-                baseFlags or AgentControl.MOUSELOOK
-            } else {
-                baseFlags and AgentControl.MOUSELOOK.inv()
+            synchronized(autoPilotLock) {
+                val baseFlags = controlFlags and yawFlagsMask.inv()
+                controlFlags = if (mouselook) {
+                    baseFlags or AgentControl.MOUSELOOK
+                } else {
+                    baseFlags and AgentControl.MOUSELOOK.inv()
+                }
+                bodyYaw = yaw
             }
-            bodyYaw = yaw
             if (_state.value == ConnectionState.CONNECTED) {
                 sendAgentUpdate()
             }
@@ -32123,6 +34858,7 @@ class ViewerSession(
         if (!fromAutoPilot && (forward != 0 || strafe != 0 || up != 0 || turn != 0)) {
             synchronized(autoPilotLock) {
                 if (_autoPilot.value !is AutoPilotState.Idle) {
+                    lastAutoPilotEmittedYaw = Float.NaN
                     _autoPilot.value = AutoPilotState.Idle
                 }
             }
@@ -32130,112 +34866,111 @@ class ViewerSession(
             cancelPendingSit()
         }
         val scriptCtrl = _scriptControls.value
-        val effectiveFly = fly && !_isSeated.value && rlva.canFly()
-        synchronized(autoPilotLock) {
+        val rlvaCanFly = rlva.canFly()
+        val rlvaCanTempRun = rlva.canTempRun()
+        val rlvaCanAlwaysRun = rlva.canAlwaysRun()
+        val f = synchronized(autoPilotLock) {
+            val seated = _isSeated.value
+            val groundSitting = _isGroundSitting.value
+            val effectiveFly = fly && !seated && rlvaCanFly
             val prevFlying = _isFlying.value
             if (effectiveFly != prevFlying) {
                 pendingFlyState = effectiveFly
                 pendingFlyUntilMs = monotonicClock() + FLY_TRANSITION_GRACE_MS
-                // Locomotion first, isFlying last (see
-                // applyReconciledFlightStateLocked); the full locomotion
-                // snapshot below overwrites this with the same isFlying.
-                _locomotion.update { cur ->
-                    if (cur.isFlying == effectiveFly) cur else cur.copy(isFlying = effectiveFly)
+            }
+            var flags = 0L
+            if (forward > 0) {
+                flags = flags or AgentControl.AT_POS
+            } else if (forward < 0) {
+                flags = flags or AgentControl.AT_NEG
+            }
+            if (strafe > 0) {
+                flags = flags or AgentControl.LEFT_POS
+            } else if (strafe < 0) {
+                flags = flags or AgentControl.LEFT_NEG
+            }
+            if (up > 0) {
+                flags = flags or AgentControl.UP_POS
+            } else if (up < 0) {
+                flags = flags or AgentControl.UP_NEG
+            }
+            if (turn > 0) {
+                flags = flags or AgentControl.YAW_POS
+                if (!scriptCtrl.isBlocked(AgentControl.YAW_POS)) flags = flags or AgentControl.TURN_LEFT
+            } else if (turn < 0) {
+                flags = flags or AgentControl.YAW_NEG
+                if (!scriptCtrl.isBlocked(AgentControl.YAW_NEG)) flags = flags or AgentControl.TURN_RIGHT
+            }
+            if (effectiveFly) flags = flags or AgentControl.FLY
+            if (mouselook) flags = flags or AgentControl.MOUSELOOK
+            val forwardBlocked = (forward > 0 && scriptCtrl.isBlocked(AgentControl.AT_POS)) ||
+                (forward < 0 && scriptCtrl.isBlocked(AgentControl.AT_NEG))
+            val strafeBlocked = (strafe > 0 && scriptCtrl.isBlocked(AgentControl.LEFT_POS)) ||
+                (strafe < 0 && scriptCtrl.isBlocked(AgentControl.LEFT_NEG))
+            val upBlocked = (up > 0 && scriptCtrl.isBlocked(AgentControl.UP_POS)) ||
+                (up < 0 && scriptCtrl.isBlocked(AgentControl.UP_NEG))
+            val turnBlocked = (turn > 0 && scriptCtrl.isBlocked(AgentControl.YAW_POS)) ||
+                (turn < 0 && scriptCtrl.isBlocked(AgentControl.YAW_NEG))
+
+            val localForward = if (forwardBlocked) 0 else forward
+            val localStrafe = if (strafeBlocked) 0 else strafe
+            val localUp = if (upBlocked) 0 else up
+            val localTurn = if (turnBlocked) 0 else turn
+
+            val movingHorizontally = localForward != 0 || localStrafe != 0
+            val allowedTransientFast = fast && rlvaCanTempRun
+            val allowedAlwaysRun = _alwaysRun.value && rlvaCanAlwaysRun
+            transientRunActive = allowedTransientFast && movingHorizontally
+            val fastRequested = allowedTransientFast || allowedAlwaysRun
+            val runActive = fastRequested && movingHorizontally
+            if (fastRequested) {
+                if (localForward != 0) flags = flags or AgentControl.FAST_AT
+                if (localStrafe != 0) flags = flags or AgentControl.FAST_LEFT
+                if (effectiveFly && localUp != 0) flags = flags or AgentControl.FAST_UP
+            }
+
+            if (primaryFire) {
+                if (!primaryFireHeld) {
+                    primaryFireHeld = true
+                    primaryFireMouselook = mouselook
                 }
-                _isFlying.value = effectiveFly
+                pendingFireUpFlags = 0L
+                flags = flags or (if (primaryFireMouselook) AgentControl.ML_LBUTTON_DOWN else AgentControl.LBUTTON_DOWN)
+            } else if (primaryFireHeld) {
+                primaryFireHeld = false
+                pendingFireUpFlags = if (primaryFireMouselook) AgentControl.ML_LBUTTON_UP else AgentControl.LBUTTON_UP
+                primaryFireMouselook = false
             }
-        }
-        var f = 0L
-        if (forward > 0) {
-            f = f or AgentControl.AT_POS
-        } else if (forward < 0) {
-            f = f or AgentControl.AT_NEG
-        }
-        if (strafe > 0) {
-            f = f or AgentControl.LEFT_POS
-        } else if (strafe < 0) {
-            f = f or AgentControl.LEFT_NEG
-        }
-        if (up > 0) {
-            f = f or AgentControl.UP_POS
-        } else if (up < 0) {
-            f = f or AgentControl.UP_NEG
-        }
-        if (turn > 0) {
-            f = f or AgentControl.YAW_POS
-            if (!scriptCtrl.isBlocked(AgentControl.YAW_POS)) f = f or AgentControl.TURN_LEFT
-        } else if (turn < 0) {
-            f = f or AgentControl.YAW_NEG
-            if (!scriptCtrl.isBlocked(AgentControl.YAW_NEG)) f = f or AgentControl.TURN_RIGHT
-        }
-        if (effectiveFly) f = f or AgentControl.FLY
-        if (mouselook) f = f or AgentControl.MOUSELOOK
-        val forwardBlocked = (forward > 0 && scriptCtrl.isBlocked(AgentControl.AT_POS)) ||
-            (forward < 0 && scriptCtrl.isBlocked(AgentControl.AT_NEG))
-        val strafeBlocked = (strafe > 0 && scriptCtrl.isBlocked(AgentControl.LEFT_POS)) ||
-            (strafe < 0 && scriptCtrl.isBlocked(AgentControl.LEFT_NEG))
-        val upBlocked = (up > 0 && scriptCtrl.isBlocked(AgentControl.UP_POS)) ||
-            (up < 0 && scriptCtrl.isBlocked(AgentControl.UP_NEG))
-        val turnBlocked = (turn > 0 && scriptCtrl.isBlocked(AgentControl.YAW_POS)) ||
-            (turn < 0 && scriptCtrl.isBlocked(AgentControl.YAW_NEG))
 
-        val localForward = if (forwardBlocked) 0 else forward
-        val localStrafe = if (strafeBlocked) 0 else strafe
-        val localUp = if (upBlocked) 0 else up
-        val localTurn = if (turnBlocked) 0 else turn
-
-        val movingHorizontally = localForward != 0 || localStrafe != 0
-        val allowedTransientFast = fast && rlva.canTempRun()
-        val allowedAlwaysRun = _alwaysRun.value && rlva.canAlwaysRun()
-        transientRunActive = allowedTransientFast && movingHorizontally
-        val fastRequested = allowedTransientFast || allowedAlwaysRun
-        val runActive = fastRequested && movingHorizontally
-        if (fastRequested) {
-            if (localForward != 0) f = f or AgentControl.FAST_AT
-            if (localStrafe != 0) f = f or AgentControl.FAST_LEFT
-            if (effectiveFly && localUp != 0) f = f or AgentControl.FAST_UP
-        }
-
-        if (primaryFire) {
-            if (!primaryFireHeld) {
-                primaryFireHeld = true
-                primaryFireMouselook = mouselook
+            controlFlags = flags
+            if (!turnBlocked) {
+                bodyYaw = yaw
             }
-            pendingFireUpFlags = 0L
-            f = f or (if (primaryFireMouselook) AgentControl.ML_LBUTTON_DOWN else AgentControl.LBUTTON_DOWN)
-        } else if (primaryFireHeld) {
-            primaryFireHeld = false
-            pendingFireUpFlags = if (primaryFireMouselook) AgentControl.ML_LBUTTON_UP else AgentControl.LBUTTON_UP
-            primaryFireMouselook = false
-        }
-
-        controlFlags = f
-        if (!turnBlocked) {
-            bodyYaw = yaw
-        }
-        val seated = _isSeated.value
-        val groundSitting = _isGroundSitting.value
-        val clearPosture = effectiveFly || seated || groundSitting
-        _locomotion.update { cur ->
-            cur.copy(
-                forward = localForward,
-                strafe = localStrafe,
-                up = localUp,
-                turn = localTurn,
-                isFlying = effectiveFly,
-                isRunning = runActive,
-                isSeated = seated,
-                isGroundSitting = groundSitting,
-                isFalling = if (clearPosture) false else cur.isFalling,
-                isPreJumping = if (clearPosture) false else cur.isPreJumping,
-                isJumping = if (clearPosture) false else cur.isJumping,
-                isLanding = if (clearPosture) false else cur.isLanding,
-                isSoftLanding = if (clearPosture) false else cur.isSoftLanding,
-                isFlyingSlow = if (effectiveFly) cur.isFlyingSlow else false,
-                isCrouching = if (clearPosture) false else cur.isCrouching,
-                isCrouchWalking = if (clearPosture) false else cur.isCrouchWalking,
-                isSwimming = if (seated || groundSitting) false else cur.isSwimming,
-            )
+            val clearPosture = effectiveFly || seated || groundSitting
+            _locomotion.update { cur ->
+                cur.copy(
+                    forward = localForward,
+                    strafe = localStrafe,
+                    up = localUp,
+                    turn = localTurn,
+                    isFlying = effectiveFly,
+                    isRunning = runActive,
+                    isSeated = seated,
+                    isGroundSitting = groundSitting,
+                    isFalling = if (clearPosture) false else cur.isFalling,
+                    isPreJumping = if (clearPosture) false else cur.isPreJumping,
+                    isJumping = if (clearPosture) false else cur.isJumping,
+                    isLanding = if (clearPosture) false else cur.isLanding,
+                    isSoftLanding = if (clearPosture) false else cur.isSoftLanding,
+                    isFlyingSlow = if (effectiveFly) cur.isFlyingSlow else false,
+                    isCrouching = if (clearPosture) false else cur.isCrouching,
+                    isCrouchWalking = if (clearPosture) false else cur.isCrouchWalking,
+                    isSwimming = if (seated || groundSitting) false else cur.isSwimming,
+                )
+            }
+            // Publish isFlying last (see applyReconciledFlightStateLocked).
+            _isFlying.value = effectiveFly
+            flags
         }
         if (_state.value == ConnectionState.CONNECTED) {
             syncSimulatorAlwaysRun()
@@ -32435,7 +35170,7 @@ class ViewerSession(
         if (standTpEffect != null) {
             dispatchRlvaEffects(listOf(standTpEffect))
         } else if (shouldStartGroundSit) {
-            if (_state.value == ConnectionState.CONNECTED && rlva.canSit()) {
+            if (_state.value == ConnectionState.CONNECTED && rlva.canSit() && rlva.canSitGround()) {
                 beginGroundSitLatch(queuedForArrival = true)
             }
         }
@@ -32514,8 +35249,17 @@ class ViewerSession(
         const val AT_LINK = 24
         const val AT_LINK_FOLDER = 25
 
+        /** Delay (ms) before issuing `RequestTaskInventory` after a task inventory mutation. */
+        internal const val TASK_INVENTORY_REFRESH_DELAY_MS = 250L
+
+        /** Shared disk cache key prefix for LSL script text assets (`lsltext_id_<uuid>`). */
+        internal const val LSL_SCRIPT_CACHE_KEY_PREFIX = "lsltext_id_"
+
         /** Resolution summary recorded when a script prompt expires upon leaving a region. */
         internal const val REGION_DEPARTURE_EXPIRY_SUMMARY = "Expired (left region)"
+
+        /** Resolution summary recorded when a script dialog is replaced by a newer prompt from the same object. */
+        internal const val SCRIPT_DIALOG_SUPERSEDED_SUMMARY = "Expired (replaced by newer dialog)"
 
         /** Maximum entries per `ActivateGestures` / `DeactivateGestures` UDP packet. */
         internal const val GESTURE_BATCH_SIZE = 255
@@ -32540,6 +35284,9 @@ class ViewerSession(
 
         /** Maximum concurrent HTTP requests for multi-folder (`FetchInventoryDescendents2` / `FetchLibDescendents2`) and multi-item (`FetchInventory2` / `FetchLib2` / AISv3) fetches. */
         internal const val INVENTORY_FETCH_CONCURRENCY = 4
+
+        /** Maximum concurrent UDP `CopyInventoryItem` requests when materializing a starter/library outfit into My Inventory. */
+        internal const val LIBRARY_OUTFIT_COPY_CONCURRENCY = 6
 
         /** Maximum per-folder crawl attempts before giving up on a persistently omitted/failing folder. */
         const val MAX_INVENTORY_CRAWL_ATTEMPTS = 3
@@ -32654,6 +35401,7 @@ class ViewerSession(
         const val TOUCH_GRAB_UPDATE_MIN_INTERVAL_MS = 50L
         internal const val AUTOPILOT_ARRIVAL_Z_TOLERANCE = 3.5f
         internal const val AUTOPILOT_VERTICAL_THRUST_Z = 1.5f
+        internal const val AUTOPILOT_YAW_EMIT_THRESHOLD_RAD = 0.01f
 
         /** Maximum time to wait for `AgentCachedTextureResponse` during legacy baking before falling back to local compositing. */
         private const val LEGACY_CACHE_WAIT_MS = 1_200L

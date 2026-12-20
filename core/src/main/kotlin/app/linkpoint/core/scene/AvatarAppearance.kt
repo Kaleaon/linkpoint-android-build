@@ -273,6 +273,7 @@ data class AvatarAppearanceState(
     val authoritativeAppearanceReceived: Boolean = false,
     val animationSequences: List<Pair<UUID, Int>> = animations.mapIndexed { index, id -> id to index },
     val animationEntries: List<AvatarAnimationSourceEntry> = emptyList(),
+    val persistedVisualParams: ByteArray = visualParams,
 ) {
     override fun equals(other: Any?): Boolean = other is AvatarAppearanceState &&
         avatarId == other.avatarId &&
@@ -289,7 +290,8 @@ data class AvatarAppearanceState(
         authoritativeTexturesReceived == other.authoritativeTexturesReceived &&
         authoritativeAppearanceReceived == other.authoritativeAppearanceReceived &&
         textureEntryBytes.contentEquals(other.textureEntryBytes) &&
-        visualParams.contentEquals(other.visualParams)
+        visualParams.contentEquals(other.visualParams) &&
+        persistedVisualParams.contentEquals(other.persistedVisualParams)
 
     override fun hashCode(): Int {
         var h = avatarId.hashCode()
@@ -307,6 +309,7 @@ data class AvatarAppearanceState(
         h = 31 * h + authoritativeAppearanceReceived.hashCode()
         h = 31 * h + textureEntryBytes.contentHashCode()
         h = 31 * h + visualParams.contentHashCode()
+        h = 31 * h + persistedVisualParams.contentHashCode()
         return h
     }
 }
@@ -376,6 +379,60 @@ object AvatarAppearanceResolver {
         val usable = baked?.takeUnless { it == FaceAppearance.BLANK_ID || AvatarTextureSlots.isUnsetTexture(it) }
         return ResolvedAvatarTexture(usable, isBom = true, isInvisible = false, bomSlot = slot)
     }
+
+    /**
+     * Unified face base-color texture resolution for both avatar-owned attachments
+     * ([hasOwnerAvatar] = `true`) and unowned world objects or HUDs ([hasOwnerAvatar] = `false`).
+     *
+     * - When [hasOwnerAvatar] is `true`, delegates to [resolveTexture] so `IMG_USE_BAKED_*`
+     *   sentinels map to the owning avatar's baked texture with `isBom = true`.
+     * - When [hasOwnerAvatar] is `false`, `IMG_INVISIBLE` and `IMG_TRANSPARENT` resolve to
+     *   `textureId = null, isBom = false, isInvisible = true`, and any `IMG_USE_BAKED_*`
+     *   sentinel resolves to `textureId = null, isBom = false, isInvisible = false` so raw
+     *   BoM sentinels never leak into `TextureFetcher` or renderer queues while preserving
+     *   standard non-BoM alpha hiding and material selection.
+     * - Regular texture UUIDs and synthetic media UUIDs pass through unchanged.
+     */
+    fun resolveFaceTexture(
+        id: UUID?,
+        hasOwnerAvatar: Boolean = false,
+        state: AvatarAppearanceState? = null,
+        avatarObjectTextures: TextureEntry? = null,
+    ): ResolvedAvatarTexture {
+        if (hasOwnerAvatar) {
+            return resolveTexture(id, state, avatarObjectTextures)
+        }
+        if (id == null || id == FaceAppearance.NULL_ID || id == FaceAppearance.BLANK_ID) {
+            return ResolvedAvatarTexture(null, isBom = false, isInvisible = false)
+        }
+        if (AvatarTextureSlots.isInvisibleTexture(id)) {
+            return ResolvedAvatarTexture(null, isBom = false, isInvisible = true)
+        }
+        if (AvatarTextureSlots.isBomSentinel(id)) {
+            return ResolvedAvatarTexture(null, isBom = false, isInvisible = false)
+        }
+        return ResolvedAvatarTexture(id, isBom = false, isInvisible = false)
+    }
+
+    /**
+     * Unified secondary material texture slot resolution (normal, metallic-roughness, specular,
+     * occlusion, emissive) for both avatar-owned attachments and unowned world objects.
+     *
+     * Resolves `IMG_USE_BAKED_*` sentinels to the owning avatar's baked texture when
+     * [hasOwnerAvatar] is `true`, and filters unowned BoM sentinels, invisible textures, and
+     * unset/blank UUIDs to `null` when [hasOwnerAvatar] is `false`.
+     */
+    fun resolveSecondaryTexture(
+        id: UUID?,
+        hasOwnerAvatar: Boolean = false,
+        state: AvatarAppearanceState? = null,
+        avatarObjectTextures: TextureEntry? = null,
+    ): UUID? = resolveFaceTexture(
+        id = id,
+        hasOwnerAvatar = hasOwnerAvatar,
+        state = state,
+        avatarObjectTextures = avatarObjectTextures,
+    ).textureId
 
     /**
      * Official Bakes on Mesh auto-hide rule: if any worn non-HUD attachment on an avatar

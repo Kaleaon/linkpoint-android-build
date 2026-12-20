@@ -4,6 +4,10 @@ import app.linkpoint.core.scene.Quat
 import app.linkpoint.core.scene.TextureTransform
 import app.linkpoint.core.scene.Vec3
 import app.linkpoint.core.tools.MapTiles
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.floor
 
@@ -570,6 +574,8 @@ sealed interface SessionNoticeReason {
     data class RlvaDetachPointRestricted(val pointLabel: String) : SessionNoticeReason
     data class RlvaAttachSharedFolderRestricted(val folderPath: String) : SessionNoticeReason
     data class RlvaDetachSharedFolderRestricted(val folderPath: String) : SessionNoticeReason
+    data object RlvaRezRestricted : SessionNoticeReason
+    data object RlvaShareRestricted : SessionNoticeReason
     data object TeleportTimedOut : SessionNoticeReason
     data class TeleportFailed(val detail: String? = null) : SessionNoticeReason
     data object CircuitRequestUnanswered : SessionNoticeReason
@@ -651,6 +657,7 @@ sealed interface SessionNoticeReason {
     data class OutfitUpdatedRefreshFailed(val folderName: String, val detail: String? = null) : SessionNoticeReason
     data class SaveShapeFailed(val isNewShape: Boolean, val detail: String? = null) : SessionNoticeReason
     data class CofSyncFailed(val kind: CofSyncFailureKind) : SessionNoticeReason
+    data object GesturesDisabled : SessionNoticeReason
     data class Generic(val detail: String) : SessionNoticeReason
 }
 
@@ -1142,6 +1149,7 @@ sealed interface SaveOutfitResult {
         val linkedItemCount: Int,
         val unconfirmedItemCount: Int = 0,
         val cofUpdated: Boolean = true,
+        val skippedBrokenLinkCount: Int = 0,
     ) : SaveOutfitResult
 
     data class PartialFailure(
@@ -3046,6 +3054,10 @@ data class ParcelInfo(
     val ownerId: UUID?,
     val maxPrims: Int?,
     val totalPrims: Int?,
+    val ownerPrims: Int? = null,
+    val groupPrims: Int? = null,
+    val otherPrims: Int? = null,
+    val tempPrims: Int? = null,
     val musicUrl: String,
     val mediaUrl: String,
     /** The parcel's media settings, or null when it has no media. */
@@ -3075,7 +3087,38 @@ data class ParcelInfo(
     val obscureMusic: Boolean = false,
     /** When true, visitors cannot see the parcel's media URL (`MediaData.ObscureMedia`). */
     val obscureMedia: Boolean = false,
+    /** Second Life parcel search directory category byte code (`ParcelProperties.Category` / `LLParcel::ECategory`). */
+    val category: Int = 0,
+    /** Place snapshot texture UUID shown in search and About Land (`ParcelProperties.SnapshotID`). */
+    val snapshotId: UUID? = null,
 )
+
+/** Official Second Life parcel search directory categories (`LLParcel::ECategory`). */
+enum class ParcelCategory(
+    val code: Int,
+    val label: String,
+) {
+    NONE(0, "None"),
+    LINDEN(1, "Linden Location"),
+    ADULT(2, "Adult"),
+    ARTS(3, "Arts & Culture"),
+    BUSINESS(4, "Business"),
+    EDUCATIONAL(5, "Educational"),
+    GAMING(6, "Gaming"),
+    HANGOUT(7, "Hangout"),
+    NEWCOMER(8, "Newcomer Friendly"),
+    PARK(9, "Parks & Nature"),
+    RESIDENTIAL(10, "Residential"),
+    SHOPPING(11, "Shopping"),
+    STAGE(12, "Stage"),
+    OTHER(13, "Other"),
+    RENTAL(14, "Rental"),
+    ;
+
+    companion object {
+        fun fromCode(code: Int): ParcelCategory = entries.firstOrNull { it.code == code } ?: NONE
+    }
+}
 
 /** Per-owner prim count entry returned by `ParcelObjectOwnersReply` (Low 57). */
 data class ParcelObjectOwner(
@@ -4221,6 +4264,17 @@ data class ExperienceSummary(
 }
 
 /**
+ * Bitmask flags used in Second Life `ParcelAccessListRequest`, `ParcelAccessListReply`,
+ * and `ParcelAccessListUpdate` UDP messages (`llparcel.h`).
+ */
+object ParcelAccessFlags {
+    const val ACCESS: Long = 1L // AL_ACCESS (1 << 0)
+    const val BAN: Long = 2L // AL_BAN (1 << 1)
+    const val ALLOW_EXPERIENCE: Long = 8L // AL_ALLOW_EXPERIENCE (1 << 3)
+    const val BLOCK_EXPERIENCE: Long = 16L // AL_BLOCK_EXPERIENCE (1 << 4)
+}
+
+/**
  * Session-scoped state for a resident's allowed and blocked Second Life Experiences,
  * synced lazily via `AgentExperiences` and enriched via cached `GetExperienceInfo` lookups.
  */
@@ -4233,6 +4287,40 @@ data class AgentExperiencesState(
     val error: String? = null,
     val capabilitiesAvailable: Boolean = false,
     val canManage: Boolean = false,
+)
+
+/**
+ * Session-scoped state for parcel-level Allowed and Blocked Second Life Experiences,
+ * synced via `ParcelAccessListRequest`/`Reply` (`AL_ALLOW_EXPERIENCE` / `AL_BLOCK_EXPERIENCE`)
+ * and enriched through the shared `GetExperienceInfo` cache.
+ */
+data class ParcelExperiencesState(
+    val parcelLocalId: Int = -1,
+    val allowedIds: List<UUID> = emptyList(),
+    val blockedIds: List<UUID> = emptyList(),
+    val summaries: Map<UUID, ExperienceSummary> = emptyMap(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+    val capabilitiesAvailable: Boolean = false,
+    val findByNameAvailable: Boolean = false,
+)
+
+/**
+ * Session-scoped state for region/estate-level Key (`trusted`), Allowed, and Blocked Second Life
+ * Experiences, synced via the `RegionExperiences` HTTP capability and enriched through the shared
+ * `GetExperienceInfo` cache.
+ */
+data class RegionExperiencesState(
+    val keyIds: List<UUID> = emptyList(),
+    val allowedIds: List<UUID> = emptyList(),
+    val blockedIds: List<UUID> = emptyList(),
+    val summaries: Map<UUID, ExperienceSummary> = emptyMap(),
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+    val capabilitiesAvailable: Boolean = false,
+    val findByNameAvailable: Boolean = false,
 )
 
 /**
@@ -5067,6 +5155,12 @@ object SimStatId {
     const val PHYSICS_FPS = 2
     const val AGENT_UPDATES = 3
     const val FRAME_MS = 4
+    const val NET_TIME = 5
+    const val SIM_OTHER_TIME = 6
+    const val PHYSICS_TIME = 7
+    const val AGENT_TIME = 8
+    const val IMAGE_TIME = 9
+    const val SCRIPTS_TIME = 10
     const val AGENTS = 13
     const val ACTIVE_SCRIPTS = 15
     const val MIN_TELEMETRY_INTERVAL_MS = 1_000L
@@ -5085,6 +5179,12 @@ data class SimTelemetry(
     val activeAgents: Int? = null,
     val activeScripts: Int? = null,
     val updatedAtMs: Long = 0L,
+    val frameTimeMs: Float? = null,
+    val netTimeMs: Float? = null,
+    val physicsTimeMs: Float? = null,
+    val scriptsTimeMs: Float? = null,
+    val agentTimeMs: Float? = null,
+    val imageTimeMs: Float? = null,
 ) {
     val hasLiveSample: Boolean get() = updatedAtMs > 0L
 
@@ -5113,8 +5213,7 @@ data class SimTelemetry(
 
     /** Last-update wall time `yyyy-MM-dd HH:mm:ss` local, or null without a sample. */
     fun lastUpdateLabel(): String? = if (updatedAtMs > 0L) {
-        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-            .format(java.util.Date(updatedAtMs))
+        LAST_UPDATE_FORMATTER.format(Instant.ofEpochMilli(updatedAtMs).atZone(ZoneId.systemDefault()))
     } else {
         null
     }
@@ -5150,6 +5249,9 @@ data class SimTelemetry(
     companion object {
         /** Live window pinned by mirror cycle 578 / design C.17. */
         const val LIVE_MAX_AGE_MS: Long = 2_500L
+
+        private val LAST_UPDATE_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
     }
 }
 
@@ -6022,16 +6124,29 @@ data class TaskInventoryItem(
         when (assetType) {
             0 -> "Texture"
             1 -> "Sound"
+            2 -> "Calling Card"
             3 -> "Landmark"
+            4 -> "Legacy Script"
             5 -> "Clothing"
             6 -> "Object"
             7 -> "Notecard"
+            8 -> "Folder"
             10 -> "LSL Script"
+            11 -> "LSL Bytecode"
+            12 -> "Texture (TGA)"
             13 -> "Body Part"
+            15 -> "Snapshot"
+            17 -> "Sound (WAV)"
+            18 -> "Image (TGA)"
+            19 -> "Image (JPEG)"
             20 -> "Animation"
             21 -> "Gesture"
+            22 -> "Simstate"
+            24 -> "Link"
+            25 -> "Folder Link"
             49 -> "Mesh"
             56 -> "Settings"
+            57 -> "Material"
             else -> "Asset ($assetType)"
         }
 }
@@ -6121,15 +6236,25 @@ object TaskInventoryParser {
             "callcard" to 2,
             "landmark" to 3,
             "lndmrk" to 3,
+            "script" to 4,
             "clothing" to 5,
             "object" to 6,
             "notecard" to 7,
+            "category" to 8,
             "lsltext" to 10,
             "lslbyte" to 11,
+            "txtr_tga" to 12,
             "bodypart" to 13,
+            "snapshot" to 15,
+            "snd_wav" to 17,
+            "img_tga" to 18,
+            "jpeg" to 19,
             "animatn" to 20,
             "animation" to 20,
             "gesture" to 21,
+            "simstate" to 22,
+            "link" to 24,
+            "link_f" to 25,
             "mesh" to 49,
             "settings" to 56,
             "material" to 57,
