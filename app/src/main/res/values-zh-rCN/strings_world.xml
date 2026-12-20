@@ -446,6 +446,10 @@
     <plurals name="unpack_copied_into_folder">
         <item quantity="other">已将 %1$d 个项目复制到“%2$s”。</item>
     </plurals>
+    <string name="unpack_copy_delivery_unverified">无法验证 &quot;%1$s&quot; 是否已送达库存。</string>
+    <string name="unpack_copy_no_copy_permission">&quot;%1$s&quot; 没有复制权限。</string>
+    <string name="unpack_copy_no_permission">您没有权限从此物体复制 &quot;%1$s&quot;。</string>
+    <string name="unpack_copy_not_arrived_timeout">&quot;%1$s&quot; 未在超时前到达库存。</string>
     <plurals name="unpack_copying_to_inventory">
         <item quantity="other">正在将 %1$d 个项目复制到库存…</item>
     </plurals>
@@ -2007,6 +2011,13 @@
     <string name="world_minimap_altitude_below">下方 (-%1$dm)</string>
     <string name="world_minimap_altitude_level">同高度</string>
     <string name="world_minimap_auto_center">自动居中</string>
+    <string name="world_minimap_autopilot_active">自动驾驶已启用</string>
+    <string name="world_minimap_autopilot_announce_arrived">已到达 %1$s</string>
+    <string name="world_minimap_autopilot_announce_following">正在跟随 %1$s</string>
+    <string name="world_minimap_autopilot_announce_stopped">自动驾驶已停止</string>
+    <string name="world_minimap_autopilot_announce_walking_to">正在走向 %1$s</string>
+    <string name="world_minimap_autopilot_announce_walking_to_waypoint">正在走向航点 %1$s</string>
+    <string name="world_minimap_autopilot_announce_waypoint_ended">航点导航已结束</string>
     <string name="world_minimap_autopilot_waypoint_cd">自动驾驶路径点</string>
     <plurals name="world_minimap_blocked_count">
         <item quantity="other">已屏蔽 %1$d 人</item>
@@ -2030,6 +2041,7 @@
     <string name="world_minimap_mark_color_purple">标记为紫色</string>
     <string name="world_minimap_mark_color_red">标记为红色</string>
     <string name="world_minimap_mark_color_yellow">标记为黄色</string>
+    <string name="world_minimap_masked_resident_name">一位居民</string>
     <string name="world_minimap_menu_cd">小地图选项</string>
     <plurals name="world_minimap_nearby_avatars">
         <item quantity="other">附近 %1$d 个化身</item>
@@ -2038,6 +2050,8 @@
     <string name="world_minimap_north_up">正北朝上</string>
     <string name="world_minimap_north_up_short">北↑</string>
     <string name="world_minimap_recenter">重新居中</string>
+    <string name="world_minimap_relationship_blocked">已屏蔽</string>
+    <string name="world_minimap_relationship_friend">好友</string>
     <string name="world_minimap_resident_fallback">居民</string>
     <string name="world_minimap_ring_chat">聊天圈</string>
     <string name="world_minimap_ring_shout">喊话圈</string>
@@ -2047,6 +2061,10 @@
     <string name="world_minimap_show_objects">显示物体</string>
     <string name="world_minimap_show_parcels_for_sale">显示待售地块</string>
     <string name="world_minimap_show_property_lines">显示地块边界线</string>
+    <string name="world_minimap_state_camera_up">相机朝上</string>
+    <string name="world_minimap_state_north_up">北方朝上</string>
+    <string name="world_minimap_state_with_waypoint">%1$s，航点 %2$s</string>
+    <string name="world_minimap_state_with_waypoint_active">%1$s，航点已启用</string>
     <string name="world_minimap_stop_autopilot_cd">停止自动驾驶</string>
     <string name="world_minimap_stop_tracking">停止追踪</string>
     <string name="world_minimap_track">追踪</string>

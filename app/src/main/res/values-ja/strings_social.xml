@@ -384,6 +384,34 @@
     <string name="social_calendar_error_start_format" tools:ignore="TypographyDashes">2026-11-05 19:30 の形式で入力してください。</string>
     <string name="social_calendar_error_title_required">イベントのタイトルを入力してください。</string>
     <string name="social_chat_accept">承認</string>
+    <string name="social_chat_announce_incoming_conference_message_from">%1$s からの会議メッセージ: %2$s</string>
+    <string name="social_chat_announce_incoming_from">%1$s からの受信: %2$s</string>
+    <string name="social_chat_announce_incoming_group_message_from">%1$s からのグループメッセージ: %2$s</string>
+    <string name="social_chat_announce_incoming_in_from">%1$s で %2$s から受信: %3$s</string>
+    <string name="social_chat_announce_incoming_message_from">%1$s からのメッセージ: %2$s</string>
+    <string name="social_chat_announce_incoming_sender">受信</string>
+    <plurals name="social_chat_announce_new_conference_messages_latest">
+        <item quantity="other">新しい会議メッセージ %1$d 件。最新は %2$s から: %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_conference_messages_latest_in">
+        <item quantity="other">新しい会議メッセージ %1$d 件。%2$s の最新は %3$s から: %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest">
+        <item quantity="other">新しいグループメッセージ %1$d 件。最新は %2$s から: %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest_in">
+        <item quantity="other">新しいグループメッセージ %1$d 件。%2$s の最新は %3$s から: %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_messages_latest">
+        <item quantity="other">新しいメッセージ %1$d 件。最新は %2$s から: %3$s</item>
+    </plurals>
+    <string name="social_chat_announce_row_announcement">%1$s、%2$s: %3$s</string>
+    <string name="social_chat_announce_sender_header">%1$s・%2$s</string>
+    <string name="social_chat_announce_shouts_body">(叫ぶ) %1$s</string>
+    <string name="social_chat_announce_system_notice">システム通知: %1$s</string>
+    <string name="social_chat_announce_unknown_sender">不明</string>
+    <string name="social_chat_announce_whispers_body">(ささやく) %1$s</string>
+    <string name="social_chat_announce_you_sender">あなた</string>
     <string name="social_chat_auto_replace_banner_summary">「%1$s」→「%2$s」に展開しました</string>
     <string name="social_chat_auto_replace_undo">元に戻す</string>
     <string name="social_chat_auto_translate_cd">受信メッセージを自動翻訳</string>
@@ -1166,6 +1194,8 @@
     <string name="social_recent_time_just_now">たった今</string>
     <string name="social_recent_time_minutes_ago">%1$d分前</string>
     <string name="social_resident_loading">住人を読み込み中…</string>
+    <string name="social_resident_source_directory_offline">ディレクトリ · オフライン</string>
+    <string name="social_resident_source_directory_online">ディレクトリ · オンライン</string>
     <plurals name="social_rlva_audit_panel_subtitle_active">
         <item quantity="other">有効な制限 %1$d件</item>
     </plurals>

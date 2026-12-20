@@ -461,6 +461,10 @@
         <item quantity="many">Скопировано %1$d объектов в «%2$s».</item>
         <item quantity="other">Скопировано %1$d объекта в «%2$s».</item>
     </plurals>
+    <string name="unpack_copy_delivery_unverified">Не удалось проверить доставку &quot;%1$s&quot; в инвентарь.</string>
+    <string name="unpack_copy_no_copy_permission">У &quot;%1$s&quot; нет разрешения на копирование.</string>
+    <string name="unpack_copy_no_permission">У вас нет разрешения копировать &quot;%1$s&quot; из этого объекта.</string>
+    <string name="unpack_copy_not_arrived_timeout">&quot;%1$s&quot; не поступил в инвентарь до истечения времени ожидания.</string>
     <plurals name="unpack_copying_to_inventory">
         <item quantity="one">Копирование %1$d объекта в инвентарь…</item>
         <item quantity="few">Копирование %1$d объектов в инвентарь…</item>
@@ -2202,6 +2206,13 @@
     <string name="world_minimap_altitude_below">Ниже (-%1$dм)</string>
     <string name="world_minimap_altitude_level">На уровне</string>
     <string name="world_minimap_auto_center">Автоцентрирование</string>
+    <string name="world_minimap_autopilot_active">Автопилот активен</string>
+    <string name="world_minimap_autopilot_announce_arrived">Прибытие: %1$s</string>
+    <string name="world_minimap_autopilot_announce_following">Следование за %1$s</string>
+    <string name="world_minimap_autopilot_announce_stopped">Автопилот остановлен</string>
+    <string name="world_minimap_autopilot_announce_walking_to">Идём к %1$s</string>
+    <string name="world_minimap_autopilot_announce_walking_to_waypoint">Идём к путевой точке %1$s</string>
+    <string name="world_minimap_autopilot_announce_waypoint_ended">Навигация по путевой точке завершена</string>
     <string name="world_minimap_autopilot_waypoint_cd">Точка автопилота</string>
     <plurals name="world_minimap_blocked_count">
         <item quantity="one">заблокировано: %1$d</item>
@@ -2231,6 +2242,7 @@
     <string name="world_minimap_mark_color_purple">Отметить фиолетовым</string>
     <string name="world_minimap_mark_color_red">Отметить красным</string>
     <string name="world_minimap_mark_color_yellow">Отметить жёлтым</string>
+    <string name="world_minimap_masked_resident_name">Житель</string>
     <string name="world_minimap_menu_cd">Параметры миникарты</string>
     <plurals name="world_minimap_nearby_avatars">
         <item quantity="one">%1$d аватар рядом</item>
@@ -2242,6 +2254,8 @@
     <string name="world_minimap_north_up">Север сверху</string>
     <string name="world_minimap_north_up_short">С↑</string>
     <string name="world_minimap_recenter">В центр</string>
+    <string name="world_minimap_relationship_blocked">Заблокирован</string>
+    <string name="world_minimap_relationship_friend">Друг</string>
     <string name="world_minimap_resident_fallback">Резидент</string>
     <string name="world_minimap_ring_chat">Кольцо чата</string>
     <string name="world_minimap_ring_shout">Кольцо крика</string>
@@ -2251,6 +2265,10 @@
     <string name="world_minimap_show_objects">Показать объекты</string>
     <string name="world_minimap_show_parcels_for_sale">Показать участки на продажу</string>
     <string name="world_minimap_show_property_lines">Показать границы участков</string>
+    <string name="world_minimap_state_camera_up">Камера сверху</string>
+    <string name="world_minimap_state_north_up">Север сверху</string>
+    <string name="world_minimap_state_with_waypoint">%1$s, путевая точка %2$s</string>
+    <string name="world_minimap_state_with_waypoint_active">%1$s, путевая точка активна</string>
     <string name="world_minimap_stop_autopilot_cd">Остановить автопилот</string>
     <string name="world_minimap_stop_tracking">Остановить отслеживание</string>
     <string name="world_minimap_track">Отслеживать</string>

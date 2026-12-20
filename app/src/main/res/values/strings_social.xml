@@ -405,6 +405,39 @@
     <string name="social_calendar_error_start_format" tools:ignore="TypographyDashes">Use the form 2026-11-05 19:30.</string>
     <string name="social_calendar_error_title_required">Enter an event title.</string>
     <string name="social_chat_accept">Accept</string>
+    <string name="social_chat_announce_incoming_conference_message_from">Incoming conference message from %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_from">Incoming from %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_group_message_from">Incoming group message from %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_in_from">Incoming in %1$s from %2$s: %3$s</string>
+    <string name="social_chat_announce_incoming_message_from">Incoming message from %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_sender">Incoming</string>
+    <plurals name="social_chat_announce_new_conference_messages_latest">
+        <item quantity="one">%1$d new conference message. Latest from %2$s: %3$s</item>
+        <item quantity="other">%1$d new conference messages. Latest from %2$s: %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_conference_messages_latest_in">
+        <item quantity="one">%1$d new conference message. Latest in %2$s from %3$s: %4$s</item>
+        <item quantity="other">%1$d new conference messages. Latest in %2$s from %3$s: %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest">
+        <item quantity="one">%1$d new group message. Latest from %2$s: %3$s</item>
+        <item quantity="other">%1$d new group messages. Latest from %2$s: %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest_in">
+        <item quantity="one">%1$d new group message. Latest in %2$s from %3$s: %4$s</item>
+        <item quantity="other">%1$d new group messages. Latest in %2$s from %3$s: %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_messages_latest">
+        <item quantity="one">%1$d new message. Latest from %2$s: %3$s</item>
+        <item quantity="other">%1$d new messages. Latest from %2$s: %3$s</item>
+    </plurals>
+    <string name="social_chat_announce_row_announcement">%1$s, %2$s: %3$s</string>
+    <string name="social_chat_announce_sender_header">%1$s · %2$s</string>
+    <string name="social_chat_announce_shouts_body">(shouts) %1$s</string>
+    <string name="social_chat_announce_system_notice">System notice: %1$s</string>
+    <string name="social_chat_announce_unknown_sender">Unknown</string>
+    <string name="social_chat_announce_whispers_body">(whispers) %1$s</string>
+    <string name="social_chat_announce_you_sender">You</string>
     <string name="social_chat_auto_replace_banner_summary">Expanded “%1$s” → “%2$s”</string>
     <string name="social_chat_auto_replace_undo">Undo</string>
     <string name="social_chat_auto_translate_cd">Auto-translate incoming messages</string>
@@ -1216,6 +1249,8 @@
     <string name="social_recent_time_just_now">Just now</string>
     <string name="social_recent_time_minutes_ago">%1$dm ago</string>
     <string name="social_resident_loading">Loading resident…</string>
+    <string name="social_resident_source_directory_offline">Directory · Offline</string>
+    <string name="social_resident_source_directory_online">Directory · Online</string>
     <plurals name="social_rlva_audit_panel_subtitle_active">
         <item quantity="one">%1$d active restriction</item>
         <item quantity="other">%1$d active restrictions</item>
