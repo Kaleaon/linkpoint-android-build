@@ -11,15 +11,18 @@ import app.linkpoint.core.mcp.McpToolPermission
 import app.linkpoint.core.mcp.QuickRoutine
 import app.linkpoint.core.mcp.QuickRoutineRunner
 import app.linkpoint.core.mcp.QuickRoutineStatus
+import app.linkpoint.core.model.ConnectionState
 import app.linkpoint.viewer.LinkpointApp
 import app.linkpoint.viewer.McpRuntime
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.data.Prefs
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import java.security.MessageDigest
 
 /** Platform-agnostic error categories mapped to `AppFunctionException` error codes on API 36+. */
 internal enum class AppFunctionErrorKind {
@@ -27,6 +30,7 @@ internal enum class AppFunctionErrorKind {
     DENIED,
     FUNCTION_NOT_FOUND,
     INVALID_ARGUMENT,
+    SYSTEM_ERROR,
     APP_ERROR,
 }
 
@@ -37,6 +41,8 @@ internal enum class AppFunctionErrorKind {
  */
 internal sealed interface AppFunctionErrorReason {
     data object Disabled : AppFunctionErrorReason
+    data object ExternalIntentDisabled : AppFunctionErrorReason
+    data object InvalidTriggerToken : AppFunctionErrorReason
     data class UnknownFunction(val functionIdentifier: String) : AppFunctionErrorReason
     data object KillSwitchEngaged : AppFunctionErrorReason
     data object RunnerUninitialized : AppFunctionErrorReason
@@ -68,6 +74,10 @@ internal sealed interface AppFunctionErrorReason {
 
     fun formatLocalized(context: Context): String = when (this) {
         Disabled -> context.getString(R.string.app_functions_error_disabled)
+
+        ExternalIntentDisabled -> context.getString(R.string.external_routine_intent_error_disabled)
+
+        InvalidTriggerToken -> context.getString(R.string.external_routine_intent_error_invalid_token)
 
         is UnknownFunction -> context.getString(R.string.app_functions_error_unknown_function, functionIdentifier)
 
@@ -144,6 +154,8 @@ internal data class AppFunctionsExecutionContext(
     val quickRoutineRunner: QuickRoutineRunner?,
     val routinesProvider: () -> List<QuickRoutine>,
     val isAppFunctionsEnabled: () -> Boolean,
+    val isExternalRoutineIntentEnabled: () -> Boolean = { false },
+    val externalRoutineTriggerToken: () -> String = { "" },
 )
 
 /**
@@ -159,17 +171,49 @@ internal data class AppFunctionsExecutionContext(
  */
 internal object AppFunctionsDispatcher {
 
+    private const val COLD_STATUS_TOOL_NAME = "get_avatar_status"
+
+    /**
+     * Lightweight preflight validation that checks the AppFunctions master toggle and function ID
+     * without triggering cold [app.linkpoint.viewer.ViewerHost] initialization.
+     */
+    fun preflightValidate(
+        context: Context,
+        functionIdentifier: String,
+    ): AppFunctionDispatchResult.Error? {
+        if (!isAppFunctionsEnabledForPreflight(context)) {
+            return AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.DISABLED,
+                reason = AppFunctionErrorReason.Disabled,
+            )
+        }
+        if (McpAppFunctionsSchema.toolNameFromFunctionId(functionIdentifier) == null) {
+            return AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.FUNCTION_NOT_FOUND,
+                reason = AppFunctionErrorReason.UnknownFunction(functionIdentifier),
+            )
+        }
+        return null
+    }
+
+    private fun isAppFunctionsEnabledForPreflight(context: Context): Boolean {
+        if (McpRuntime.policyController != null && McpRuntime.sessionBridge != null) {
+            return McpRuntime.appFunctionsEnabledProvider()
+        }
+        val app = context.applicationContext as? LinkpointApp
+        return app?.hostOrNull?.prefs?.mcpAppFunctionsEnabled ?: Prefs(context).mcpAppFunctionsEnabled
+    }
+
     fun resolveExecutionContext(context: Context): AppFunctionsExecutionContext? {
         var policy = McpRuntime.policyController
         var bridge = McpRuntime.sessionBridge
         if (policy == null || bridge == null) {
-            // Cold-start initialization: lazily construct ViewerHost (which populates McpRuntime
-            // and loads persisted MCP permissions, without starting McpBridgeService or logging in).
-            val app = context.applicationContext as? LinkpointApp
-            if (app != null) {
-                val _ = app.host
-                policy = McpRuntime.policyController
-                bridge = McpRuntime.sessionBridge
+            // Never force cold ViewerHost initialization from AppFunctions; only reuse an
+            // already-initialized host if present.
+            val host = (context.applicationContext as? LinkpointApp)?.hostOrNull
+            if (host != null) {
+                policy = policy ?: McpRuntime.policyController ?: host.mcpPolicy
+                bridge = bridge ?: McpRuntime.sessionBridge ?: host.mcpBridge
             }
         }
         val resolvedPolicy = policy ?: return null
@@ -180,8 +224,138 @@ internal object AppFunctionsDispatcher {
             quickRoutineRunner = McpRuntime.quickRoutineRunner,
             routinesProvider = McpRuntime.routinesProvider,
             isAppFunctionsEnabled = McpRuntime.appFunctionsEnabledProvider,
+            isExternalRoutineIntentEnabled = McpRuntime.externalRoutineIntentEnabledProvider,
+            externalRoutineTriggerToken = McpRuntime.externalRoutineTriggerTokenProvider,
         )
     }
+
+    /**
+     * Dispatches an opt-in explicit external routine intent (`app.linkpoint.viewer.action.RUN_ROUTINE`)
+     * for API 29-35 automation apps (Tasker, MacroDroid, ADB).
+     *
+     * Requires both explicit user opt-in and a matching per-install encrypted trigger token before
+     * delegating to [dispatchQuickRoutine]. Never starts `McpBridgeService` or auto-logins.
+     */
+    suspend fun dispatchExternalRoutineIntent(
+        routineId: String?,
+        routineName: String?,
+        triggerToken: String?,
+        callingSource: String,
+        execContext: AppFunctionsExecutionContext,
+    ): AppFunctionDispatchResult {
+        val policy = execContext.policyController
+        val clientName = buildExternalIntentClientName(callingSource)
+        if (!execContext.isExternalRoutineIntentEnabled()) {
+            policy.recordAuditEvent(
+                clientName = clientName,
+                action = McpAppFunctionsSchema.RUN_QUICK_ROUTINE_TOOL_NAME,
+                summary = "Blocked external routine intent while opt-in toggle is disabled",
+                decision = McpAuditDecision.DENIED_BY_POLICY,
+                note = "External intent triggers are disabled by default",
+            )
+            return AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.DISABLED,
+                reason = AppFunctionErrorReason.ExternalIntentDisabled,
+            )
+        }
+
+        val expectedToken = execContext.externalRoutineTriggerToken().trim()
+        val suppliedToken = triggerToken?.trim().orEmpty()
+        val tokenValid = expectedToken.length >= MIN_TRIGGER_TOKEN_LENGTH &&
+            suppliedToken.isNotEmpty() &&
+            MessageDigest.isEqual(
+                expectedToken.toByteArray(Charsets.UTF_8),
+                suppliedToken.toByteArray(Charsets.UTF_8),
+            )
+        if (!tokenValid) {
+            policy.recordAuditEvent(
+                clientName = clientName,
+                action = McpAppFunctionsSchema.RUN_QUICK_ROUTINE_TOOL_NAME,
+                summary = "Rejected external routine intent with missing or invalid trigger token",
+                decision = McpAuditDecision.DENIED_BY_POLICY,
+                note = "Invalid trigger token",
+            )
+            return AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.DENIED,
+                reason = AppFunctionErrorReason.InvalidTriggerToken,
+            )
+        }
+
+        val arguments = buildJsonObject {
+            val cleanId = routineId?.trim().orEmpty()
+            val cleanName = routineName?.trim().orEmpty()
+            if (cleanId.isNotEmpty()) put("routineId", cleanId)
+            if (cleanName.isNotEmpty()) put("routineName", cleanName)
+        }
+        return dispatchQuickRoutine(
+            arguments = arguments,
+            clientName = clientName,
+            execContext = execContext,
+        )
+    }
+
+    /**
+     * Handles AppFunctions invocations on a cold process where neither [McpRuntime] nor
+     * [LinkpointApp.hostOrNull] is initialized:
+     * - Rejects disabled AppFunctions and unknown/excluded function IDs immediately.
+     * - Serves a `DISCONNECTED` status payload for `get_avatar_status` when persisted permissions
+     *   allow it, returns `DENIED` when set to `OFF`, and fails closed with `RuntimeUnavailable`
+     *   when set to `ASK` or for any other session-dependent tool.
+     */
+    fun dispatchCold(
+        context: Context,
+        functionIdentifier: String,
+    ): AppFunctionDispatchResult {
+        preflightValidate(context, functionIdentifier)?.let { return it }
+
+        val toolName = McpAppFunctionsSchema.toolNameFromFunctionId(functionIdentifier)
+            ?: return AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.FUNCTION_NOT_FOUND,
+                reason = AppFunctionErrorReason.UnknownFunction(functionIdentifier),
+            )
+
+        if (toolName != COLD_STATUS_TOOL_NAME) {
+            return AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.SYSTEM_ERROR,
+                reason = AppFunctionErrorReason.RuntimeUnavailable,
+            )
+        }
+
+        val prefs = (context.applicationContext as? LinkpointApp)?.hostOrNull?.prefs ?: Prefs(context)
+        val defaultPermission = McpCatalog.TOOLS_BY_NAME[COLD_STATUS_TOOL_NAME]?.defaultPermission
+            ?: McpToolPermission.ALLOW
+        val savedPermission = prefs.loadMcpToolPermissions()[COLD_STATUS_TOOL_NAME]?.let { raw ->
+            runCatching { McpToolPermission.valueOf(raw) }.getOrNull()
+        }
+        val effectivePermission = savedPermission ?: defaultPermission
+
+        return when (effectivePermission) {
+            McpToolPermission.OFF -> AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.DENIED,
+                reason = AppFunctionErrorReason.RawToolError(
+                    "Permission denied: tool '$COLD_STATUS_TOOL_NAME' is disabled (OFF) by the user.",
+                ),
+            )
+
+            McpToolPermission.ASK -> AppFunctionDispatchResult.Error(
+                kind = AppFunctionErrorKind.SYSTEM_ERROR,
+                reason = AppFunctionErrorReason.RuntimeUnavailable,
+            )
+
+            McpToolPermission.ALLOW -> AppFunctionDispatchResult.Success(
+                McpExecutionResult(text = buildColdDisconnectedStatusJson(prefs)),
+            )
+        }
+    }
+
+    private fun buildColdDisconnectedStatusJson(prefs: Prefs): String = buildJsonObject {
+        put("connectionState", ConnectionState.DISCONNECTED.name)
+        put("regionName", "—")
+        put("rlvaEnabled", prefs.rlvaEnabled)
+        put("rlvaRestrictionCount", 0)
+        put("autopilotActive", false)
+        put("poserEnabled", false)
+    }.toString()
 
     suspend fun dispatch(
         functionIdentifier: String,
@@ -296,7 +470,8 @@ internal object AppFunctionsDispatcher {
             )
 
         val disallowedStep = matched.steps.firstOrNull { step ->
-            !McpAppFunctionsSchema.isToolExposedToAppFunctions(step.toolName)
+            !QuickRoutineRunner.isToolAllowedInRoutine(step.toolName) ||
+                !McpAppFunctionsSchema.isToolExposedToAppFunctions(step.toolName)
         }
         if (disallowedStep != null) {
             policy.recordAuditEvent(
@@ -408,6 +583,13 @@ internal object AppFunctionsDispatcher {
         val cleaned = callingPackage.trim()
         return if (cleaned.isEmpty()) "AppFunctions" else "AppFunctions ($cleaned)"
     }
+
+    internal fun buildExternalIntentClientName(callingSource: String): String {
+        val cleaned = callingSource.trim().take(64)
+        return if (cleaned.isEmpty()) "External Intent" else "External Intent ($cleaned)"
+    }
+
+    private const val MIN_TRIGGER_TOKEN_LENGTH: Int = 16
 
     internal fun schemaForFunctionId(functionIdentifier: String): JsonObject? {
         val toolName = McpAppFunctionsSchema.toolNameFromFunctionId(functionIdentifier) ?: return null

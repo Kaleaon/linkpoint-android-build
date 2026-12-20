@@ -24,6 +24,7 @@ import app.linkpoint.viewer.world.FrameRateCap
 import app.linkpoint.viewer.world.RenderBackendProbe
 import app.linkpoint.viewer.world.RenderEngineBackend
 import app.linkpoint.viewer.world.VSyncMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -134,6 +135,7 @@ internal class ViewerHostSettingsBackupController(
         host.keepWorldSceneInBackground.value = prefs.keepWorldSceneInBackground
         host.pictureInPictureEnabled.value = prefs.pictureInPictureEnabled
         host.showRenderStats.value = prefs.showRenderStats
+        host.showLagMeter.value = prefs.showLagMeter
         host.xrIpdMm.value = prefs.xrIpdMm
         host.xrHeadTrackingEnabled.value = prefs.xrHeadTrackingEnabled
         host.savedGraphicsPresets.value = prefs.loadSavedGraphicsPresets()
@@ -246,6 +248,8 @@ internal class ViewerHostSettingsBackupController(
                 awayMessage = prefs.awayMessage,
                 busyMessage = prefs.busyMessage,
                 busyAutoDeclineTp = prefs.busyAutoDeclineTp,
+                autoAcceptFriendTp = prefs.autoAcceptFriendTp,
+                busyExemptFriendsFromTpDecline = prefs.busyExemptFriendsFromTpDecline,
                 busyAutoDeclineInventory = prefs.busyAutoDeclineInventory,
                 autoAwayTimeoutSeconds = prefs.autoAwayTimeoutSeconds,
                 autoAwayOnBackground = prefs.autoAwayOnBackground,
@@ -277,6 +281,11 @@ internal class ViewerHostSettingsBackupController(
         host.mcpAppFunctionsEnabled.value = prefs.mcpAppFunctionsEnabled
         host.syncAppFunctions(forcePushAll = true)
 
+        val requestedExternal = prefs.cacheLocationExternal
+        val effectiveExternal = requestedExternal && host.hasExternalCacheDir
+        if (effectiveExternal != requestedExternal) {
+            prefs.cacheLocationExternal = effectiveExternal
+        }
         val targetLimitMb = prefs.cacheTotalLimitMb
         val targetAutoPurge = prefs.cacheAutoPurgeEnabled
         val targetMinFreeMb = prefs.cacheMinFreeDiskMb
@@ -294,6 +303,20 @@ internal class ViewerHostSettingsBackupController(
                         if (switchedGrid) {
                             host.reloadAccountScopedPreferencesFromStore()
                         }
+                    }
+                    try {
+                        val _ = host.applyCacheLocationLocked(
+                            requestedExternal = effectiveExternal,
+                            updateOverview = false,
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        prefs.cacheLocationExternal = host.caches.overview().externalLocation
+                        host.bugReporter.recordBreadcrumb(
+                            "settings",
+                            "Cache location migration skipped during settings reload: ${t.message ?: t::class.simpleName}",
+                        )
                     }
                     host.caches.setTotalLimitMb(targetLimitMb)
                     host.caches.setDiskSpacePolicy(
@@ -321,6 +344,7 @@ internal class ViewerHostSettingsBackupController(
                             newStreamingEnabled = newStreamingEnabled,
                             newDownloadsEnabled = host.caches.isBucketEnabled(CacheBucket.DOWNLOADS),
                         )
+                        host.caches.enforceGlobalBudget()
                         host.cacheOverview.value = host.caches.overview()
                     }
                 }
