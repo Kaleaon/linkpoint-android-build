@@ -112,6 +112,7 @@ import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.NavChrome
 import app.linkpoint.viewer.ui.components.AccessibleControlsDefaults
 import app.linkpoint.viewer.ui.components.ChatAnnouncementCoalescer
+import app.linkpoint.viewer.ui.components.ChatAnnouncementLabels
 import app.linkpoint.viewer.ui.components.HapticEffect
 import app.linkpoint.viewer.ui.components.LinkifiedMessageText
 import app.linkpoint.viewer.ui.components.ThemedButton
@@ -123,6 +124,7 @@ import app.linkpoint.viewer.ui.components.TranscriptJumpToBottomPill
 import app.linkpoint.viewer.ui.components.TranscriptScrollItem
 import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.bevel3DFrame
+import app.linkpoint.viewer.ui.components.chatAnnouncementLabels
 import app.linkpoint.viewer.ui.components.frutigerAeroGloss
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
@@ -1534,7 +1536,8 @@ fun WorldChatBar(
         }
     }
 
-    val coalescer = remember { ChatAnnouncementCoalescer() }
+    val chatAnnounceLabels = chatAnnouncementLabels()
+    val coalescer = remember(chatAnnounceLabels) { ChatAnnouncementCoalescer(labels = chatAnnounceLabels) }
     var liveChatAnnouncement by remember { mutableStateOf("") }
     var pendingVersion by remember { mutableIntStateOf(0) }
     var slashStatusAnnouncement by remember { mutableStateOf("") }
@@ -2367,11 +2370,12 @@ internal fun formatNearbyChatToastPreview(
     privacyShieldActive: Boolean,
     redactedSender: String,
     redactedBody: String,
+    labels: ChatAnnouncementLabels = ChatAnnouncementLabels(),
 ): Pair<String, String> = if (privacyShieldActive) {
     redactedSender to redactedBody
 } else {
-    val sender = AccessibleControlsDefaults.formatChatSenderHeader(entry)
-    val body = translatedBody ?: AccessibleControlsDefaults.formatChatBodyText(entry)
+    val sender = AccessibleControlsDefaults.formatChatSenderHeader(entry, labels)
+    val body = translatedBody ?: AccessibleControlsDefaults.formatChatBodyText(entry, labels)
     sender to body
 }
 
@@ -2387,6 +2391,7 @@ private fun NearbyChatOverlayStrip(
     val cs = MaterialTheme.colorScheme
     val pack = LocalLinkpointLayout.current
     val look = LocalLinkpointLook.current
+    val chatAnnounceLabels = chatAnnouncementLabels()
     val openHistoryActionLabel = stringResource(R.string.world_chat_toast_open_history_action)
     val redactedSender = stringResource(R.string.privacy_shield_redacted_chat_sender)
     val redactedBody = stringResource(R.string.privacy_shield_redacted_chat_body)
@@ -2426,6 +2431,7 @@ private fun NearbyChatOverlayStrip(
                 privacyShieldActive = privacyShieldActive,
                 redactedSender = redactedSender,
                 redactedBody = redactedBody,
+                labels = chatAnnounceLabels,
             )
             val pillBorder: BorderStroke = if (
                 pack.navChrome == NavChrome.WINAMP_CLASSIC || pack.navChrome == NavChrome.WIN95_CLASSIC
@@ -2502,6 +2508,7 @@ private fun WorldChatMiniFeed(
     onLinkClick: (uri: String, sender: String) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val chatAnnounceLabels = chatAnnouncementLabels()
     val listState = rememberLazyListState()
     val scrollItems = remember(lines) {
         lines.map { TranscriptScrollItem(id = it.id, isOutgoing = it.outgoing) }
@@ -2570,8 +2577,14 @@ private fun WorldChatMiniFeed(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         items(lines, key = { it.id }) { entry ->
-                            val sender = AccessibleControlsDefaults.formatChatSenderHeader(entry)
-                            val body = AccessibleControlsDefaults.formatChatBodyText(entry)
+                            val sender = AccessibleControlsDefaults.formatChatSenderHeader(
+                                entry,
+                                chatAnnounceLabels,
+                            )
+                            val body = AccessibleControlsDefaults.formatChatBodyText(
+                                entry,
+                                chatAnnounceLabels,
+                            )
                             val translationState = translationStates[entry.id]
                             val translatedActive = translationState is MessageTranslationState.Translated &&
                                 !translationState.showingOriginal

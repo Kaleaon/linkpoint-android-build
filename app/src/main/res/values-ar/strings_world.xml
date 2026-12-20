@@ -471,6 +471,10 @@
         <item quantity="many">تم نسخ %1$d عنصرًا إلى \"%2$s\".</item>
         <item quantity="other">تم نسخ %1$d عنصر إلى \"%2$s\".</item>
     </plurals>
+    <string name="unpack_copy_delivery_unverified">تعذر التحقق من تسليم &quot;%1$s&quot; في المخزون.</string>
+    <string name="unpack_copy_no_copy_permission">لا يملك &quot;%1$s&quot; إذن النسخ.</string>
+    <string name="unpack_copy_no_permission">ليس لديك إذن لنسخ &quot;%1$s&quot; من هذا الكائن.</string>
+    <string name="unpack_copy_not_arrived_timeout">لم يصل &quot;%1$s&quot; إلى المخزون قبل انتهاء المهلة.</string>
     <plurals name="unpack_copying_to_inventory">
         <item quantity="zero">جارٍ نسخ %1$d عنصر إلى المخزون…</item>
         <item quantity="one">جارٍ نسخ عنصر واحد (%1$d) إلى المخزون…</item>
@@ -2332,6 +2336,13 @@
     <string name="world_minimap_altitude_below">أسفل (&#x2066;-%1$d&#x2069;م)</string>
     <string name="world_minimap_altitude_level">نفس المستوى</string>
     <string name="world_minimap_auto_center">توسيط تلقائي</string>
+    <string name="world_minimap_autopilot_active">الطيار الآلي نشط</string>
+    <string name="world_minimap_autopilot_announce_arrived">وصلت إلى %1$s</string>
+    <string name="world_minimap_autopilot_announce_following">جارٍ اتباع %1$s</string>
+    <string name="world_minimap_autopilot_announce_stopped">توقف الطيار الآلي</string>
+    <string name="world_minimap_autopilot_announce_walking_to">جارٍ المشي إلى %1$s</string>
+    <string name="world_minimap_autopilot_announce_walking_to_waypoint">جارٍ المشي إلى نقطة الطريق %1$s</string>
+    <string name="world_minimap_autopilot_announce_waypoint_ended">انتهت ملاحة نقطة الطريق</string>
     <string name="world_minimap_autopilot_waypoint_cd">نقطة طريق الطيار الآلي</string>
     <plurals name="world_minimap_blocked_count">
         <item quantity="zero">%1$d محظور</item>
@@ -2365,6 +2376,7 @@
     <string name="world_minimap_mark_color_purple">تمييز بالبنفسجي</string>
     <string name="world_minimap_mark_color_red">تمييز بالأحمر</string>
     <string name="world_minimap_mark_color_yellow">تمييز بالأصفر</string>
+    <string name="world_minimap_masked_resident_name">مقيم</string>
     <string name="world_minimap_menu_cd">خيارات الخريطة المصغّرة</string>
     <plurals name="world_minimap_nearby_avatars">
         <item quantity="zero">%1$d أفاتار قريب</item>
@@ -2378,6 +2390,8 @@
     <string name="world_minimap_north_up">الشمال للأعلى</string>
     <string name="world_minimap_north_up_short">ش↑</string>
     <string name="world_minimap_recenter">إعادة التوسيط</string>
+    <string name="world_minimap_relationship_blocked">محظور</string>
+    <string name="world_minimap_relationship_friend">صديق</string>
     <string name="world_minimap_resident_fallback">مقيم</string>
     <string name="world_minimap_ring_chat">حلقة الدردشة</string>
     <string name="world_minimap_ring_shout">حلقة الصياح</string>
@@ -2387,6 +2401,10 @@
     <string name="world_minimap_show_objects">إظهار الكائنات</string>
     <string name="world_minimap_show_parcels_for_sale">إظهار الأراضي المعروضة للبيع</string>
     <string name="world_minimap_show_property_lines">إظهار حدود الملكية</string>
+    <string name="world_minimap_state_camera_up">باتجاه الكاميرا</string>
+    <string name="world_minimap_state_north_up">الشمال في الأعلى</string>
+    <string name="world_minimap_state_with_waypoint">%1$s، نقطة طريق %2$s</string>
+    <string name="world_minimap_state_with_waypoint_active">%1$s، نقطة الطريق نشطة</string>
     <string name="world_minimap_stop_autopilot_cd">إيقاف الطيار الآلي</string>
     <string name="world_minimap_stop_tracking">إيقاف التتبع</string>
     <string name="world_minimap_track">تتبع</string>

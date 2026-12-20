@@ -456,6 +456,10 @@
         <item quantity="many">Se copiaron %1$d objetos en \"%2$s\".</item>
         <item quantity="other">Se copiaron %1$d objetos en \"%2$s\".</item>
     </plurals>
+    <string name="unpack_copy_delivery_unverified">No se pudo verificar la entrega de &quot;%1$s&quot; en el inventario.</string>
+    <string name="unpack_copy_no_copy_permission">&quot;%1$s&quot; no tiene permiso de copia.</string>
+    <string name="unpack_copy_no_permission">No tienes permiso para copiar &quot;%1$s&quot; de este objeto.</string>
+    <string name="unpack_copy_not_arrived_timeout">&quot;%1$s&quot; no llegó al inventario antes de que venciera el plazo.</string>
     <plurals name="unpack_copying_to_inventory">
         <item quantity="one">Copiando %1$d objeto al inventario…</item>
         <item quantity="many">Copiando %1$d objetos al inventario…</item>
@@ -2137,6 +2141,13 @@
     <string name="world_minimap_altitude_below">Abajo (-%1$dm)</string>
     <string name="world_minimap_altitude_level">Mismo nivel</string>
     <string name="world_minimap_auto_center">Centrado automático</string>
+    <string name="world_minimap_autopilot_active">Piloto automático activo</string>
+    <string name="world_minimap_autopilot_announce_arrived">Llegaste a %1$s</string>
+    <string name="world_minimap_autopilot_announce_following">Siguiendo a %1$s</string>
+    <string name="world_minimap_autopilot_announce_stopped">Piloto automático detenido</string>
+    <string name="world_minimap_autopilot_announce_walking_to">Caminando hacia %1$s</string>
+    <string name="world_minimap_autopilot_announce_walking_to_waypoint">Caminando hacia el punto de ruta %1$s</string>
+    <string name="world_minimap_autopilot_announce_waypoint_ended">Navegación al punto de ruta finalizada</string>
     <string name="world_minimap_autopilot_waypoint_cd">Punto de ruta del piloto automático</string>
     <plurals name="world_minimap_blocked_count">
         <item quantity="one">%1$d bloqueado</item>
@@ -2164,6 +2175,7 @@
     <string name="world_minimap_mark_color_purple">Marcar en morado</string>
     <string name="world_minimap_mark_color_red">Marcar en rojo</string>
     <string name="world_minimap_mark_color_yellow">Marcar en amarillo</string>
+    <string name="world_minimap_masked_resident_name">Un residente</string>
     <string name="world_minimap_menu_cd">Opciones del minimapa</string>
     <plurals name="world_minimap_nearby_avatars">
         <item quantity="one">%1$d avatar cercano</item>
@@ -2174,6 +2186,8 @@
     <string name="world_minimap_north_up">Norte arriba</string>
     <string name="world_minimap_north_up_short">N↑</string>
     <string name="world_minimap_recenter">Volver a centrar</string>
+    <string name="world_minimap_relationship_blocked">Bloqueado</string>
+    <string name="world_minimap_relationship_friend">Amigo</string>
     <string name="world_minimap_resident_fallback">Residente</string>
     <string name="world_minimap_ring_chat">Anillo de chat</string>
     <string name="world_minimap_ring_shout">Anillo de grito</string>
@@ -2183,6 +2197,10 @@
     <string name="world_minimap_show_objects">Mostrar objetos</string>
     <string name="world_minimap_show_parcels_for_sale">Mostrar parcelas en venta</string>
     <string name="world_minimap_show_property_lines">Mostrar líneas de propiedad</string>
+    <string name="world_minimap_state_camera_up">Cámara arriba</string>
+    <string name="world_minimap_state_north_up">Norte arriba</string>
+    <string name="world_minimap_state_with_waypoint">%1$s, punto de ruta %2$s</string>
+    <string name="world_minimap_state_with_waypoint_active">%1$s, punto de ruta activo</string>
     <string name="world_minimap_stop_autopilot_cd">Detener piloto automático</string>
     <string name="world_minimap_stop_tracking">Dejar de rastrear</string>
     <string name="world_minimap_track">Rastrear</string>

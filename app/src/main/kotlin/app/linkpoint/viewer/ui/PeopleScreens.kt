@@ -167,6 +167,7 @@ import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.TransitionPoliteAnnouncer
 import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.audioCombinedClickable
+import app.linkpoint.viewer.ui.components.autoPilotAnnouncementLabels
 import app.linkpoint.viewer.ui.components.linkpointFocusable
 import app.linkpoint.viewer.ui.components.rememberFrozenOrderList
 import app.linkpoint.viewer.ui.components.rememberReducedMotionEnabled
@@ -774,7 +775,10 @@ fun AutoPilotStatusBanner(
 ) {
     val tracker = remember { AutoPilotAnnouncementTracker() }
     var liveAnnouncement by remember { mutableStateOf("") }
-    val snapshot = AutoPilotAnnouncementHelper.snapshotForAutoPilot(autoPilot)
+    val snapshot = AutoPilotAnnouncementHelper.snapshotForAutoPilot(
+        autoPilot,
+        autoPilotAnnouncementLabels(),
+    )
     LaunchedEffect(snapshot.key) {
         tracker.onTransition(snapshot)?.let { liveAnnouncement = it }
     }

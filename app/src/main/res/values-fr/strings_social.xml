@@ -422,6 +422,44 @@
     <string name="social_calendar_error_start_format" tools:ignore="TypographyDashes">Utilisez le format 2026-11-05 19:30.</string>
     <string name="social_calendar_error_title_required">Saisissez un titre d\'événement.</string>
     <string name="social_chat_accept">Accepter</string>
+    <string name="social_chat_announce_incoming_conference_message_from">Message de conférence entrant de %1$s : %2$s</string>
+    <string name="social_chat_announce_incoming_from">Entrant de %1$s : %2$s</string>
+    <string name="social_chat_announce_incoming_group_message_from">Message de groupe entrant de %1$s : %2$s</string>
+    <string name="social_chat_announce_incoming_in_from">Entrant dans %1$s de %2$s : %3$s</string>
+    <string name="social_chat_announce_incoming_message_from">Message entrant de %1$s : %2$s</string>
+    <string name="social_chat_announce_incoming_sender">Entrant</string>
+    <plurals name="social_chat_announce_new_conference_messages_latest">
+        <item quantity="one">%1$d nouveau message de conférence. Dernier de %2$s : %3$s</item>
+        <item quantity="many">%1$d nouveaux messages de conférence. Dernier de %2$s : %3$s</item>
+        <item quantity="other">%1$d nouveaux messages de conférence. Dernier de %2$s : %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_conference_messages_latest_in">
+        <item quantity="one">%1$d nouveau message de conférence. Dernier dans %2$s de %3$s : %4$s</item>
+        <item quantity="many">%1$d nouveaux messages de conférence. Dernier dans %2$s de %3$s : %4$s</item>
+        <item quantity="other">%1$d nouveaux messages de conférence. Dernier dans %2$s de %3$s : %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest">
+        <item quantity="one">%1$d nouveau message de groupe. Dernier de %2$s : %3$s</item>
+        <item quantity="many">%1$d nouveaux messages de groupe. Dernier de %2$s : %3$s</item>
+        <item quantity="other">%1$d nouveaux messages de groupe. Dernier de %2$s : %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest_in">
+        <item quantity="one">%1$d nouveau message de groupe. Dernier dans %2$s de %3$s : %4$s</item>
+        <item quantity="many">%1$d nouveaux messages de groupe. Dernier dans %2$s de %3$s : %4$s</item>
+        <item quantity="other">%1$d nouveaux messages de groupe. Dernier dans %2$s de %3$s : %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_messages_latest">
+        <item quantity="one">%1$d nouveau message. Dernier de %2$s : %3$s</item>
+        <item quantity="many">%1$d nouveaux messages. Dernier de %2$s : %3$s</item>
+        <item quantity="other">%1$d nouveaux messages. Dernier de %2$s : %3$s</item>
+    </plurals>
+    <string name="social_chat_announce_row_announcement">%1$s, %2$s : %3$s</string>
+    <string name="social_chat_announce_sender_header">%1$s : %2$s</string>
+    <string name="social_chat_announce_shouts_body">(crie) %1$s</string>
+    <string name="social_chat_announce_system_notice">Avis système : %1$s</string>
+    <string name="social_chat_announce_unknown_sender">Inconnu</string>
+    <string name="social_chat_announce_whispers_body">(chuchote) %1$s</string>
+    <string name="social_chat_announce_you_sender">Vous</string>
     <string name="social_chat_auto_replace_banner_summary">Développé « %1$s » → « %2$s »</string>
     <string name="social_chat_auto_replace_undo">Annuler</string>
     <string name="social_chat_auto_translate_cd">Traduire automatiquement les messages entrants</string>
@@ -1260,6 +1298,8 @@
     <string name="social_recent_time_just_now">À l\u0027instant</string>
     <string name="social_recent_time_minutes_ago">il y a %1$d min</string>
     <string name="social_resident_loading">Chargement du résident…</string>
+    <string name="social_resident_source_directory_offline">Annuaire · Hors ligne</string>
+    <string name="social_resident_source_directory_online">Annuaire · En ligne</string>
     <plurals name="social_rlva_audit_panel_subtitle_active">
         <item quantity="one">%1$d restriction active</item>
         <item quantity="many">%1$d restrictions actives</item>

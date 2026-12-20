@@ -46,6 +46,9 @@
     <string name="dest_grid_console_empty_query_no_match">Nessun registro nel buffer corrisponde a \"%1$s\".</string>
     <string name="dest_grid_console_errors_count">ERRORI: %1$d</string>
     <string name="dest_grid_console_errors_empty">Nessun errore di telemetria registrato.</string>
+    <string name="dest_grid_console_export_create_failed">MediaStore ha rifiutato di creare %1$s in Download.</string>
+    <string name="dest_grid_console_export_open_failed">Impossibile aprire il flusso di output Download per %1$s.</string>
+    <string name="dest_grid_console_export_unknown_error">Errore sconosciuto</string>
     <string name="dest_grid_console_filter_label">Filtra registri di telemetria</string>
     <string name="dest_grid_console_info_count">INFO: %1$d</string>
     <string name="dest_grid_console_pause">PAUSA</string>
@@ -900,6 +903,10 @@ Scala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_dest_account_create_failed">Impossibile creare l\'account: %1$s</string>
     <string name="shell_dest_account_saved">Account locale %1$s salvato.</string>
     <string name="shell_dest_invalid_input">input non valido</string>
+    <string name="shell_dest_local_grid_failed">Non riuscito (%1$s)</string>
+    <string name="shell_dest_local_grid_running">In esecuzione (%1$s)</string>
+    <string name="shell_dest_local_grid_starting">Avvio in corso</string>
+    <string name="shell_dest_local_grid_stopped">Arrestato</string>
     <string name="shell_dest_oar_export_failed">Esportazione OAR non riuscita: %1$s</string>
     <plurals name="shell_dest_oar_exported">
         <item quantity="one">Esportato %1$d prim (%2$s).</item>
@@ -1125,6 +1132,9 @@ Scala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_logs_cleared">Log salvati cancellati.</string>
     <string name="shell_logs_share_failed">Condivisione non riuscita: %1$s</string>
     <string name="shell_logs_share_unavailable">Condivisione non disponibile su questo dispositivo.</string>
+    <string name="shell_master_audio_mute_label">Disattiva audio del mondo</string>
+    <string name="shell_master_audio_mute_state_muted">Audio disattivato</string>
+    <string name="shell_master_audio_mute_state_unmuted">Audio attivo</string>
     <string name="shell_mcp_agent_safety_kill_switch">Sicurezza agenti e arresto di emergenza</string>
     <string name="shell_mcp_allowlisted_host_active">Host consentito attivo: %1$s</string>
     <string name="shell_mcp_emergency_kill_switch_engaged">Arresto di emergenza attivato</string>

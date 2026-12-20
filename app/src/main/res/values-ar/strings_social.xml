@@ -479,6 +479,59 @@
     <string name="social_calendar_error_start_format" tools:ignore="TypographyDashes">استخدم التنسيق 2026-11-05 19:30.</string>
     <string name="social_calendar_error_title_required">أدخل عنواناً للحدث.</string>
     <string name="social_chat_accept">قبول</string>
+    <string name="social_chat_announce_incoming_conference_message_from">رسالة مؤتمر واردة من %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_from">وارد من %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_group_message_from">رسالة مجموعة واردة من %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_in_from">وارد في %1$s من %2$s: %3$s</string>
+    <string name="social_chat_announce_incoming_message_from">رسالة واردة من %1$s: %2$s</string>
+    <string name="social_chat_announce_incoming_sender">وارد</string>
+    <plurals name="social_chat_announce_new_conference_messages_latest">
+        <item quantity="zero">%1$d رسالة مؤتمر جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="one">%1$d رسالة مؤتمر جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="two">%1$d رسالتا مؤتمر جديدتان. الأحدث من %2$s: %3$s</item>
+        <item quantity="few">%1$d رسائل مؤتمر جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="many">%1$d رسالة مؤتمر جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="other">%1$d رسالة مؤتمر جديدة. الأحدث من %2$s: %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_conference_messages_latest_in">
+        <item quantity="zero">%1$d رسالة مؤتمر جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="one">%1$d رسالة مؤتمر جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="two">%1$d رسالتا مؤتمر جديدتان. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="few">%1$d رسائل مؤتمر جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="many">%1$d رسالة مؤتمر جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="other">%1$d رسالة مؤتمر جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest">
+        <item quantity="zero">%1$d رسالة مجموعة جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="one">%1$d رسالة مجموعة جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="two">%1$d رسالتا مجموعة جديدتان. الأحدث من %2$s: %3$s</item>
+        <item quantity="few">%1$d رسائل مجموعة جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="many">%1$d رسالة مجموعة جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="other">%1$d رسالة مجموعة جديدة. الأحدث من %2$s: %3$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_group_messages_latest_in">
+        <item quantity="zero">%1$d رسالة مجموعة جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="one">%1$d رسالة مجموعة جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="two">%1$d رسالتا مجموعة جديدتان. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="few">%1$d رسائل مجموعة جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="many">%1$d رسالة مجموعة جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+        <item quantity="other">%1$d رسالة مجموعة جديدة. الأحدث في %2$s من %3$s: %4$s</item>
+    </plurals>
+    <plurals name="social_chat_announce_new_messages_latest">
+        <item quantity="zero">%1$d رسالة جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="one">%1$d رسالة جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="two">%1$d رسالتان جديدتان. الأحدث من %2$s: %3$s</item>
+        <item quantity="few">%1$d رسائل جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="many">%1$d رسالة جديدة. الأحدث من %2$s: %3$s</item>
+        <item quantity="other">%1$d رسالة جديدة. الأحدث من %2$s: %3$s</item>
+    </plurals>
+    <string name="social_chat_announce_row_announcement">%1$s، %2$s: %3$s</string>
+    <string name="social_chat_announce_sender_header">%1$s، %2$s</string>
+    <string name="social_chat_announce_shouts_body">(يصرخ) %1$s</string>
+    <string name="social_chat_announce_system_notice">إشعار النظام: %1$s</string>
+    <string name="social_chat_announce_unknown_sender">غير معروف</string>
+    <string name="social_chat_announce_whispers_body">(يهمس) %1$s</string>
+    <string name="social_chat_announce_you_sender">أنت</string>
     <string name="social_chat_auto_replace_banner_summary">تم التوسيع «%1$s» ← «%2$s»</string>
     <string name="social_chat_auto_replace_undo">تراجع</string>
     <string name="social_chat_auto_translate_cd">ترجمة الرسائل الواردة تلقائيًا</string>
@@ -1401,6 +1454,8 @@
     <string name="social_recent_time_just_now">الآن</string>
     <string name="social_recent_time_minutes_ago">منذ %1$d د</string>
     <string name="social_resident_loading">جارٍ تحميل المقيم…</string>
+    <string name="social_resident_source_directory_offline">الدليل · غير متصل</string>
+    <string name="social_resident_source_directory_online">الدليل · متصل</string>
     <plurals name="social_rlva_audit_panel_subtitle_active">
         <item quantity="zero">لا توجد قيود نشطة (%1$d)</item>
         <item quantity="one">قيد واحد نشط (%1$d)</item>
