@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -74,6 +75,12 @@ val LocalLinkpoint = staticCompositionLocalOf {
 }
 
 val LocalLinkpointLayout = staticCompositionLocalOf { LayoutPacks.DEFAULT }
+
+/** Active Material 3 [ColorScheme] mirrored for `CompositionLocalConsumerModifierNode` readers. */
+internal val LocalLinkpointColorScheme = staticCompositionLocalOf<ColorScheme> { darkColorScheme() }
+
+/** Active Material 3 [Shapes] mirrored for `CompositionLocalConsumerModifierNode` readers. */
+internal val LocalLinkpointShapes = staticCompositionLocalOf<Shapes> { LayoutPacks.shapesFor(LayoutPacks.DEFAULT) }
 
 /** Semantic resolved look tokens for the active palette × layout pack, memoized per pair. */
 val LocalLinkpointLook = staticCompositionLocalOf { LookResolver.default() }
@@ -148,7 +155,9 @@ fun ColorScheme.opaqueContainerColors(tone: ContainerTone): ContrastSafeContaine
  * Returns a subtle translucent container tint capped at [MAX_SUBTLE_CONTAINER_TINT_ALPHA] (`0.22f`)
  * and verified via Porter-Duff SrcOver compositing over both [ColorScheme.surface] and
  * [ColorScheme.surfaceContainerHigh] to maintain >= 4.5:1 WCAG 2.1 AA contrast against
- * [ColorScheme.onSurface], [ColorScheme.onSurfaceVariant], and [ColorScheme.primary].
+ * [ColorScheme.onSurface], [ColorScheme.onSurfaceVariant], [ColorScheme.primary], and the
+ * tone-matching accent foreground ([ColorScheme.secondary], [ColorScheme.tertiary], or
+ * [ColorScheme.error]).
  */
 fun ColorScheme.subtleContainerTint(
     tone: ContainerTone,
@@ -164,7 +173,12 @@ fun ColorScheme.subtleContainerTint(
     if (cappedAlpha <= 0f) return baseContainer.copy(alpha = 0f)
 
     val backdrops = listOf(surface, surfaceContainerHigh)
-    val foregrounds = listOf(onSurface, onSurfaceVariant, primary)
+    val foregrounds = when (tone) {
+        ContainerTone.PRIMARY -> listOf(onSurface, onSurfaceVariant, primary)
+        ContainerTone.SECONDARY -> listOf(onSurface, onSurfaceVariant, primary, secondary)
+        ContainerTone.TERTIARY -> listOf(onSurface, onSurfaceVariant, primary, tertiary)
+        ContainerTone.ERROR -> listOf(onSurface, onSurfaceVariant, primary, error)
+    }
     fun meetsAa(candidateAlpha: Float): Boolean {
         val tint = baseContainer.copy(alpha = candidateAlpha)
         for (bg in backdrops) {
@@ -189,6 +203,105 @@ fun ColorScheme.subtleContainerTint(
         if (meetsAa(mid)) lo = mid else hi = mid
     }
     return baseContainer.copy(alpha = lo)
+}
+
+/**
+ * Default target translucent alpha for inactive inline transcript search highlights.
+ * Clamped downward per palette via [ColorScheme.searchHighlightColors] so both
+ * [ColorScheme.onSurface] and [ColorScheme.onSurfaceVariant] text maintain >= 4.5:1 WCAG 2.1 AA
+ * contrast across all four chat surfaces.
+ */
+const val DEFAULT_SEARCH_HIGHLIGHT_INACTIVE_ALPHA: Float = 0.25f
+
+/**
+ * Minimum translucent alpha that still produces a visually discernible inactive search highlight
+ * before falling back to an opaque contrast-verified container/content pair.
+ */
+const val MIN_VISIBLE_SEARCH_HIGHLIGHT_ALPHA: Float = 0.08f
+
+/**
+ * Contrast-verified color tokens for inline transcript search highlights.
+ *
+ * For inactive matches, [inactiveBackground] is normally a translucent tint derived from
+ * [ColorScheme.secondary] with [inactiveForeground] set to [Color.Unspecified] so host text
+ * colors (`onSurface`, `onSurfaceVariant`, or inline link color) stay intact at >= 4.5:1 WCAG 2.1 AA
+ * contrast over `surface`, `surfaceContainerLow`, `surfaceContainer`, and `surfaceContainerHigh`.
+ * When no visible translucent alpha meets 4.5:1, [inactiveBackground] and [inactiveForeground]
+ * fall back to an opaque contrast-verified pair (`secondaryContainer` / `onSecondaryContainer`).
+ */
+@Immutable
+data class SearchHighlightColors(
+    val inactiveBackground: Color,
+    val inactiveForeground: Color,
+    val activeBackground: Color,
+    val activeForeground: Color,
+)
+
+/**
+ * Resolves pure-Kotlin WCAG 2.1 AA contrast-verified active and inactive inline search highlight
+ * colors across [ColorScheme.surface], [ColorScheme.surfaceContainerLow],
+ * [ColorScheme.surfaceContainer], and [ColorScheme.surfaceContainerHigh].
+ */
+fun ColorScheme.searchHighlightColors(
+    targetInactiveAlpha: Float = DEFAULT_SEARCH_HIGHLIGHT_INACTIVE_ALPHA,
+): SearchHighlightColors {
+    val activeBg = secondary.copy(alpha = 1f)
+    val activeFg = if (ColorContrast.contrastRatio(onSecondary, activeBg) >= ColorContrast.WCAG_AA_TEXT) {
+        onSecondary.copy(alpha = 1f)
+    } else {
+        ColorContrast.bestOnColor(activeBg, onSecondary, onSurface, ColorContrast.WCAG_AA_TEXT)
+    }
+
+    val cappedAlpha = targetInactiveAlpha.coerceIn(0f, DEFAULT_SEARCH_HIGHLIGHT_INACTIVE_ALPHA)
+    val backdrops = listOf(surface, surfaceContainerLow, surfaceContainer, surfaceContainerHigh)
+    val foregrounds = listOf(onSurface, onSurfaceVariant)
+
+    fun meetsAa(candidateAlpha: Float): Boolean {
+        val tint = activeBg.copy(alpha = candidateAlpha)
+        for (bg in backdrops) {
+            val composited = ColorContrast.compositeOver(tint, bg)
+            for (fg in foregrounds) {
+                if (ColorContrast.contrastRatio(fg, composited) < ColorContrast.WCAG_AA_TEXT) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    val resolvedAlpha = when {
+        cappedAlpha <= 0f -> 0f
+
+        meetsAa(cappedAlpha) -> cappedAlpha
+
+        else -> {
+            var lo = 0f
+            var hi = cappedAlpha
+            repeat(10) {
+                val mid = (lo + hi) * 0.5f
+                if (meetsAa(mid)) lo = mid else hi = mid
+            }
+            lo
+        }
+    }
+
+    val candidateTint = activeBg.copy(alpha = resolvedAlpha)
+    return if (candidateTint.alpha >= MIN_VISIBLE_SEARCH_HIGHLIGHT_ALPHA && meetsAa(candidateTint.alpha)) {
+        SearchHighlightColors(
+            inactiveBackground = candidateTint,
+            inactiveForeground = Color.Unspecified,
+            activeBackground = activeBg,
+            activeForeground = activeFg,
+        )
+    } else {
+        val fallback = opaqueContainerColors(ContainerTone.SECONDARY)
+        SearchHighlightColors(
+            inactiveBackground = fallback.container,
+            inactiveForeground = fallback.content,
+            activeBackground = activeBg,
+            activeForeground = activeFg,
+        )
+    }
 }
 
 /**
@@ -747,6 +860,8 @@ fun LinkpointTheme(
 
     CompositionLocalProvider(
         LocalLinkpoint provides extra,
+        LocalLinkpointColorScheme provides scheme,
+        LocalLinkpointShapes provides shapes,
         LocalLinkpointLayout provides layout,
         LocalLinkpointLook provides resolvedLook,
         LocalLinkpointMotion provides resolvedMotion,

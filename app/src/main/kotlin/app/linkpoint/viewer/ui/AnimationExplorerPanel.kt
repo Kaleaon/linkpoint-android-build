@@ -2,7 +2,6 @@ package app.linkpoint.viewer.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +56,7 @@ import app.linkpoint.viewer.ui.components.ThemedSegmentedSubViewBar
 import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.ThemedToolPanelCollapseButton
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import kotlinx.coroutines.CancellationException
 
@@ -457,17 +457,18 @@ private fun AnimationExplorerRowItem(
 
     val rowBg = if (expanded) cs.surfaceContainerHigh.copy(alpha = 0.5f) else Color.Transparent
 
+    val density = look.densityTokens
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(rowBg)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = density.cardPadding, vertical = density.rowVerticalPadding),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
@@ -475,7 +476,7 @@ private fun AnimationExplorerRowItem(
                     .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)
                     .clip(look.buttonShape)
-                    .clickable(
+                    .audioClickable(
                         role = Role.Button,
                         onClickLabel = if (expanded) collapseDetailsLabel else expandDetailsLabel,
                         onClick = onToggleExpand,
