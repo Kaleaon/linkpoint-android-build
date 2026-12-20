@@ -24,6 +24,7 @@ import app.linkpoint.viewer.world.shared.AdaptiveFrameGovernor
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Anti-aliasing mode for Filament's 3D viewport (`View.antiAliasing`,
@@ -680,14 +681,21 @@ object WorldRenderOptimization {
     }
 
     /**
-     * Resolve Filament `ColorGrading.Builder` LUT precision and Display P3 wide-color-gamut output.
+     * Resolve Filament `ColorGrading.Builder` LUT precision, output color space, and temporal
+     * dithering policy.
      *
-     * - Falls back to [ColorGradingLutQuality.MEDIUM] and [DisplayOutputColorSpace.SRGB] whenever
-     *   in-app Battery Saver, OS Power Save mode, or thermal throttling / headroom pressure is active.
+     * - Falls back to [ColorGradingLutQuality.MEDIUM] and disables temporal dithering whenever
+     *   in-app Battery Saver, OS Power Save mode, constrained hardware tier, or thermal throttling /
+     *   headroom pressure is active.
      * - Otherwise upgrades LUT precision to [ColorGradingLutQuality.ULTRA] when Phototools grading
-     *   is active or [ColorGradingLutQuality.HIGH] for normal EEP/world rendering, and enables
-     *   [DisplayOutputColorSpace.DISPLAY_P3] when the display reports `Display.isWideColorGamut`.
+     *   is active or [ColorGradingLutQuality.HIGH] for normal EEP/world rendering, with temporal
+     *   dithering enabled.
+     * - Always resolves [DisplayOutputColorSpace.SRGB] and `wideColorGamutEnabled = false` on
+     *   Filament 1.82.0 because Filament's `ColorGrading` always outputs `Rec709-sRGB-D65` and does
+     *   not expose native Display P3 output in its Android bindings. Keeping [displayWideColorGamut]
+     *   and [DisplayOutputColorSpace.DISPLAY_P3] lets future Filament versions re-enable P3 cleanly.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun resolveColorGradingOutputProfile(
         phototoolsGradingActive: Boolean,
         displayWideColorGamut: Boolean,
@@ -716,15 +724,10 @@ object WorldRenderOptimization {
         } else {
             ColorGradingLutQuality.HIGH
         }
-        val outputColorSpace = if (displayWideColorGamut) {
-            DisplayOutputColorSpace.DISPLAY_P3
-        } else {
-            DisplayOutputColorSpace.SRGB
-        }
         return ColorGradingOutputProfile(
             lutQuality = lutQuality,
-            outputColorSpace = outputColorSpace,
-            wideColorGamutEnabled = displayWideColorGamut,
+            outputColorSpace = DisplayOutputColorSpace.SRGB,
+            wideColorGamutEnabled = false,
             temporalDitheringEnabled = true,
         )
     }
@@ -758,6 +761,7 @@ object WorldRenderOptimization {
     const val MIN_DRAWN_OBJECTS = 300
     const val MAX_DRAWN_OBJECTS = 2500
     const val DEFAULT_DRAWN_OBJECTS = 1000
+    const val MIN_EFFECTIVE_DRAWN_OBJECTS_FLOOR = 150
 
     const val MIN_LOD_FACTOR = 0.5f
     const val MAX_LOD_FACTOR = 4.0f
@@ -992,7 +996,16 @@ object WorldRenderOptimization {
             !postProcessingSupported
         val clampedPresetLevel = presetLevel.coerceIn(0, GraphicsPreset.ULTRA.level)
         val effectiveSsao = if (throttled) SsaoQuality.OFF else ssaoQuality
-        val effectiveSsr = !throttled && ssrEnabled && dynamicSkyIbl
+        val ssrPlan = FilamentRenderPolicy.resolveSsrQuality(
+            presetLevel = clampedPresetLevel,
+            ssrRequested = ssrEnabled && postProcessingSupported,
+            dynamicSkyIbl = dynamicSkyIbl,
+            batterySaver = batterySaverEnabled,
+            gpuOverloaded = gpuOverloaded,
+            thermalThrottling = thermalThrottling,
+            deviceTier = deviceTier,
+        )
+        val effectiveSsr = ssrPlan.enabled
 
         val hdrColorBufferQuality = if (
             !throttled &&
@@ -1085,11 +1098,11 @@ object WorldRenderOptimization {
             ssaoRadius = ssaoRadius,
             ssaoIntensity = ssaoIntensity,
             ssaoBilateralThreshold = ssaoBilateralThreshold,
-            ssrEnabled = effectiveSsr,
-            ssrThickness = 0.10f,
-            ssrBias = 0.01f,
-            ssrMaxDistance = 3.0f,
-            ssrStride = 2.0f,
+            ssrEnabled = ssrPlan.enabled,
+            ssrThickness = ssrPlan.thickness,
+            ssrBias = ssrPlan.bias,
+            ssrMaxDistance = ssrPlan.maxDistance,
+            ssrStride = ssrPlan.stride,
             requiresPostProcessing = requiresPost,
             taaUpscalingEnabled = taaUpscalingEnabled,
             taaUpscalingFactor = taaUpscalingFactor,
@@ -1165,6 +1178,22 @@ object WorldRenderOptimization {
     }
 
     fun clampMaxObjects(count: Int): Int = count.coerceIn(MIN_DRAWN_OBJECTS, MAX_DRAWN_OBJECTS)
+
+    /**
+     * Apply a governor [drawnObjectsScale] to the user's configured [userMaxDrawnObjects]
+     * without mutating the saved preference, clamping above [MIN_EFFECTIVE_DRAWN_OBJECTS_FLOOR]
+     * (150) so nearby avatars and foreground geometry remain visible under load.
+     */
+    fun resolveEffectiveMaxDrawnObjects(
+        userMaxDrawnObjects: Int,
+        drawnObjectsScale: Float,
+    ): Int {
+        val clampedUser = clampMaxObjects(userMaxDrawnObjects)
+        val safeScale = if (drawnObjectsScale.isNaN()) 1.0f else drawnObjectsScale.coerceIn(0.1f, 1.0f)
+        if (safeScale >= 0.999f) return clampedUser
+        val floor = minOf(clampedUser, MIN_EFFECTIVE_DRAWN_OBJECTS_FLOOR)
+        return (clampedUser * safeScale).roundToInt().coerceAtLeast(floor)
+    }
 
     fun clampLodFactor(factor: Float): Float = factor.coerceIn(MIN_LOD_FACTOR, MAX_LOD_FACTOR)
 
@@ -1655,34 +1684,58 @@ object WorldRenderOptimization {
 
     /**
      * Whether lit translucent blending (`prim_lit_blend` / `prim_lit_blend_2pass`) is permitted
-     * under the current power, frame-budget, and device-tier policy. Falls back to unlit
-     * `prim_blend` when Battery Saver, [AdaptiveFrameGovernor.BudgetTier.CONSERVE], or a
-     * constrained [RenderTierPolicy] (`!tierPolicy.allowLitBlend`) is active.
+     * under the current power, frame-budget, device-tier, and material-readiness state. Falls
+     * back to unlit `prim_blend` when Battery Saver, [AdaptiveFrameGovernor.BudgetTier.CONSERVE],
+     * a constrained [RenderTierPolicy] (`!tierPolicy.allowLitBlend`), or an unloaded
+     * `prim_lit_blend` material (`!primLitBlendReady`) is active.
      */
     fun isLitBlendAllowed(
         batterySaverActive: Boolean,
         budgetTier: AdaptiveFrameGovernor.BudgetTier,
         tierPolicy: RenderTierPolicy = RenderTierPolicy.STANDARD,
+        primLitBlendReady: Boolean = true,
     ): Boolean = !batterySaverActive &&
         budgetTier != AdaptiveFrameGovernor.BudgetTier.CONSERVE &&
-        tierPolicy.allowLitBlend
+        tierPolicy.allowLitBlend &&
+        primLitBlendReady
 
     /**
      * Whether two-pass double-sided blending (`prim_lit_blend_2pass` / `prim_blend_2pass`) is
-     * permitted under the current power, frame-budget, device-tier, and thermal-pressure policy.
-     * Falls back to single-pass blend materials when Battery Saver,
-     * [AdaptiveFrameGovernor.BudgetTier.CONSERVE], `!tierPolicy.allowTwoPassBlend`, or
-     * elevated/throttling [thermalPressure] is active.
+     * permitted under the current power, frame-budget, device-tier, thermal-pressure, and
+     * material-readiness state. Falls back to single-pass blend materials when Battery Saver,
+     * [AdaptiveFrameGovernor.BudgetTier.CONSERVE], `!tierPolicy.allowTwoPassBlend`, elevated or
+     * throttling [thermalPressure], or a required unloaded two-pass blend material
+     * (`!primBlend2PassReady`, or `litBlendAllowed && !primLitBlend2PassReady`) is active.
      */
     fun isTwoPassBlendAllowed(
         batterySaverActive: Boolean,
         budgetTier: AdaptiveFrameGovernor.BudgetTier,
         tierPolicy: RenderTierPolicy = RenderTierPolicy.STANDARD,
         thermalPressure: ThermalPressure = ThermalPressure.NONE,
+        primBlend2PassReady: Boolean = true,
+        primLitBlend2PassReady: Boolean = true,
+        litBlendAllowed: Boolean = true,
     ): Boolean = !batterySaverActive &&
         budgetTier != AdaptiveFrameGovernor.BudgetTier.CONSERVE &&
         tierPolicy.allowTwoPassBlend &&
-        thermalPressure == ThermalPressure.NONE
+        thermalPressure == ThermalPressure.NONE &&
+        primBlend2PassReady &&
+        (!litBlendAllowed || primLitBlend2PassReady)
+
+    /**
+     * Whether attaching the optional or tier-deferred material [materialName] via
+     * `WorldRenderer.attachOptionalMaterial` must trigger `forceSync = true` so existing
+     * scene faces re-evaluate their shader binding on the next sync pass.
+     */
+    fun shouldForceSyncOnOptionalMaterialAttach(materialName: String): Boolean = when (materialName) {
+        RenderTierPolicy.MATERIAL_PRIM_MIRROR,
+        RenderTierPolicy.MATERIAL_PRIM_BLEND_2PASS,
+        RenderTierPolicy.MATERIAL_PRIM_LIT_BLEND,
+        RenderTierPolicy.MATERIAL_PRIM_LIT_BLEND_2PASS,
+        -> true
+
+        else -> false
+    }
 
     /**
      * Whether [path] is a Filament alpha-blended shader path, including two-pass double-sided

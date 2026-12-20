@@ -126,6 +126,7 @@
     <string name="event_action_remind_me">Me rappeler</string>
     <string name="event_action_reminder_set">Rappel actif</string>
     <string name="event_action_save_to_calendar">Enregistrer dans l’agenda</string>
+    <string name="event_error_share_failed">Impossible de partager l’événement du calendrier sur cet appareil.</string>
     <string name="event_planner_manual_form_title">Créer un événement manuel</string>
     <string name="event_planner_reminder_meta">%1$s · Alerte %2$d min avant</string>
     <string name="event_planner_upcoming_empty">Aucun rappel programmé. Ajoutez un rappel depuis la recherche ou une annonce de groupe.</string>
@@ -162,6 +163,8 @@
     <string name="experiences_allow_cd">Autoriser l\'Expérience %1$s</string>
     <string name="experiences_block">Bloquer</string>
     <string name="experiences_block_cd">Bloquer l\'Expérience %1$s</string>
+    <string name="experiences_clear_search">Effacer la recherche</string>
+    <string name="experiences_clear_search_cd">Effacer la recherche d’Expériences</string>
     <string name="experiences_detail_close_cd">Fermer les détails de l\'Expérience</string>
     <string name="experiences_detail_description_empty">Aucune description fournie par cette Expérience.</string>
     <string name="experiences_detail_maturity_label">Maturité : %1$s</string>
@@ -199,6 +202,8 @@
     <string name="experiences_search_label">Rechercher par nom, propriétaire ou UUID</string>
     <string name="experiences_unsupported_body">Cette grille n\'annonce ni AgentExperiences ni UpdateAgentExperiences. Les Expériences Second Life ne sont pas disponibles sur OpenSim et les grilles locales.</string>
     <string name="experiences_unsupported_title">Expériences non prises en charge sur cette grille</string>
+    <string name="experiences_view_allowed">Afficher les autorisées</string>
+    <string name="experiences_view_blocked">Afficher les bloquées</string>
     <string name="local_grid_error_no_lan_address">Aucune adresse Wi-Fi/LAN privée trouvée. Connectez-vous au Wi-Fi ou choisissez le mode appareil uniquement.</string>
     <string name="local_grid_error_no_network_interface">Aucune interface réseau disponible</string>
     <string name="local_grid_error_start_failed">Impossible de démarrer la région locale</string>
@@ -370,6 +375,7 @@
     <string name="offline_outbox_action_queue">Mettre en file</string>
     <string name="offline_outbox_action_retry">Réessayer</string>
     <string name="offline_outbox_action_save">Enregistrer</string>
+    <string name="offline_outbox_action_undo">Annuler</string>
     <string name="offline_outbox_banner_dismiss_cd">Fermer la bannière de la boîte d\'envoi</string>
     <string name="offline_outbox_banner_review">Vérifier</string>
     <plurals name="offline_outbox_banner_subtitle">
@@ -379,6 +385,9 @@
     </plurals>
     <string name="offline_outbox_banner_title">Boîte d\'envoi prête</string>
     <string name="offline_outbox_compose_notecard">Nouveau brouillon de note</string>
+    <string name="offline_outbox_discard_confirm_body">Cet élément en file sera définitivement supprimé de votre boîte d\'envoi hors ligne.</string>
+    <string name="offline_outbox_discard_confirm_title">Supprimer l\'élément en file ?</string>
+    <string name="offline_outbox_discarded_snackbar">Élément en file supprimé.</string>
     <string name="offline_outbox_empty">Aucune action en attente pour ce compte. Rédigez une note, mettez une réponse MI en file depuis l\'historique ou choisissez une tenue pour la prochaine connexion.</string>
     <string name="offline_outbox_empty_content">Saisissez du contenu avant d\'enregistrer.</string>
     <string name="offline_outbox_encryption_unavailable">Le chiffrement sécurisé Keystore est indisponible sur cet appareil. Les éléments hors ligne ne peuvent pas être enregistrés en clair.</string>
@@ -392,6 +401,7 @@
     <string name="offline_outbox_item_notecard_title">Note · %1$s</string>
     <string name="offline_outbox_item_outfit_add">Porter la tenue (ajouter)</string>
     <string name="offline_outbox_item_outfit_replace">Porter la tenue (remplacer)</string>
+    <string name="offline_outbox_more_title">Boîte d\'envoi hors ligne</string>
     <string name="offline_outbox_notecard_body_label">Contenu</string>
     <string name="offline_outbox_notecard_bytes_counter">%1$d / %2$d octets UTF-8</string>
     <string name="offline_outbox_notecard_desc_label">Description (facultatif)</string>
@@ -413,10 +423,52 @@
     <string name="offline_outbox_review_sync_all">Tout synchroniser (%1$d)</string>
     <string name="offline_outbox_review_sync_selected">Synchroniser la sélection (%1$d)</string>
     <string name="offline_outbox_review_syncing">Synchronisation…</string>
+    <string name="offline_outbox_select_item_cd">Sélectionner %1$s</string>
+    <string name="offline_outbox_select_item_fallback_cd">Sélectionner l\'élément en file d\'attente</string>
     <string name="offline_outbox_stale_badge">Plus de 24 h</string>
     <string name="offline_outbox_status_failed">Échec</string>
     <string name="offline_outbox_status_pending">En attente</string>
     <string name="offline_outbox_status_syncing">Synchronisation…</string>
+    <string name="offline_outbox_sync_error_generic">Échec de la synchronisation. Réessayez lorsque votre connexion sera stable.</string>
+    <string name="offline_outbox_sync_error_invalid_outfit_folder">Ce dossier de tenue n\'est plus valide.</string>
+    <string name="offline_outbox_sync_error_invalid_recipient">Ce message en file a un destinataire invalide.</string>
+    <string name="offline_outbox_sync_error_inventory_not_ready">L\'inventaire est encore en cours de chargement. Patientez et réessayez.</string>
+    <string name="offline_outbox_sync_error_network">Erreur réseau lors de la synchronisation. Vérifiez votre connexion et réessayez.</string>
+    <string name="offline_outbox_sync_error_not_connected">Non connecté à Second Life. Reconnectez-vous et réessayez.</string>
+    <string name="offline_outbox_sync_error_outfit_failed">Impossible de porter cette tenue pour le moment. Réessayez.</string>
+    <string name="offline_outbox_sync_error_outfit_mandatory_body_part">Impossible de retirer une partie du corps obligatoire sans remplacement.</string>
+    <string name="offline_outbox_sync_error_outfit_not_worn">Cet élément de tenue n\'est pas porté actuellement.</string>
+    <string name="offline_outbox_sync_error_outfit_rlva">Ce changement de tenue est actuellement restreint par RLVa.</string>
+    <string name="offline_outbox_sync_error_outfit_unsupported_item">Cette tenue contient un type d\'élément non pris en charge.</string>
+    <string name="offline_outbox_sync_error_timeout">Le simulateur n\'a pas répondu à temps. Appuyez sur Réessayer.</string>
+    <plurals name="offline_outbox_sync_notice_failed">
+        <item quantity="one">Échec de la synchronisation pour %1$d élément. Réessayez ou supprimez ci-dessous.</item>
+        <item quantity="many">Échec de la synchronisation pour %1$d éléments. Réessayez ou supprimez ci-dessous.</item>
+        <item quantity="other">Échec de la synchronisation pour %1$d éléments. Réessayez ou supprimez ci-dessous.</item>
+    </plurals>
+    <string name="offline_outbox_sync_notice_partial">%1$s ; %2$s</string>
+    <plurals name="offline_outbox_sync_notice_partial_failed">
+        <item quantity="one">%1$d a échoué et reste dans la boîte d\'envoi.</item>
+        <item quantity="many">%1$d ont échoué et restent dans la boîte d\'envoi.</item>
+        <item quantity="other">%1$d ont échoué et restent dans la boîte d\'envoi.</item>
+    </plurals>
+    <plurals name="offline_outbox_sync_notice_partial_synced">
+        <item quantity="one">%1$d élément synchronisé</item>
+        <item quantity="many">%1$d éléments synchronisés</item>
+        <item quantity="other">%1$d éléments synchronisés</item>
+    </plurals>
+    <plurals name="offline_outbox_sync_notice_succeeded">
+        <item quantity="one">%1$d élément en file synchronisé.</item>
+        <item quantity="many">%1$d éléments en file synchronisés.</item>
+        <item quantity="other">%1$d éléments en file synchronisés.</item>
+    </plurals>
+    <string name="parcel_action_about_region">À propos de la région</string>
+    <string name="parcel_action_landmark">Repère</string>
+    <string name="parcel_action_landmark_failed">Impossible d\'enregistrer le repère ici</string>
+    <string name="parcel_action_landmark_saved">Repère enregistré</string>
+    <string name="parcel_action_teleport_here">Téléporter ici</string>
+    <string name="parcel_action_teleport_started">Téléportation vers la parcelle…</string>
+    <string name="parcel_action_teleport_unavailable">Téléportation indisponible pour le moment</string>
     <string name="parcel_area_sqm_label">%1$s m2</string>
     <string name="parcel_audio_bar_allow_metered_cd">Autoriser l’audio de parcelle sur réseau facturé à l’usage</string>
     <string name="parcel_audio_bar_badge_buffering">CHARGEMENT</string>
@@ -439,6 +491,11 @@
     <string name="parcel_audio_play">Jouer</string>
     <string name="parcel_audio_stop">Arrête.</string>
     <string name="parcel_audio_volume_label">Volume de musique de parcelle</string>
+    <string name="parcel_prim_breakdown_group">Groupe</string>
+    <string name="parcel_prim_breakdown_others">Autres</string>
+    <string name="parcel_prim_breakdown_owner">Propriétaire</string>
+    <string name="parcel_prim_breakdown_temp">Temporaires</string>
+    <string name="parcel_prim_remaining_label">%1$s restants</string>
     <string name="parcel_prim_usage_label">Prims %1$s / %2$s</string>
     <string name="parcel_prim_usage_meter_cd">Utilisation des prims de la parcelle</string>
     <string name="privacy_shield_redacted_notification_body">Masqué tant que le Bouclier de confidentialité est actif</string>
@@ -507,6 +564,7 @@
     <string name="report_abuse_confirmation_note">Les rapports d\'abus ne sont soumis que lorsque vous appuyez sur Soumettre un rapport.</string>
     <string name="report_abuse_details_label">Détails</string>
     <string name="report_abuse_details_placeholder">Décrivez ce qui s\'est passé, y compris tout contexte pertinent</string>
+    <string name="report_abuse_error_submit_failed">Échec de l’envoi du signalement d’abus.</string>
     <string name="report_abuse_location_label">Région et coordonnées</string>
     <string name="report_abuse_object_label">Objet</string>
     <string name="report_abuse_offender_label">Abandon/propriétaire</string>
@@ -556,6 +614,11 @@
         <item quantity="many">Résolution des noms d\'objets %1$d…</item>
         <item quantity="other">Résolution des noms d\'objets %1$d…</item>
     </plurals>
+    <plurals name="shell_badge_unread_cd">
+        <item quantity="one">%1$d non lu</item>
+        <item quantity="many">%1$d non lus</item>
+        <item quantity="other">%1$d non lus</item>
+    </plurals>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">Un rapport d\'accident désinfecté est prêt. Envoyez-le au point d\'arrivée du rapport, aux problèmes GitHub, aux téléchargements ou aux inspections de détails.</string>
     <string name="shell_bug_report_all_count">Tous (%1$d)</string>
@@ -576,6 +639,7 @@
     <string name="shell_bug_report_auto_upload_title">Envoi automatique vers le serveur de journaux / rapports</string>
     <string name="shell_bug_report_bug_collector_https_endpoint">Point de terminaison HTTPS du collecteur de bugs</string>
     <string name="shell_bug_report_capabilities">Capacités (%1$s): %2$s</string>
+    <string name="shell_bug_report_capture_failed">Impossible de capturer le rapport de diagnostic.</string>
     <string name="shell_bug_report_captured_section">Rapports capturés (%1$d)</string>
     <string name="shell_bug_report_captured_test">Rapport de bogue de test anonymisé capturé.</string>
     <string name="shell_bug_report_capturing_and_sending">Capture et envoi…</string>
@@ -584,6 +648,11 @@
     <string name="shell_bug_report_clear_all">Tout effacer</string>
     <string name="shell_bug_report_clear_mobile_filamat_shader_cache">Effacer Mobile .filamat Shader Cache</string>
     <string name="shell_bug_report_clear_snapshot_cd">Effacer l’image de capture sélectionnée</string>
+    <plurals name="shell_bug_report_cleared_filamat_cache">
+        <item quantity="one">%1$d fichier .filamat mobile en cache effacé. Il sera recompilé au prochain chargement de la vue 3D.</item>
+        <item quantity="many">%1$d fichiers .filamat mobiles en cache effacés. Ils seront recompilés au prochain chargement de la vue 3D.</item>
+        <item quantity="other">%1$d fichiers .filamat mobiles en cache effacés. Ils seront recompilés au prochain chargement de la vue 3D.</item>
+    </plurals>
     <plurals name="shell_bug_report_cleared_undo">
         <item quantity="one">Rapport de saisie de %1$d effacé</item>
         <item quantity="many">Rapports saisis par %1$d effacés</item>
@@ -599,12 +668,17 @@
     <string name="shell_bug_report_copy_report_cd">Copier le rapport</string>
     <string name="shell_bug_report_could_not_create">Impossible de créer le rapport de bogue.</string>
     <string name="shell_bug_report_could_not_load_image">Impossible de charger l\'image sélectionnée.</string>
+    <string name="shell_bug_report_crash_announcement">Plantage détecté de la session précédente : %1$s</string>
     <string name="shell_bug_report_crash_banner_title">Plantage détecté — Envoyer un rapport de bug</string>
     <string name="shell_bug_report_custom_mat_shaders_compile_natively">Les shaders .mat personnalisés compilent nativement sur-appareil dans les binaires OpenGL ES .filamat mobiles et persistent dans le cache.</string>
     <string name="shell_bug_report_delete_report_cd">Supprimer le rapport</string>
+    <string name="shell_bug_report_detail_3d_scene_report">Rapport de scène 3D</string>
+    <string name="shell_bug_report_detail_stack_trace">Trace de pile</string>
     <string name="shell_bug_report_details">Détails</string>
     <string name="shell_bug_report_device_summary">Appareil : %1$s · Android %2$s · %3$s
 Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
+    <string name="shell_bug_report_diagnostic_test_message">Déclenché manuellement depuis Diagnostics pour vérifier la capture automatique et la désinfection des rapports.</string>
+    <string name="shell_bug_report_diagnostic_test_title">Rapport de test de diagnostic</string>
     <string name="shell_bug_report_dismiss_crash_prompt_cd">Fermer l’invite de rapport de plantage</string>
     <string name="shell_bug_report_downloads">Téléchargements: %1$s</string>
     <string name="shell_bug_report_downloads_export_failed">Échec de l\'exportation vers Téléchargements : %1$s</string>
@@ -620,6 +694,8 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_bug_report_face_flagged_prefix">"[Signalé] "</string>
     <string name="shell_bug_report_face_ok_prefix">"[OK] "</string>
     <string name="shell_bug_report_full_3d_scene_report_scene">Rapport complet de la scène 3D (%1$s scene objs · %2$s dessiné):</string>
+    <string name="shell_bug_report_grid_aditi_label">Aditi (grille bêta)</string>
+    <string name="shell_bug_report_grid_agni_label">Agni (grille principale)</string>
     <string name="shell_bug_report_hide_details">Masquer les détails</string>
     <string name="shell_bug_report_hide_metadata">Masquer</string>
     <string name="shell_bug_report_hide_stack_trace">Masquer la trace de pile nettoyée</string>
@@ -635,6 +711,13 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_bug_report_linkpoint_crashed_during_your_previous">Linkpoint s\'est écrasé lors de votre session précédente. Les mots de passe, les jetons d\'auth, les identifiants de session, les URLs de capacité et les IP publiques ont été supprimés automatiquement.</string>
     <string name="shell_bug_report_lod_face_s_v_t">%1$s · LOD %2$s · %3$s face(s) · %4$ss / %5$st</string>
     <string name="shell_bug_report_long_stack_trace_will_be">La trace de la pile longue sera parée pour s\'adapter aux limites de l\'URL de GitHub; le rapport complet sera également copié automatiquement dans votre presse-papiers.</string>
+    <string name="shell_bug_report_manual_general">Général</string>
+    <string name="shell_bug_report_manual_notes_title">Rapport de bug manuel (%1$s)</string>
+    <plurals name="shell_bug_report_manual_scene_title">
+        <item quantity="one">Rapport de bug manuel (%1$d objet de scène)</item>
+        <item quantity="many">Rapport de bug manuel (%1$d objets de scène)</item>
+        <item quantity="other">Rapport de bug manuel (%1$d objets de scène)</item>
+    </plurals>
     <string name="shell_bug_report_manual_subtitle">Envoie les diagnostics nettoyés (plus scène 3D et capture en option) vers le serveur, GitHub ou Téléchargements</string>
     <string name="shell_bug_report_manual_title">Signaler un bug</string>
     <string name="shell_bug_report_mesh_anomaly_counts">• Normales / sens d’enroulement inversés : %1$d
@@ -647,9 +730,20 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
         <item quantity="many">%1$sFace %2$d : %3$dv/%4$dt (degen=%5$d) · normInv=%6$s (écart=%7$d, int=%8$d) · UVinv=%9$s (%10$d tris) · UV=[%11$s,%12$s]..[%13$s,%14$s]</item>
         <item quantity="other">%1$sFace %2$d : %3$dv/%4$dt (degen=%5$d) · normInv=%6$s (écart=%7$d, int=%8$d) · UVinv=%9$s (%10$d tris) · UV=[%11$s,%12$s]..[%13$s,%14$s]</item>
     </plurals>
+    <string name="shell_bug_report_mesh_scan_clipboard_label">Analyse d\'intégrité des maillages 3D Linkpoint</string>
     <string name="shell_bug_report_mesh_scan_copied">Rapport de diagnostic de maillage 3D copié dans le presse-papiers.</string>
     <string name="shell_bug_report_mesh_scan_github_opened">Issue GitHub préremplie ouverte avec l\'analyse des métadonnées de maillage 3D.</string>
-    <string name="shell_bug_report_mesh_scanned">%1$d ressource(s) 3D analysée(s) : %2$d signalée(s), %3$d saine(s).</string>
+    <plurals name="shell_bug_report_mesh_scanned">
+        <item quantity="one">%1$d ressource 3D analysée : %2$d signalée(s), %3$d saine(s).</item>
+        <item quantity="many">%1$d ressources 3D analysées : %2$d signalée(s), %3$d saine(s).</item>
+        <item quantity="other">%1$d ressources 3D analysées : %2$d signalée(s), %3$d saine(s).</item>
+    </plurals>
+    <string name="shell_bug_report_mesh_scanner_idle_subtitle">Auditer la géométrie LLMesh, Sculpt, Prim &amp; Avatar chargée : normales inversées, UV inversées &amp; échelle négative</string>
+    <plurals name="shell_bug_report_mesh_scanner_summary">
+        <item quantity="one">%1$d analysé · %2$d signalés · Normales : %3$d · UV : %4$d · Échelle : %5$d</item>
+        <item quantity="many">%1$d analysés · %2$d signalés · Normales : %3$d · UV : %4$d · Échelle : %5$d</item>
+        <item quantity="other">%1$d analysés · %2$d signalés · Normales : %3$d · UV : %4$d · Échelle : %5$d</item>
+    </plurals>
     <string name="shell_bug_report_mesh_scanner_title">Scanner de métadonnées 3D et d\'intégrité de maillage</string>
     <string name="shell_bug_report_meshes_only">Maillages seuls</string>
     <string name="shell_bug_report_metadata">Métadonnées</string>
@@ -663,8 +757,8 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_bug_report_notes">Remarques: %1$s</string>
     <string name="shell_bug_report_opened_github_fingerprint_copied">Issue GitHub ouverte pour %1$s (rapport complet copié dans le presse-papiers).</string>
     <string name="shell_bug_report_opened_github_fingerprint_markdown">Issue GitHub ouverte pour %1$s (Markdown complet copié).</string>
-    <string name="shell_bug_report_opened_github_prefilled">Issue GitHub préremplie ouverte sur Kaleaon/Linkpoint-Android.</string>
-    <string name="shell_bug_report_opened_github_scene_copied">Issue GitHub ouverte sur Kaleaon/Linkpoint-Android (scène 3D complète copiée dans le presse-papiers).</string>
+    <string name="shell_bug_report_opened_github_prefilled">Issue GitHub préremplie ouverte sur %1$s.</string>
+    <string name="shell_bug_report_opened_github_scene_copied">Issue GitHub ouverte sur %1$s (scène 3D complète copiée dans le presse-papiers).</string>
     <string name="shell_bug_report_pick_snapshot">Choisir une capture</string>
     <string name="shell_bug_report_pick_snapshot_cd">Choisir une capture depuis la galerie de l’appareil</string>
     <string name="shell_bug_report_preview_of_cd">Aperçu de %1$s</string>
@@ -684,13 +778,37 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_bug_report_save_failed">Échec de l\'enregistrement : %1$s</string>
     <string name="shell_bug_report_save_manual_downloads_cd">Enregistrer le rapport manuel dans le dossier Téléchargements</string>
     <string name="shell_bug_report_save_report_downloads_cd">Enregistrer le rapport dans Téléchargements</string>
+    <string name="shell_bug_report_save_result_context_unavailable">Contexte Android indisponible pour l’export Downloads.</string>
+    <string name="shell_bug_report_save_result_context_unavailable_binary">Contexte Android indisponible pour l’export binaire Downloads.</string>
+    <string name="shell_bug_report_save_result_mediastore_declined">MediaStore a refusé de créer %1$s dans Downloads.</string>
+    <string name="shell_bug_report_save_result_no_captured">Aucun rapport de bug capturé à enregistrer.</string>
+    <plurals name="shell_bug_report_save_result_saved_reports">
+        <item quantity="one">%1$d rapport enregistré dans %2$s</item>
+        <item quantity="many">%1$d rapports enregistrés dans %2$s</item>
+        <item quantity="other">%1$d rapports enregistrés dans %2$s</item>
+    </plurals>
+    <string name="shell_bug_report_save_result_saved_session_log">Journal de session enregistré dans %1$s</string>
+    <string name="shell_bug_report_save_result_stream_unavailable">Impossible d’ouvrir le flux de sortie Downloads pour %1$s.</string>
+    <string name="shell_bug_report_save_result_unknown_error">Erreur inconnue lors de l’enregistrement dans Downloads</string>
+    <string name="shell_bug_report_save_result_unknown_error_snapshot">Erreur inconnue lors de l’enregistrement de l’instantané dans Downloads</string>
     <string name="shell_bug_report_save_snapshot">Enregistrer Snapshot</string>
     <string name="shell_bug_report_save_to_downloads">Enregistrer dans les téléchargements</string>
-    <string name="shell_bug_report_saved_full_diagnostics">Rapport de bogue enregistré avec diagnostic complet (%1$d objets de scène%2$s).</string>
+    <plurals name="shell_bug_report_saved_full_diagnostics">
+        <item quantity="one">Rapport de bogue enregistré avec diagnostic complet (%1$d objet de scène%2$s).</item>
+        <item quantity="many">Rapport de bogue enregistré avec diagnostic complet (%1$d objets de scène%2$s).</item>
+        <item quantity="other">Rapport de bogue enregistré avec diagnostic complet (%1$d objets de scène%2$s).</item>
+    </plurals>
     <string name="shell_bug_report_saved_locally">Rapport de bogue enregistré localement%1$s.</string>
+    <string name="shell_bug_report_saved_notes_title">Rapport de bug (%1$s)</string>
+    <string name="shell_bug_report_saved_title_fallback">Enregistré</string>
     <string name="shell_bug_report_saved_to">Enregistré dans %1$s</string>
     <string name="shell_bug_report_scan_loaded_meshes">Scanner les maillages 3D chargés</string>
     <string name="shell_bug_report_scans_loaded_3d_meshes_sculpt">Scans chargés mailles 3D, cartes sculptantes, prims de procédure, et matrices de forme de ligature pour les normales inversées / ventilage, les coordonnées UV inversées, et l\'échelle négative.</string>
+    <plurals name="shell_bug_report_scene_snapshot_title">
+        <item quantity="one">Instantané de scène (%1$d objet)</item>
+        <item quantity="many">Instantané de scène (%1$d objets)</item>
+        <item quantity="other">Instantané de scène (%1$d objets)</item>
+    </plurals>
     <string name="shell_bug_report_send_bug_report">Envoyer un rapport de bogue</string>
     <string name="shell_bug_report_send_bug_report_2">Envoyer un rapport de bogue</string>
     <string name="shell_bug_report_send_crash_endpoint_cd">Envoyer le rapport de plantage au serveur de rapports</string>
@@ -711,6 +829,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_bug_report_sending_to_endpoint">Envoi au serveur…</string>
     <string name="shell_bug_report_session_diag_profile_title">Diagnostics de session · %1$s</string>
     <string name="shell_bug_report_session_diag_title">Diagnostics de session</string>
+    <string name="shell_bug_report_shader_error_detail">Erreur : %1$s</string>
     <string name="shell_bug_report_shader_error_state">Erreur de shader</string>
     <string name="shell_bug_report_share">Partager</string>
     <string name="shell_bug_report_share_report_cd">Partager le rapport</string>
@@ -724,8 +843,37 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_bug_report_status_flagged">Signalé</string>
     <string name="shell_bug_report_status_healthy">Sain</string>
     <string name="shell_bug_report_steps_to_reproduce_what_happened">Étapes pour reproduire &amp; ce qui s\'est passé</string>
+    <string name="shell_bug_report_system_info_clipboard_label">Infos système Linkpoint</string>
+    <string name="shell_bug_report_telemetry_clipboard_label">Télémétrie Linkpoint</string>
     <string name="shell_bug_report_test_capture">Capture d\'essai</string>
     <string name="shell_bug_report_total_scanned_healthy_flagged">Total analysé : %1$s · Santé : %2$s · Flacon : %3$s</string>
+    <string name="shell_bug_report_upload_all_sent">Tous les rapports capturés ont déjà été envoyés.</string>
+    <string name="shell_bug_report_upload_auth_rejected_many">Clé de rapport rejetée (HTTP 401) ; les rapports restent en file.</string>
+    <string name="shell_bug_report_upload_auth_rejected_one">Clé de rapport rejetée (HTTP 401) ; le rapport reste en file.</string>
+    <string name="shell_bug_report_upload_configure_endpoint">Configurez d\'abord un point de terminaison de rapport HTTPS valide.</string>
+    <string name="shell_bug_report_upload_dropped_oversized">Rapport trop volumineux %1$s abandonné (HTTP 413 après troncature).</string>
+    <plurals name="shell_bug_report_upload_failed_many">
+        <item quantity="one">Échec de l\'envoi de %1$d rapport ; en file pour nouvel essai.</item>
+        <item quantity="many">Échec de l\'envoi de %1$d rapports ; en file pour nouvel essai.</item>
+        <item quantity="other">Échec de l\'envoi de %1$d rapports ; en file pour nouvel essai.</item>
+    </plurals>
+    <string name="shell_bug_report_upload_failed_one">Échec du téléversement du rapport %1$s (%2$s).</string>
+    <string name="shell_bug_report_upload_ingest_key_missing_many">Clé d\'ingestion non configurée ; les rapports restent en file en sécurité sur l\'appareil.</string>
+    <string name="shell_bug_report_upload_ingest_key_missing_one">Clé d\'ingestion du point de terminaison non configurée ; le rapport reste en file sur l\'appareil.</string>
+    <string name="shell_bug_report_upload_offline_queued">Hors ligne — rapports en attente en file jusqu\'au retour de la connectivité.</string>
+    <string name="shell_bug_report_upload_report_unavailable">Le rapport n\'est plus disponible sur l\'appareil.</string>
+    <string name="shell_bug_report_upload_secret_rejected">Le serveur a rejeté le rapport %1$s (contrôle des secrets HTTP 422) ; aucun nouvel essai en l\'état.</string>
+    <plurals name="shell_bug_report_upload_sent_many">
+        <item quantity="one">%1$d rapport envoyé au point de terminaison de rapport.</item>
+        <item quantity="many">%1$d rapports envoyés au point de terminaison de rapport.</item>
+        <item quantity="other">%1$d rapports envoyés au point de terminaison de rapport.</item>
+    </plurals>
+    <string name="shell_bug_report_upload_sent_one">Rapport %1$s envoyé au point de terminaison de rapport.</string>
+    <plurals name="shell_bug_report_upload_sent_some_queued">
+        <item quantity="one">%1$d rapport envoyé ; %2$d restent en file.</item>
+        <item quantity="many">%1$d rapports envoyés ; %2$d restent en file.</item>
+        <item quantity="other">%1$d rapports envoyés ; %2$d restent en file.</item>
+    </plurals>
     <string name="shell_bug_report_viewer">Affichage: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">Que faisiez-vous ?</string>
     <string name="shell_cancel_action">Annuler</string>
@@ -796,16 +944,21 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_error_recovery_view_chat">Affichage du dialogue</string>
     <string name="shell_grid_console_logs_clipboard_label">Journaux de la console de grille</string>
     <string name="shell_grid_destinations_webview_cd">Guide des destinations de %1$s</string>
+    <string name="shell_grid_splash_endpoint_destinations">Guide des destinations</string>
     <string name="shell_grid_splash_endpoint_help">Aide</string>
+    <string name="shell_grid_splash_endpoint_login_uri">URI de connexion</string>
     <string name="shell_grid_splash_endpoint_reset_password">Réinitialiser le mot de passe</string>
     <string name="shell_grid_splash_endpoint_sign_up">Inscription</string>
+    <string name="shell_grid_splash_endpoint_splash_url">URL de la page d\'accueil</string>
     <string name="shell_grid_splash_endpoints">Points de terminaison</string>
     <string name="shell_grid_splash_link_clipboard_label">Lien de grille</string>
+    <string name="shell_grid_splash_live_status_load_failed">Impossible de charger l\'état en direct de la grille.</string>
     <string name="shell_grid_splash_live_status_unavailable">Statut en direct indisponible</string>
     <string name="shell_grid_splash_no_destinations_guide_url_is">Aucune URL de guide de destination n\'est configurée pour %1$s.</string>
     <string name="shell_grid_splash_note">Note: %1$s</string>
     <string name="shell_grid_splash_open_destinations_guide">Ouvrir le guide des destinations</string>
     <string name="shell_grid_splash_open_in_browser">Ouvrir dans le navigateur</string>
+    <string name="shell_grid_splash_open_link_failed">Impossible d\'ouvrir le lien dans un navigateur externe.</string>
     <string name="shell_grid_splash_open_splash_page">Ouvrir la page Splash</string>
     <string name="shell_grid_splash_querying_live_grid_status">Enquêtant sur l\'état de la grille en direct…</string>
     <string name="shell_grid_splash_refresh_info_cd">Actualiser les infos de la grille</string>
@@ -835,6 +988,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_help_open_diagnostics">Ouvrir les diagnostics et rapports de bogues</string>
     <string name="shell_help_support_links_title">Assistance et liens de la grille</string>
     <string name="shell_help_system_info_copied">Infos système copiées dans le presse-papiers.</string>
+    <string name="shell_local_region_default_name">Région locale</string>
     <string name="shell_login_128kbps">128KBPS</string>
     <string name="shell_login_6_digit_code_from_authenticator">Code à 6 chiffres de l\'application authentificateur</string>
     <string name="shell_login_add_custom_grid">Ajouter une grille personnalisée</string>
@@ -925,6 +1079,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_login_password_saved_disclosure">Les mots de passe enregistrés et les empreintes MFA sont chiffrés au repos dans Android Keystore et envoyés uniquement à la grille sélectionnée.</string>
     <string name="shell_login_qr_destination_set">Destination définie : %1$s</string>
     <string name="shell_login_qr_mcp_hint">Les codes QR MCP sont scannés par votre client IA externe.</string>
+    <string name="shell_login_qr_routine_hint">Connectez-vous d\’abord pour exécuter des tags de déclenchement de routine.</string>
     <string name="shell_login_read_the_terms_of_service">Lire les termes de service %1$s</string>
     <string name="shell_login_region_region_x_y_z">Région, Région/x/y/z, ou SLurl</string>
     <string name="shell_login_remember_name">Mémoriser mon nom sur cet appareil</string>
@@ -944,6 +1099,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_login_skeuomorph_grid_access">Linkpoint · Connexion de la grille</string>
     <string name="shell_login_sound">Son</string>
     <string name="shell_login_start_at">Commence par</string>
+    <string name="shell_login_start_custom_placeholder">Région personnalisée ou SLurl</string>
     <string name="shell_login_start_favorites">Favoris</string>
     <string name="shell_login_start_recent_locations">Lieux récents</string>
     <string name="shell_login_swiss_grid_access">01 · ACCÈS AU GRID</string>
@@ -1036,6 +1192,11 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_notification_center_blocked_unsafe_link">Lien non sécurisé bloqué : %1$s</string>
     <string name="shell_notification_center_call_back">Rappeler</string>
     <string name="shell_notification_center_clear_read">Effacer la lecture</string>
+    <plurals name="shell_notification_center_cleared_undo">
+        <item quantity="one">%1$d notification effacée</item>
+        <item quantity="many">%1$d notifications effacées</item>
+        <item quantity="other">%1$d notifications effacées</item>
+    </plurals>
     <string name="shell_notification_center_decline">Refuser</string>
     <string name="shell_notification_center_deny">Refuser</string>
     <string name="shell_notification_center_destination_host">Destination hôte: %1$s</string>
@@ -1052,6 +1213,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_notification_center_owner">%1$s · Propriétaire: %2$s</string>
     <string name="shell_notification_center_requested">Demande : %1$s</string>
     <string name="shell_notification_center_response">Réponse</string>
+    <string name="shell_notification_center_show_all">Tout afficher</string>
     <string name="shell_notification_center_submit">Soumettre</string>
     <string name="shell_notification_center_this_link_will_open_in">Ce lien s\'ouvrira dans votre navigateur de périphérique à l\'extérieur de Linkpoint. Vérifiez l\'hôte avant de continuer.</string>
     <string name="shell_notification_web_link_clipboard_label">Lien Web</string>
@@ -1138,15 +1300,26 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_slider_value_pill_cd">Modifier la valeur de %1$s, actuellement %2$s</string>
     <string name="shell_slurl_webview_back_cd">Revenir à la page précédente</string>
     <string name="shell_slurl_webview_default_cd">Page web intégrée de la grille</string>
+    <string name="shell_slurl_webview_http_error">La page a renvoyé HTTP %1$d</string>
     <string name="shell_slurl_webview_loading">Chargement de la page…</string>
     <string name="shell_slurl_webview_loading_progress">Chargement de la page (%1$d%%)…</string>
+    <string name="shell_slurl_webview_preview_load_failed">Impossible de charger l\'aperçu web</string>
+    <string name="shell_slurl_webview_preview_unavailable">Aperçu web indisponible</string>
+    <string name="shell_slurl_webview_renderer_closed">Le moteur de l\'aperçu web s\'est fermé — touchez Recharger ou Ouvrir dans le navigateur.</string>
     <string name="shell_split_cockpit_pane_search">Recherche</string>
     <string name="shell_split_cockpit_pane_sound">Son</string>
     <string name="shell_split_cockpit_pane_voice">Voix</string>
+    <string name="shell_state_off">ARRÊT</string>
+    <string name="shell_state_on">MARCHE</string>
     <plurals name="shell_tab_unread_count">
         <item quantity="one">%1$d non lus</item>
         <item quantity="many">%1$d non lus</item>
         <item quantity="other">%1$d non lus</item>
+    </plurals>
+    <plurals name="shell_teleport_history_cleared_undo">
+        <item quantity="one">%1$d téléportation récente effacée</item>
+        <item quantity="many">%1$d téléportations récentes effacées</item>
+        <item quantity="other">%1$d téléportations récentes effacées</item>
     </plurals>
     <string name="shell_teleport_history_dropd_no_locations_match">Aucun emplacement ne correspond à \"%1$s\"</string>
     <string name="shell_teleport_history_dropd_no_recent_teleport_locations_yet">Pas encore d\'emplacements récents de téléportation</string>

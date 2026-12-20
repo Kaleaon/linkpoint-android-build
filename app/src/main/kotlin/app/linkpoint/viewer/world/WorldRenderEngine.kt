@@ -15,13 +15,18 @@ import app.linkpoint.core.scene.AvatarRenderOverride
 import app.linkpoint.core.scene.CameraPose
 import app.linkpoint.core.scene.CameraRig
 import app.linkpoint.core.scene.CinematicLookSettings
+import app.linkpoint.core.scene.LiveFacialOverride
 import app.linkpoint.core.scene.PickHit
 import app.linkpoint.core.scene.Vec3
 import app.linkpoint.core.scene.WorldBeacon
 import app.linkpoint.viewer.MemoryTrimTier
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.world.shared.GizmoHandleId
+import app.linkpoint.viewer.world.shared.ProjectedGizmoState
 import app.linkpoint.viewer.world.shared.ProjectedScriptErrorBadge
 import app.linkpoint.viewer.world.shared.ProjectedWorldLabel
+import app.linkpoint.viewer.world.shared.ViewportGizmoCallbacks
+import app.linkpoint.viewer.world.shared.ViewportGizmoConfig
 import com.google.android.filament.Engine
 import com.google.android.filament.filamat.MaterialBuilder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +42,9 @@ private val DefaultEmptyHoverTargetState: StateFlow<ViewportHoverTarget?> =
 
 private val DefaultEmptyScriptErrorBadgesState: StateFlow<List<ProjectedScriptErrorBadge>> =
     MutableStateFlow<List<ProjectedScriptErrorBadge>>(emptyList()).asStateFlow()
+
+private val DefaultInactiveGizmoState: StateFlow<ProjectedGizmoState> =
+    MutableStateFlow(ProjectedGizmoState.INACTIVE).asStateFlow()
 
 private val DefaultStudioLightThermalCapState: StateFlow<Boolean> =
     MutableStateFlow(false).asStateFlow()
@@ -202,6 +210,13 @@ interface WorldRenderEngine : RenderMemoryTrimmable {
     var weatherSettings: WeatherSettings
     var cinematicLook: CinematicLookSettings
     var avatarPoseState: AvatarPoseState
+
+    /** Ephemeral live camera facial overrides for the local avatar (isolated from [avatarPoseState]). */
+    var selfLiveFaceOverrides: LiveFacialOverride
+
+    /** Ephemeral per-avatar voice lip-sync overrides keyed by resident UUID. */
+    var voiceLipSyncOverrides: Map<UUID, LiveFacialOverride>
+
     val latestWeatherFrame: WeatherFrame
 
     /**
@@ -265,8 +280,16 @@ interface WorldRenderEngine : RenderMemoryTrimmable {
     val projectedWorldLabels: StateFlow<List<ProjectedWorldLabel>>
     val projectedScriptErrorBadges: StateFlow<List<ProjectedScriptErrorBadge>>
         get() = DefaultEmptyScriptErrorBadgesState
+    val projectedGizmoState: StateFlow<ProjectedGizmoState>
+        get() = DefaultInactiveGizmoState
     val hoveredWorldTarget: StateFlow<ViewportHoverTarget?>
         get() = DefaultEmptyHoverTargetState
+
+    fun configureGizmo(config: ViewportGizmoConfig) = Unit
+
+    fun setGizmoCallbacks(callbacks: ViewportGizmoCallbacks?) = Unit
+
+    fun onGizmoStylusHover(action: Int, xPx: Float, yPx: Float): GizmoHandleId? = null
 
     /**
      * True exactly while the renderer is reducing the client-only studio
@@ -334,6 +357,8 @@ interface WorldRenderEngine : RenderMemoryTrimmable {
     override fun applyDeviceTier(tier: app.linkpoint.core.DeviceTier) = updateDeviceTier(tier)
     fun setAvatarComplexitySettings(maxArc: Int, overrides: Map<UUID, AvatarRenderOverride>)
     fun setAssetBlacklist(snapshot: AssetBlacklistSnapshot)
+    fun setGriefGuard(coordinator: app.linkpoint.core.scene.GriefGuardCoordinator?) = Unit
+    fun setGriefPanicShieldActive(active: Boolean) = Unit
     fun avatarComplexityOf(avatarId: UUID): AvatarComplexityReport?
     var onSelfComplexityUpdated: ((AvatarComplexityReport?) -> Unit)?
     fun selfComplexityReport(): AvatarComplexityReport?
@@ -392,6 +417,15 @@ interface WorldRenderEngine : RenderMemoryTrimmable {
     /** True when this renderer supports presenting onto a secondary Android `Presentation` display. */
     val supportsExternalPresentationDisplay: Boolean
         get() = false
+
+    /** True when this renderer supports transparent SwapChain + BlendMode.TRANSLUCENT camera passthrough. */
+    val supportsCameraPassthrough: Boolean
+        get() = false
+
+    /** Callback invoked on viewport tap-to-recenter while Camera Passthrough mode is active. */
+    var onCameraPassthroughRecenter: (() -> Unit)?
+        get() = null
+        set(_) {}
 
     /**
      * When true and an external presentation surface is attached and ready, skip redundant primary

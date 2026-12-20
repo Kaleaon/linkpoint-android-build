@@ -148,6 +148,7 @@ object SharedSceneCuller {
         fovYDegrees: Float = DEFAULT_FOV_Y_DEGREES,
         exemptLocalIds: Set<Long> = emptySet(),
         priorVisibleLocalIds: Set<Long> = emptySet(),
+        isHeadRiggedMesh: (UUID) -> Boolean = { false },
     ): SceneCullingResult {
         val maxDistSq = drawDistanceMeters * drawDistanceMeters
         val sizeCull = SizeCullParams.create(minScreenSizePx, viewportHeightPx, fovYDegrees)
@@ -232,6 +233,7 @@ object SharedSceneCuller {
                 val d2 = dx * dx + dy * dy + dz * dz
                 if (!isIsolated && d2 > maxDistSq) continue
                 val isSelfAtt = ownerAvatar.localId == selfLocalId
+                val isRiggedHeadAtt = isSelfAtt && isMouselook && isMeshObj && o.sculpt?.let { isHeadRiggedMesh(it.assetId) } == true
                 if (!filter.shouldDrawObject(
                         localId = o.localId,
                         isAvatar = false,
@@ -244,6 +246,7 @@ object SharedSceneCuller {
                         isMouselook = isMouselook,
                         isReflectionProbe = o.isReflectionProbe && o.reflectionProbe?.isMirror != true,
                         attachmentPoint = attachRoot.attachmentPoint,
+                        isRiggedHeadAttachment = isRiggedHeadAtt,
                     )
                 ) {
                     continue
@@ -283,14 +286,25 @@ object SharedSceneCuller {
             }
 
             val wt = scene.worldTransform(o) ?: continue
-            val dx = wt.first.x - camX
-            val dy = wt.first.y - camY
-            val dz = wt.first.z - camZ
+            val animeshRoot = scene.animeshRoot(o)
+            val useAnimeshRootBounds = animeshRoot != null && (animeshRoot.localId == o.localId || isMeshObj)
+            val cullWt = if (useAnimeshRootBounds && animeshRoot.localId != o.localId) {
+                scene.worldTransform(animeshRoot) ?: wt
+            } else {
+                wt
+            }
+            val dx = cullWt.first.x - camX
+            val dy = cullWt.first.y - camY
+            val dz = cullWt.first.z - camZ
             val d2 = dx * dx + dy * dy + dz * dz
-            val radius = worldObjectRadius(o)
+            val radius = if (useAnimeshRootBounds) {
+                scene.spatialBoundingRadius(o, animeshRoot)
+            } else {
+                worldObjectRadius(o)
+            }
             val reach = drawDistanceMeters + radius
             if (!isIsolated && d2 > reach * reach) continue
-            if (!isIsolated && culler != null && d2 > NEAR_GUARD_DIST_SQ && !culler.intersectsSphere(wt.first, radius)) {
+            if (!isIsolated && culler != null && d2 > NEAR_GUARD_DIST_SQ && !culler.intersectsSphere(cullWt.first, radius)) {
                 culled++
                 continue
             }
@@ -310,7 +324,8 @@ object SharedSceneCuller {
                 continue
             }
             if (sizeCull.enabled &&
-                !isSizeCullExemptWorldAnimesh(o, scene) &&
+                !o.isAnimesh &&
+                animeshRoot == null &&
                 sizeCull.shouldCull(
                     obj = o,
                     radius = rawBoundingRadius(o),
@@ -360,6 +375,7 @@ object SharedSceneCuller {
         fovYDegrees: Float = DEFAULT_FOV_Y_DEGREES,
         exemptLocalIds: Set<Long> = emptySet(),
         priorVisibleLocalIds: Set<Long> = emptySet(),
+        isHeadRiggedMesh: (UUID) -> Boolean = { false },
     ): SceneCullingResult {
         val maxDistSq = drawDistanceMeters * drawDistanceMeters
         val isolatedId = filter.isolatedLocalId
@@ -456,6 +472,7 @@ object SharedSceneCuller {
                 val isMeshObj = attObj.sculpt?.kind == SculptKind.MESH
                 val isSculptObj = attObj.sculpt?.kind == SculptKind.SCULPT
                 val isPrimObj = !isMeshObj && !isSculptObj
+                val isRiggedHeadAtt = isSelfAv && isMouselook && isMeshObj && attObj.sculpt?.let { isHeadRiggedMesh(it.assetId) } == true
                 if (!filter.shouldDrawObject(
                         localId = attObj.localId,
                         isAvatar = false,
@@ -468,6 +485,7 @@ object SharedSceneCuller {
                         isMouselook = isMouselook,
                         isReflectionProbe = attObj.isReflectionProbe && attObj.reflectionProbe?.isMirror != true,
                         attachmentPoint = attachRoot.attachmentPoint,
+                        isRiggedHeadAttachment = isRiggedHeadAtt,
                     )
                 ) {
                     continue
@@ -521,14 +539,25 @@ object SharedSceneCuller {
             if (derenderedIds.isNotEmpty() && AssetBlacklistStore.isObjectDerendered(o, scene, derenderedIds, selfAvatarId)) continue
             if (o.localId in waterHiddenLocalIds) continue
             val wt = scene.worldTransform(o) ?: continue
-            val dx = wt.first.x - camX
-            val dy = wt.first.y - camY
-            val dz = wt.first.z - camZ
+            val isMeshObj = o.sculpt?.kind == SculptKind.MESH
+            val animeshRoot = scene.animeshRoot(o)
+            val useAnimeshRootBounds = animeshRoot != null && (animeshRoot.localId == o.localId || isMeshObj)
+            val cullWt = if (useAnimeshRootBounds && animeshRoot.localId != o.localId) {
+                scene.worldTransform(animeshRoot) ?: wt
+            } else {
+                wt
+            }
+            val dx = cullWt.first.x - camX
+            val dy = cullWt.first.y - camY
+            val dz = cullWt.first.z - camZ
             val d2 = dx * dx + dy * dy + dz * dz
-            val radius = worldObjectRadius(o)
+            val radius = if (useAnimeshRootBounds) {
+                scene.spatialBoundingRadius(o, animeshRoot)
+            } else {
+                worldObjectRadius(o)
+            }
             val reach = drawDistanceMeters + radius
             if (d2 > reach * reach) continue
-            val isMeshObj = o.sculpt?.kind == SculptKind.MESH
             val isSculptObj = o.sculpt?.kind == SculptKind.SCULPT
             val isPrimObj = !isMeshObj && !isSculptObj
             if (!filter.shouldDrawObject(
@@ -547,7 +576,8 @@ object SharedSceneCuller {
                 continue
             }
             if (sizeCull.enabled &&
-                !isSizeCullExemptWorldAnimesh(o, scene) &&
+                !o.isAnimesh &&
+                animeshRoot == null &&
                 sizeCull.shouldCull(
                     obj = o,
                     radius = rawBoundingRadius(o),

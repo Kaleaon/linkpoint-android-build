@@ -60,12 +60,12 @@
     <string name="dest_grid_console_pause">إيقاف مؤقت</string>
     <string name="dest_grid_console_resume">استئناف</string>
     <plurals name="dest_grid_console_resume_buffered">
-        <item quantity="zero">استئناف (+%1$d جديد)</item>
-        <item quantity="one">استئناف (+%1$d جديد)</item>
-        <item quantity="two">استئناف (+%1$d جديدان)</item>
-        <item quantity="few">استئناف (+%1$d جديدة)</item>
-        <item quantity="many">استئناف (+%1$d جديدًا)</item>
-        <item quantity="other">استئناف (+%1$d جديد)</item>
+        <item quantity="zero">استئناف (&#x2066;+%1$d&#x2069; جديد)</item>
+        <item quantity="one">استئناف (&#x2066;+%1$d&#x2069; جديد)</item>
+        <item quantity="two">استئناف (&#x2066;+%1$d&#x2069; جديدان)</item>
+        <item quantity="few">استئناف (&#x2066;+%1$d&#x2069; جديدة)</item>
+        <item quantity="many">استئناف (&#x2066;+%1$d&#x2069; جديدًا)</item>
+        <item quantity="other">استئناف (&#x2066;+%1$d&#x2069; جديد)</item>
     </plurals>
     <plurals name="dest_grid_console_subtitle">
         <item quantity="zero">سجل القياس المباشر (%1$d إدخال)</item>
@@ -141,6 +141,7 @@
     <string name="event_action_remind_me">ذكّرني</string>
     <string name="event_action_reminder_set">تم ضبط التذكير</string>
     <string name="event_action_save_to_calendar">حفظ في التقويم</string>
+    <string name="event_error_share_failed">تعذّرت مشاركة حدث التقويم على هذا الجهاز.</string>
     <string name="event_planner_manual_form_title">إنشاء فعالية يدوية</string>
     <string name="event_planner_reminder_meta">%1$s · تنبيه قبل %2$d د</string>
     <string name="event_planner_upcoming_empty">لا توجد تذكيرات مجدولة بعد. احفظ تذكيرًا من بحث الشبكة أو إشعار مجموعة ليظهر هنا.</string>
@@ -177,6 +178,8 @@
     <string name="experiences_allow_cd">السماح بالتجربة %1$s</string>
     <string name="experiences_block">حظر</string>
     <string name="experiences_block_cd">حظر التجربة %1$s</string>
+    <string name="experiences_clear_search">مسح البحث</string>
+    <string name="experiences_clear_search_cd">مسح بحث التجارب</string>
     <string name="experiences_detail_close_cd">إغلاق تفاصيل التجربة</string>
     <string name="experiences_detail_description_empty">لم تقدم هذه التجربة أي وصف.</string>
     <string name="experiences_detail_maturity_label">التصنيف العمري: %1$s</string>
@@ -191,21 +194,21 @@
     <string name="experiences_empty_filtered">لا توجد تجارب تطابق بحثك.</string>
     <string name="experiences_filter_allowed">مسموح بها (%1$d)</string>
     <plurals name="experiences_filter_allowed_cd">
-        <item quantity="zero">عرض التجارب المسموح بها، الإجمالي %1$d</item>
-        <item quantity="one">عرض التجارب المسموح بها، الإجمالي %1$d</item>
-        <item quantity="two">عرض التجارب المسموح بها، الإجمالي %1$d</item>
-        <item quantity="few">عرض التجارب المسموح بها، الإجمالي %1$d</item>
-        <item quantity="many">عرض التجارب المسموح بها، الإجمالي %1$d</item>
-        <item quantity="other">عرض التجارب المسموح بها، الإجمالي %1$d</item>
+        <item quantity="zero">عرض التجارب المسموح بها، لا توجد تجارب (%1$d)</item>
+        <item quantity="one">عرض التجارب المسموح بها، تجربة واحدة (%1$d)</item>
+        <item quantity="two">عرض التجارب المسموح بها، تجربتان (%1$d)</item>
+        <item quantity="few">عرض التجارب المسموح بها، %1$d تجارب</item>
+        <item quantity="many">عرض التجارب المسموح بها، %1$d تجربةً</item>
+        <item quantity="other">عرض التجارب المسموح بها، %1$d تجربة</item>
     </plurals>
     <string name="experiences_filter_blocked">محظورة (%1$d)</string>
     <plurals name="experiences_filter_blocked_cd">
-        <item quantity="zero">عرض التجارب المحظورة، الإجمالي %1$d</item>
-        <item quantity="one">عرض التجارب المحظورة، الإجمالي %1$d</item>
-        <item quantity="two">عرض التجارب المحظورة، الإجمالي %1$d</item>
-        <item quantity="few">عرض التجارب المحظورة، الإجمالي %1$d</item>
-        <item quantity="many">عرض التجارب المحظورة، الإجمالي %1$d</item>
-        <item quantity="other">عرض التجارب المحظورة، الإجمالي %1$d</item>
+        <item quantity="zero">عرض التجارب المحظورة، لا توجد تجارب (%1$d)</item>
+        <item quantity="one">عرض التجارب المحظورة، تجربة واحدة (%1$d)</item>
+        <item quantity="two">عرض التجارب المحظورة، تجربتان (%1$d)</item>
+        <item quantity="few">عرض التجارب المحظورة، %1$d تجارب</item>
+        <item quantity="many">عرض التجارب المحظورة، %1$d تجربةً</item>
+        <item quantity="other">عرض التجارب المحظورة، %1$d تجربة</item>
     </plurals>
     <string name="experiences_forget">نسيان</string>
     <string name="experiences_forget_cd">نسيان التجربة %1$s</string>
@@ -220,6 +223,8 @@
     <string name="experiences_search_label">البحث بالاسم أو المالك أو UUID</string>
     <string name="experiences_unsupported_body">لا تعلن هذه الشبكة عن AgentExperiences أو UpdateAgentExperiences. تجارب Second Life غير متوفرة في شبكات OpenSim والشبكات المحلية.</string>
     <string name="experiences_unsupported_title">التجارب غير مدعومة في هذه الشبكة</string>
+    <string name="experiences_view_allowed">عرض المسموح بها</string>
+    <string name="experiences_view_blocked">عرض المحظورة</string>
     <string name="local_grid_error_no_lan_address">لم يتم العثور على عنوان Wi-Fi/LAN خاص. اتصل بشبكة Wi-Fi أو اختر وضع هذا الجهاز فقط.</string>
     <string name="local_grid_error_no_network_interface">لا توجد واجهة شبكة متاحة</string>
     <string name="local_grid_error_start_failed">تعذر تشغيل المنطقة المحلية</string>
@@ -230,12 +235,12 @@
     <string name="local_grid_status_starting">جارٍ تشغيل منطقتك المحلية</string>
     <string name="local_grid_status_stopping">جارٍ إيقاف المنطقة المحلية</string>
     <plurals name="mcp_approval_notif_queued_badge">
-        <item quantity="zero">+%1$d في الانتظار</item>
-        <item quantity="one">+%1$d في الانتظار</item>
-        <item quantity="two">+%1$d في الانتظار</item>
-        <item quantity="few">+%1$d في الانتظار</item>
-        <item quantity="many">+%1$d في الانتظار</item>
-        <item quantity="other">+%1$d في الانتظار</item>
+        <item quantity="zero">&#x2066;+%1$d&#x2069; في الانتظار</item>
+        <item quantity="one">&#x2066;+%1$d&#x2069; طلب في الانتظار</item>
+        <item quantity="two">&#x2066;+%1$d&#x2069; طلبان في الانتظار</item>
+        <item quantity="few">&#x2066;+%1$d&#x2069; طلبات في الانتظار</item>
+        <item quantity="many">&#x2066;+%1$d&#x2069; طلبًا في الانتظار</item>
+        <item quantity="other">&#x2066;+%1$d&#x2069; طلب في الانتظار</item>
     </plurals>
     <string name="mcp_bridge_action_kill_switch">إيقاف طارئ</string>
     <string name="mcp_bridge_error_no_wifi_ipv4">لم يتم العثور على عنوان IPv4 لشبكة Wi-Fi. اتصل بشبكة Wi-Fi أو استخدم وضع هذا الجهاز فقط / مرحل WSS.</string>
@@ -406,6 +411,7 @@
     <string name="offline_outbox_action_queue">إضافة للقائمة</string>
     <string name="offline_outbox_action_retry">إعادة المحاولة</string>
     <string name="offline_outbox_action_save">حفظ</string>
+    <string name="offline_outbox_action_undo">تراجع</string>
     <string name="offline_outbox_banner_dismiss_cd">إغلاق إشعار صندوق الصادر</string>
     <string name="offline_outbox_banner_review">مراجعة</string>
     <plurals name="offline_outbox_banner_subtitle">
@@ -418,6 +424,9 @@
     </plurals>
     <string name="offline_outbox_banner_title">صندوق الصادر جاهز</string>
     <string name="offline_outbox_compose_notecard">مسودة ملاحظة جديدة</string>
+    <string name="offline_outbox_discard_confirm_body">سيتم حذف هذا العنصر من صندوق الصادر دون اتصال نهائياً.</string>
+    <string name="offline_outbox_discard_confirm_title">حذف العنصر المدرج؟</string>
+    <string name="offline_outbox_discarded_snackbar">تم حذف العنصر المدرج.</string>
     <string name="offline_outbox_empty">لا توجد إجراءات في قائمة الانتظار لهذا الحساب. اكتب ملاحظة أو أضف رداً فورياً من سجل الدردشة أو اختر زياً للارتداء عند الدخول التالي.</string>
     <string name="offline_outbox_empty_content">أدخل محتوى قبل الحفظ.</string>
     <string name="offline_outbox_encryption_unavailable">تشفير Keystore الآمن غير متاح على هذا الجهاز. لا يمكن حفظ العناصر غير المتصلة كنص عادي.</string>
@@ -431,6 +440,7 @@
     <string name="offline_outbox_item_notecard_title">ملاحظة · %1$s</string>
     <string name="offline_outbox_item_outfit_add">ارتداء الزي (إضافة)</string>
     <string name="offline_outbox_item_outfit_replace">ارتداء الزي (استبدال)</string>
+    <string name="offline_outbox_more_title">صندوق الصادر دون اتصال</string>
     <string name="offline_outbox_notecard_body_label">المحتوى</string>
     <string name="offline_outbox_notecard_bytes_counter">%1$d / %2$d بايت UTF-8</string>
     <string name="offline_outbox_notecard_desc_label">الوصف (اختياري)</string>
@@ -455,10 +465,64 @@
     <string name="offline_outbox_review_sync_all">مزامنة الكل (%1$d)</string>
     <string name="offline_outbox_review_sync_selected">مزامنة المحدد (%1$d)</string>
     <string name="offline_outbox_review_syncing">جارٍ المزامنة…</string>
+    <string name="offline_outbox_select_item_cd">تحديد %1$s</string>
+    <string name="offline_outbox_select_item_fallback_cd">تحديد العنصر المؤجل</string>
     <string name="offline_outbox_stale_badge">أقدم من 24 ساعة</string>
     <string name="offline_outbox_status_failed">فشل</string>
     <string name="offline_outbox_status_pending">قيد الانتظار</string>
     <string name="offline_outbox_status_syncing">جارٍ المزامنة…</string>
+    <string name="offline_outbox_sync_error_generic">فشلت المزامنة. حاول مجدداً عند استقرار الاتصال.</string>
+    <string name="offline_outbox_sync_error_invalid_outfit_folder">مجلد الزي لم يعد صالحاً.</string>
+    <string name="offline_outbox_sync_error_invalid_recipient">المستلم في هذه الرسالة غير صالح.</string>
+    <string name="offline_outbox_sync_error_inventory_not_ready">لا يزال المخزون قيد التحميل. انتظر لحظة وأعد المحاولة.</string>
+    <string name="offline_outbox_sync_error_network">خطأ في الشبكة أثناء المزامنة. تحقق من الاتصال وأعد المحاولة.</string>
+    <string name="offline_outbox_sync_error_not_connected">غير متصل بـ Second Life. أعد الاتصال وحاول مجدداً.</string>
+    <string name="offline_outbox_sync_error_outfit_failed">تعذر ارتداء هذا الزي حالياً. حاول مجدداً.</string>
+    <string name="offline_outbox_sync_error_outfit_mandatory_body_part">لا يمكن استبدال جزء جسم أساسي دون بديل.</string>
+    <string name="offline_outbox_sync_error_outfit_not_worn">عنصر الزي هذا غير مرتدى حالياً.</string>
+    <string name="offline_outbox_sync_error_outfit_rlva">هذا التغيير في الزي مقيد حالياً بواسطة RLVa.</string>
+    <string name="offline_outbox_sync_error_outfit_unsupported_item">يحتوي هذا الزي على نوع عنصر غير مدعوم.</string>
+    <string name="offline_outbox_sync_error_timeout">انتهت مهلة الخادم. اضغط إعادة المحاولة.</string>
+    <plurals name="offline_outbox_sync_notice_failed">
+        <item quantity="zero">فشلت المزامنة لـ %1$d عنصر. أعد المحاولة أو احذف أدناه.</item>
+        <item quantity="one">فشلت المزامنة لعنصر واحد (%1$d). أعد المحاولة أو احذف أدناه.</item>
+        <item quantity="two">فشلت المزامنة لعنصرين (%1$d). أعد المحاولة أو احذف أدناه.</item>
+        <item quantity="few">فشلت المزامنة لـ %1$d عناصر. أعد المحاولة أو احذف أدناه.</item>
+        <item quantity="many">فشلت المزامنة لـ %1$d عنصراً. أعد المحاولة أو احذف أدناه.</item>
+        <item quantity="other">فشلت المزامنة لـ %1$d عنصر. أعد المحاولة أو احذف أدناه.</item>
+    </plurals>
+    <string name="offline_outbox_sync_notice_partial">%1$s؛ %2$s</string>
+    <plurals name="offline_outbox_sync_notice_partial_failed">
+        <item quantity="zero">فشل %1$d وبقي في صندوق الصادر.</item>
+        <item quantity="one">فشل %1$d وبقي في صندوق الصادر.</item>
+        <item quantity="two">فشل %1$d وبقيا في صندوق الصادر.</item>
+        <item quantity="few">فشل %1$d وبقيت في صندوق الصادر.</item>
+        <item quantity="many">فشل %1$d وبقي في صندوق الصادر.</item>
+        <item quantity="other">فشل %1$d وبقي في صندوق الصادر.</item>
+    </plurals>
+    <plurals name="offline_outbox_sync_notice_partial_synced">
+        <item quantity="zero">تمت مزامنة %1$d عنصر</item>
+        <item quantity="one">تمت مزامنة عنصر واحد (%1$d)</item>
+        <item quantity="two">تمت مزامنة عنصرين (%1$d)</item>
+        <item quantity="few">تمت مزامنة %1$d عناصر</item>
+        <item quantity="many">تمت مزامنة %1$d عنصراً</item>
+        <item quantity="other">تمت مزامنة %1$d عنصر</item>
+    </plurals>
+    <plurals name="offline_outbox_sync_notice_succeeded">
+        <item quantity="zero">تمت مزامنة %1$d عنصر مدرج.</item>
+        <item quantity="one">تمت مزامنة عنصر مدرج واحد (%1$d).</item>
+        <item quantity="two">تمت مزامنة عنصرين مدرجين (%1$d).</item>
+        <item quantity="few">تمت مزامنة %1$d عناصر مدرجة.</item>
+        <item quantity="many">تمت مزامنة %1$d عنصراً مدرجاً.</item>
+        <item quantity="other">تمت مزامنة %1$d عنصر مدرج.</item>
+    </plurals>
+    <string name="parcel_action_about_region">حول المنطقة</string>
+    <string name="parcel_action_landmark">معلم</string>
+    <string name="parcel_action_landmark_failed">تعذر حفظ المعلم هنا</string>
+    <string name="parcel_action_landmark_saved">تم حفظ المعلم</string>
+    <string name="parcel_action_teleport_here">انتقال إلى هنا</string>
+    <string name="parcel_action_teleport_started">جارٍ الانتقال إلى القطعة…</string>
+    <string name="parcel_action_teleport_unavailable">الانتقال غير متاح حاليًا</string>
     <string name="parcel_area_sqm_label">%1$s م²</string>
     <string name="parcel_audio_bar_allow_metered_cd">السماح بصوت القطعة على شبكة محدودة البيانات</string>
     <string name="parcel_audio_bar_badge_buffering">جارٍ التحميل</string>
@@ -481,6 +545,11 @@
     <string name="parcel_audio_play">\"لعبة\"</string>
     <string name="parcel_audio_stop">توقف</string>
     <string name="parcel_audio_volume_label">مجلد موسيقى بارسيل</string>
+    <string name="parcel_prim_breakdown_group">المجموعة</string>
+    <string name="parcel_prim_breakdown_others">الآخرون</string>
+    <string name="parcel_prim_breakdown_owner">المالك</string>
+    <string name="parcel_prim_breakdown_temp">مؤقت</string>
+    <string name="parcel_prim_remaining_label">المتبقي %1$s</string>
     <string name="parcel_prim_usage_label">العناصر الأولية %1$s / %2$s</string>
     <string name="parcel_prim_usage_meter_cd">استخدام المجسمات الأولية في القطعة</string>
     <string name="privacy_shield_redacted_notification_body">مخفي أثناء تفعيل درع الخصوصية</string>
@@ -552,6 +621,7 @@
     <string name="report_abuse_confirmation_note">تقارير الإساءة تقدم فقط عندما تدون التقرير</string>
     <string name="report_abuse_details_label">التفاصيل</string>
     <string name="report_abuse_details_placeholder">يرجى بيان ما حدث، بما في ذلك أي سياق ذي صلة</string>
+    <string name="report_abuse_error_submit_failed">تعذّر إرسال بلاغ الإساءة.</string>
     <string name="report_abuse_location_label">التنسيق في المنطقة</string>
     <string name="report_abuse_object_label">اعتراض</string>
     <string name="report_abuse_offender_label">المعتدي/المالك</string>
@@ -604,6 +674,14 @@
         <item quantity="many">جارٍ تحليل %1$d اسم كائن…</item>
         <item quantity="other">جارٍ تحليل %1$d اسم كائن…</item>
     </plurals>
+    <plurals name="shell_badge_unread_cd">
+        <item quantity="zero">%1$d غير مقروءة</item>
+        <item quantity="one">رسالة غير مقروءة (%1$d)</item>
+        <item quantity="two">رسالتان غير مقروءتين (%1$d)</item>
+        <item quantity="few">%1$d رسائل غير مقروءة</item>
+        <item quantity="many">%1$d رسالة غير مقروءة</item>
+        <item quantity="other">%1$d رسالة غير مقروءة</item>
+    </plurals>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">تقرير اصطدام مُقَوَّل جاهز، أرسله إلى نقطة نهاية التقرير، قضايا جيت هوب، حمولات، أو فحص التفاصيل.</string>
     <string name="shell_bug_report_all_count">الكل (%1$d)</string>
@@ -613,12 +691,12 @@
     <string name="shell_bug_report_auto_capture_summary">يلتقط الاستثناءات غير المعالجة وحالات خروج Android 11+ الأصلية/ANR وأعطال الكوروتين وأخطاء التظليل تلقائيًا.</string>
     <string name="shell_bug_report_auto_capture_title">التقاط تلقائي للأعطال والتجمّد والأخطاء</string>
     <plurals name="shell_bug_report_auto_reporting_subtitle">
-        <item quantity="zero">%1$d مُلتقط · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
-        <item quantity="one">%1$d مُلتقط · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
-        <item quantity="two">%1$d مُلتقط · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
-        <item quantity="few">%1$d مُلتقط · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
-        <item quantity="many">%1$d مُلتقط · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
-        <item quantity="other">%1$d مُلتقط · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
+        <item quantity="zero">لم يُلتقط أي تقرير (%1$d) · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
+        <item quantity="one">تقرير واحد مُلتقط (%1$d) · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
+        <item quantity="two">تقريران مُلتقطان (%1$d) · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
+        <item quantity="few">%1$d تقارير مُلتقطة · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
+        <item quantity="many">%1$d تقريرًا مُلتقطًا · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
+        <item quantity="other">%1$d تقرير مُلتقط · %2$d معلّق · %3$d مُرسل · %4$d فاشل</item>
     </plurals>
     <string name="shell_bug_report_auto_reporting_title">الإبلاغ التلقائي عن الأخطاء</string>
     <string name="shell_bug_report_auto_save_summary">يحفظ تلقائيًا نسخ Markdown منقّحة في Downloads/Linkpoint عند التقاط الأعطال أو الأخطاء (Android 10+).</string>
@@ -627,6 +705,7 @@
     <string name="shell_bug_report_auto_upload_title">رفع تلقائي إلى نقطة نهاية السجلات / التقارير</string>
     <string name="shell_bug_report_bug_collector_https_endpoint">نقطة نهاية HTTPS لجامع الأخطاء</string>
     <string name="shell_bug_report_capabilities">القدرات (%1$s): %2$s</string>
+    <string name="shell_bug_report_capture_failed">تعذر التقاط تقرير الأخطاء التشخيصي.</string>
     <string name="shell_bug_report_captured_section">التقارير الملتقطة (%1$d)</string>
     <string name="shell_bug_report_captured_test">تم التقاط تقرير خطأ تجريبي مُنقّى.</string>
     <string name="shell_bug_report_capturing_and_sending">جارٍ الالتقاط والإرسال…</string>
@@ -635,6 +714,14 @@
     <string name="shell_bug_report_clear_all">خالي</string>
     <string name="shell_bug_report_clear_mobile_filamat_shader_cache">مسح ذاكرة التخزين المؤقت لـ .filamat على الهاتف</string>
     <string name="shell_bug_report_clear_snapshot_cd">مسح صورة اللقطة المحددة</string>
+    <plurals name="shell_bug_report_cleared_filamat_cache">
+        <item quantity="zero">تم مسح %1$d ملف .filamat محمول مخزّن مؤقتًا. ستتم إعادة ترجمته عند تحميل عرض ثلاثي الأبعاد التالي.</item>
+        <item quantity="one">تم مسح ملف .filamat محمول واحد (%1$d) مخزّن مؤقتًا. ستتم إعادة ترجمته عند تحميل عرض ثلاثي الأبعاد التالي.</item>
+        <item quantity="two">تم مسح ملفي .filamat محمولين (%1$d) مخزّنين مؤقتًا. ستتم إعادة ترجمتهما عند تحميل عرض ثلاثي الأبعاد التالي.</item>
+        <item quantity="few">تم مسح %1$d ملفات .filamat محمولة مخزّنة مؤقتًا. ستتم إعادة ترجمتها عند تحميل عرض ثلاثي الأبعاد التالي.</item>
+        <item quantity="many">تم مسح %1$d ملفًا .filamat محمولًا مخزّنًا مؤقتًا. ستتم إعادة ترجمته عند تحميل عرض ثلاثي الأبعاد التالي.</item>
+        <item quantity="other">تم مسح %1$d ملف .filamat محمول مخزّن مؤقتًا. ستتم إعادة ترجمته عند تحميل عرض ثلاثي الأبعاد التالي.</item>
+    </plurals>
     <plurals name="shell_bug_report_cleared_undo">
         <item quantity="zero">تم مسح %1$d تقرير مسجل</item>
         <item quantity="one">تم مسح تقرير مسجل واحد (%1$d)</item>
@@ -653,12 +740,17 @@
     <string name="shell_bug_report_copy_report_cd">نسخ التقرير</string>
     <string name="shell_bug_report_could_not_create">تعذّر إنشاء تقرير الخطأ.</string>
     <string name="shell_bug_report_could_not_load_image">تعذر تحميل الصورة المحددة.</string>
+    <string name="shell_bug_report_crash_announcement">تم اكتشاف عطل من الجلسة السابقة: %1$s</string>
     <string name="shell_bug_report_crash_banner_title">تم اكتشاف تعطل — أرسل تقرير خطأ</string>
     <string name="shell_bug_report_custom_mat_shaders_compile_natively">تجمع المظلات الذكية المحلية في مواقع متحركة OpenGL ES .filamat، وتستمر في المخبأ.</string>
     <string name="shell_bug_report_delete_report_cd">حذف التقرير</string>
+    <string name="shell_bug_report_detail_3d_scene_report">تقرير المشهد ثلاثي الأبعاد</string>
+    <string name="shell_bug_report_detail_stack_trace">تتبع المكدس</string>
     <string name="shell_bug_report_details">التفاصيل</string>
     <string name="shell_bug_report_device_summary">الجهاز: %1$s · أندرويد %2$s · %3$s
 المنطقة: %4$s · المظهر: %5$s/%6$s · المواد: %7$d</string>
+    <string name="shell_bug_report_diagnostic_test_message">تم التشغيل يدوياً من التشخيصات للتحقق من الالتقاط التلقائي للأخطاء وتنقيتها.</string>
+    <string name="shell_bug_report_diagnostic_test_title">تقرير خطأ اختبار تشخيصي</string>
     <string name="shell_bug_report_dismiss_crash_prompt_cd">إغلاق إشعار تقرير العطل</string>
     <string name="shell_bug_report_downloads">حمولات: %1$s</string>
     <string name="shell_bug_report_downloads_export_failed">فشل التصدير إلى التنزيلات: %1$s</string>
@@ -677,6 +769,8 @@
     <string name="shell_bug_report_face_flagged_prefix">"[معلّم] "</string>
     <string name="shell_bug_report_face_ok_prefix">"[سليم] "</string>
     <string name="shell_bug_report_full_3d_scene_report_scene">تقرير المشهد ثلاثي الأبعاد الكامل (%1$s كائن مشهد · %2$s مرسوم):</string>
+    <string name="shell_bug_report_grid_aditi_label">Aditi (شبكة بيتا)</string>
+    <string name="shell_bug_report_grid_agni_label">Agni (الشبكة الرئيسية)</string>
     <string name="shell_bug_report_hide_details">إخفاء التفاصيل</string>
     <string name="shell_bug_report_hide_metadata">إخفاء</string>
     <string name="shell_bug_report_hide_stack_trace">إخفاء تتبع المكدس المنقّى</string>
@@ -692,6 +786,16 @@
     <string name="shell_bug_report_linkpoint_crashed_during_your_previous">تحطمت نقطة الاتصال خلال دورتكم السابقة كلمات السر، الشيكات، هويات الدورة، القدرة الثورية، شركاء التنفيذ العام تم اعادة ترتيبها تلقائياً</string>
     <string name="shell_bug_report_lod_face_s_v_t">%1$s · مستوى التفاصيل %2$s · %3$s وجه · %4$sv / %5$st</string>
     <string name="shell_bug_report_long_stack_trace_will_be">سيتم تثبيط أثر الحزمة الطويلة لضبط الحدود القصوى لـ (جيت هوب أورل)، وسيُنسخ التقرير المُقزّل بالكامل أيضاً إلى لوح مشبكك تلقائياً.</string>
+    <string name="shell_bug_report_manual_general">عام</string>
+    <string name="shell_bug_report_manual_notes_title">تقرير خطأ يدوي (%1$s)</string>
+    <plurals name="shell_bug_report_manual_scene_title">
+        <item quantity="zero">تقرير خطأ يدوي (%1$d من عناصر المشهد)</item>
+        <item quantity="one">تقرير خطأ يدوي (عنصر مشهد واحد: %1$d)</item>
+        <item quantity="two">تقرير خطأ يدوي (عنصرا مشهد: %1$d)</item>
+        <item quantity="few">تقرير خطأ يدوي (%1$d عناصر مشهد)</item>
+        <item quantity="many">تقرير خطأ يدوي (%1$d عنصر مشهد)</item>
+        <item quantity="other">تقرير خطأ يدوي (%1$d من عناصر المشهد)</item>
+    </plurals>
     <string name="shell_bug_report_manual_subtitle">يرسل التشخيصات المنقّاة (مع مشهد 3D ولقطة اختيارية) إلى الخادم أو GitHub أو التنزيلات</string>
     <string name="shell_bug_report_manual_title">الإبلاغ عن خطأ</string>
     <string name="shell_bug_report_mesh_anomaly_counts">• المتجهات العمودية / الاتجاه المعكوس: %1$d
@@ -707,9 +811,26 @@
         <item quantity="many">%1$sالوجه %2$d: %3$d نقطة/%4$d مثلث (منحل=%5$d) · عمودي معكوس=%6$s (تباين=%7$d، داخلي=%8$d) · UV معكوس=%9$s (%10$d مثلث) · UV=[%11$s,%12$s]..[%13$s,%14$s]</item>
         <item quantity="other">%1$sالوجه %2$d: %3$d نقطة/%4$d مثلث (منحل=%5$d) · عمودي معكوس=%6$s (تباين=%7$d، داخلي=%8$d) · UV معكوس=%9$s (%10$d مثلث) · UV=[%11$s,%12$s]..[%13$s,%14$s]</item>
     </plurals>
+    <string name="shell_bug_report_mesh_scan_clipboard_label">فحص سلامة شبكات Linkpoint ثلاثية الأبعاد</string>
     <string name="shell_bug_report_mesh_scan_copied">تم نسخ تقرير تشخيص الشبكة ثلاثية الأبعاد إلى الحافظة.</string>
     <string name="shell_bug_report_mesh_scan_github_opened">تم فتح مشكلة GitHub مملوءة مسبقًا مع فحص بيانات الشبكة ثلاثية الأبعاد.</string>
-    <string name="shell_bug_report_mesh_scanned">تم فحص %1$d من الأصول ثلاثية الأبعاد: %2$d مُعلَّمة، %3$d سليمة.</string>
+    <plurals name="shell_bug_report_mesh_scanned">
+        <item quantity="zero">تم فحص %1$d من الأصول ثلاثية الأبعاد: %2$d مُعلَّمة، %3$d سليمة.</item>
+        <item quantity="one">تم فحص أصل ثلاثي الأبعاد واحد (%1$d): %2$d مُعلَّمة، %3$d سليمة.</item>
+        <item quantity="two">تم فحص أصلين ثلاثيي الأبعاد (%1$d): %2$d مُعلَّمة، %3$d سليمة.</item>
+        <item quantity="few">تم فحص %1$d أصول ثلاثية الأبعاد: %2$d مُعلَّمة، %3$d سليمة.</item>
+        <item quantity="many">تم فحص %1$d أصلًا ثلاثي الأبعاد: %2$d مُعلَّمة، %3$d سليمة.</item>
+        <item quantity="other">تم فحص %1$d من الأصول ثلاثية الأبعاد: %2$d مُعلَّمة، %3$d سليمة.</item>
+    </plurals>
+    <string name="shell_bug_report_mesh_scanner_idle_subtitle">تدقيق هندسة LLMesh وSculpt وPrim وAvatar المحملة بحثاً عن النواظم المعكوسة وUV المعكوسة والمقياس السالب</string>
+    <plurals name="shell_bug_report_mesh_scanner_summary">
+        <item quantity="zero">تم فحص %1$d من الأصول · تم تمييز %2$d · النواظم: %3$d · UV: %4$d · المقياس: %5$d</item>
+        <item quantity="one">تم فحص أصل واحد (%1$d) · تم تمييز %2$d · النواظم: %3$d · UV: %4$d · المقياس: %5$d</item>
+        <item quantity="two">تم فحص أصلين (%1$d) · تم تمييز %2$d · النواظم: %3$d · UV: %4$d · المقياس: %5$d</item>
+        <item quantity="few">تم فحص %1$d أصول · تم تمييز %2$d · النواظم: %3$d · UV: %4$d · المقياس: %5$d</item>
+        <item quantity="many">تم فحص %1$d أصلًا · تم تمييز %2$d · النواظم: %3$d · UV: %4$d · المقياس: %5$d</item>
+        <item quantity="other">تم فحص %1$d من الأصول · تم تمييز %2$d · النواظم: %3$d · UV: %4$d · المقياس: %5$d</item>
+    </plurals>
     <string name="shell_bug_report_mesh_scanner_title">ماسح بيانات 3D وسلامة الشبكات</string>
     <string name="shell_bug_report_meshes_only">الشبكات فقط</string>
     <string name="shell_bug_report_metadata">البيانات الوصفية</string>
@@ -723,8 +844,8 @@
     <string name="shell_bug_report_notes">الحواشي: %1$s</string>
     <string name="shell_bug_report_opened_github_fingerprint_copied">تم فتح مشكلة GitHub لـ %1$s (تم نسخ التقرير الكامل إلى الحافظة).</string>
     <string name="shell_bug_report_opened_github_fingerprint_markdown">تم فتح مشكلة GitHub لـ %1$s (تم نسخ Markdown الكامل).</string>
-    <string name="shell_bug_report_opened_github_prefilled">تم فتح مشكلة GitHub مملوءة مسبقًا في Kaleaon/Linkpoint-Android.</string>
-    <string name="shell_bug_report_opened_github_scene_copied">تم فتح مشكلة GitHub في Kaleaon/Linkpoint-Android (تم نسخ المشهد ثلاثي الأبعاد الكامل إلى الحافظة).</string>
+    <string name="shell_bug_report_opened_github_prefilled">تم فتح مشكلة GitHub مملوءة مسبقًا في %1$s.</string>
+    <string name="shell_bug_report_opened_github_scene_copied">تم فتح مشكلة GitHub في %1$s (تم نسخ المشهد ثلاثي الأبعاد الكامل إلى الحافظة).</string>
     <string name="shell_bug_report_pick_snapshot">اختيار لقطة</string>
     <string name="shell_bug_report_pick_snapshot_cd">اختيار صورة لقطة من معرض الجهاز</string>
     <string name="shell_bug_report_preview_of_cd">معاينة %1$s</string>
@@ -744,13 +865,46 @@
     <string name="shell_bug_report_save_failed">فشل الحفظ: %1$s</string>
     <string name="shell_bug_report_save_manual_downloads_cd">حفظ تقرير الخطأ اليدوي في مجلد التنزيلات</string>
     <string name="shell_bug_report_save_report_downloads_cd">حفظ التقرير في التنزيلات</string>
+    <string name="shell_bug_report_save_result_context_unavailable">سياق Android غير متاح لتصدير Downloads.</string>
+    <string name="shell_bug_report_save_result_context_unavailable_binary">سياق Android غير متاح لتصدير Downloads الثنائي.</string>
+    <string name="shell_bug_report_save_result_mediastore_declined">رفض MediaStore إنشاء %1$s في Downloads.</string>
+    <string name="shell_bug_report_save_result_no_captured">لا توجد تقارير أخطاء ملتقطة لحفظها.</string>
+    <plurals name="shell_bug_report_save_result_saved_reports">
+        <item quantity="zero">تم حفظ %1$d من التقارير إلى %2$s</item>
+        <item quantity="one">تم حفظ تقرير واحد (%1$d) إلى %2$s</item>
+        <item quantity="two">تم حفظ تقريرين (%1$d) إلى %2$s</item>
+        <item quantity="few">تم حفظ %1$d تقارير إلى %2$s</item>
+        <item quantity="many">تم حفظ %1$d تقريرًا إلى %2$s</item>
+        <item quantity="other">تم حفظ %1$d من التقارير إلى %2$s</item>
+    </plurals>
+    <string name="shell_bug_report_save_result_saved_session_log">تم حفظ سجل الجلسة إلى %1$s</string>
+    <string name="shell_bug_report_save_result_stream_unavailable">تعذر فتح تدفق إخراج Downloads لـ %1$s.</string>
+    <string name="shell_bug_report_save_result_unknown_error">خطأ غير معروف أثناء الحفظ في Downloads</string>
+    <string name="shell_bug_report_save_result_unknown_error_snapshot">خطأ غير معروف أثناء حفظ اللقطة في Downloads</string>
     <string name="shell_bug_report_save_snapshot">انقذ (سنابشوت)</string>
     <string name="shell_bug_report_save_to_downloads">انقذوا الحمولات</string>
-    <string name="shell_bug_report_saved_full_diagnostics">تم حفظ تقرير الخطأ مع التشخيص الكامل (%1$d من عناصر المشهد%2$s).</string>
+    <plurals name="shell_bug_report_saved_full_diagnostics">
+        <item quantity="zero">تم حفظ تقرير الخطأ مع التشخيص الكامل (%1$d من عناصر المشهد%2$s).</item>
+        <item quantity="one">تم حفظ تقرير الخطأ مع التشخيص الكامل (عنصر مشهد واحد: %1$d%2$s).</item>
+        <item quantity="two">تم حفظ تقرير الخطأ مع التشخيص الكامل (عنصرا مشهد: %1$d%2$s).</item>
+        <item quantity="few">تم حفظ تقرير الخطأ مع التشخيص الكامل (%1$d عناصر مشهد%2$s).</item>
+        <item quantity="many">تم حفظ تقرير الخطأ مع التشخيص الكامل (%1$d عنصر مشهد%2$s).</item>
+        <item quantity="other">تم حفظ تقرير الخطأ مع التشخيص الكامل (%1$d من عناصر المشهد%2$s).</item>
+    </plurals>
     <string name="shell_bug_report_saved_locally">تم حفظ تقرير الخطأ محليًا%1$s.</string>
+    <string name="shell_bug_report_saved_notes_title">تقرير خطأ (%1$s)</string>
+    <string name="shell_bug_report_saved_title_fallback">محفوظ</string>
     <string name="shell_bug_report_saved_to">تم الحفظ في %1$s</string>
     <string name="shell_bug_report_scan_loaded_meshes">فحص شبكات 3D المحمّلة</string>
     <string name="shell_bug_report_scans_loaded_3d_meshes_sculpt">وحمّلت الفحوصات ثلاثية الأبعاد، وخرائط النحت، والرشات الإجرائية، ومصفوفات الشظايا المتينة للطبيعيات/التواؤن المعكوسة، ونسقيات الأشعة فوق البنفسجية المعكوسة، والتصعيد السلبي.</string>
+    <plurals name="shell_bug_report_scene_snapshot_title">
+        <item quantity="zero">لقطة المشهد (%1$d من العناصر)</item>
+        <item quantity="one">لقطة المشهد (عنصر واحد: %1$d)</item>
+        <item quantity="two">لقطة المشهد (عنصران: %1$d)</item>
+        <item quantity="few">لقطة المشهد (%1$d عناصر)</item>
+        <item quantity="many">لقطة المشهد (%1$d عنصرًا)</item>
+        <item quantity="other">لقطة المشهد (%1$d من العناصر)</item>
+    </plurals>
     <string name="shell_bug_report_send_bug_report">تقرير حشرات</string>
     <string name="shell_bug_report_send_bug_report_2">إرسال تقرير بوغ</string>
     <string name="shell_bug_report_send_crash_endpoint_cd">إرسال تقرير العطل إلى نقطة نهاية التقارير</string>
@@ -774,6 +928,7 @@
     <string name="shell_bug_report_sending_to_endpoint">جارٍ الإرسال إلى الخادم…</string>
     <string name="shell_bug_report_session_diag_profile_title">تشخيص الجلسة · %1$s</string>
     <string name="shell_bug_report_session_diag_title">تشخيص الجلسة</string>
+    <string name="shell_bug_report_shader_error_detail">خطأ: %1$s</string>
     <string name="shell_bug_report_shader_error_state">خطأ في المظلّل</string>
     <string name="shell_bug_report_share">مشاركة</string>
     <string name="shell_bug_report_share_report_cd">مشاركة التقرير</string>
@@ -787,8 +942,46 @@
     <string name="shell_bug_report_status_flagged">معلّم</string>
     <string name="shell_bug_report_status_healthy">سليم</string>
     <string name="shell_bug_report_steps_to_reproduce_what_happened">خطوات لاستنساخ ما حدث</string>
+    <string name="shell_bug_report_system_info_clipboard_label">معلومات نظام Linkpoint</string>
+    <string name="shell_bug_report_telemetry_clipboard_label">قياس Linkpoint عن بُعد</string>
     <string name="shell_bug_report_test_capture">الاختبار</string>
     <string name="shell_bug_report_total_scanned_healthy_flagged">مجموع المسحوق: %1$s ; Healthy: %2$s ; Flagged: %3$s</string>
+    <string name="shell_bug_report_upload_all_sent">تم إرسال جميع التقارير الملتقطة بالفعل.</string>
+    <string name="shell_bug_report_upload_auth_rejected_many">تم رفض مفتاح الإبلاغ عن الأخطاء (HTTP 401)؛ تظل التقارير في قائمة الانتظار.</string>
+    <string name="shell_bug_report_upload_auth_rejected_one">تم رفض مفتاح الإبلاغ عن الأخطاء (HTTP 401)؛ يظل التقرير في قائمة الانتظار.</string>
+    <string name="shell_bug_report_upload_configure_endpoint">قم أولاً بتكوين نقطة نهاية إبلاغ HTTPS صالحة.</string>
+    <string name="shell_bug_report_upload_dropped_oversized">تم إسقاط التقرير كبير الحجم %1$s (HTTP 413 بعد الاقتطاع).</string>
+    <plurals name="shell_bug_report_upload_failed_many">
+        <item quantity="zero">فشل إرسال %1$d تقرير خطأ؛ في قائمة الانتظار لإعادة المحاولة.</item>
+        <item quantity="one">فشل إرسال تقرير خطأ واحد (%1$d)؛ في قائمة الانتظار لإعادة المحاولة.</item>
+        <item quantity="two">فشل إرسال تقريري خطأ (%1$d)؛ في قائمة الانتظار لإعادة المحاولة.</item>
+        <item quantity="few">فشل إرسال %1$d تقارير أخطاء؛ في قائمة الانتظار لإعادة المحاولة.</item>
+        <item quantity="many">فشل إرسال %1$d تقريرًا عن الأخطاء؛ في قائمة الانتظار لإعادة المحاولة.</item>
+        <item quantity="other">فشل إرسال %1$d تقرير خطأ؛ في قائمة الانتظار لإعادة المحاولة.</item>
+    </plurals>
+    <string name="shell_bug_report_upload_failed_one">فشل تحميل التقرير %1$s (%2$s).</string>
+    <string name="shell_bug_report_upload_ingest_key_missing_many">مفتاح الاستيعاب غير مكوّن؛ تظل التقارير بأمان في قائمة الانتظار على الجهاز.</string>
+    <string name="shell_bug_report_upload_ingest_key_missing_one">مفتاح استيعاب نقطة النهاية غير مكوّن؛ يظل التقرير في قائمة الانتظار على الجهاز.</string>
+    <string name="shell_bug_report_upload_offline_queued">غير متصل — تقارير الأخطاء المعلقة في قائمة الانتظار حتى تعود الاتصالية.</string>
+    <string name="shell_bug_report_upload_report_unavailable">لم يعد تقرير الأخطاء متاحاً على الجهاز.</string>
+    <string name="shell_bug_report_upload_secret_rejected">رفض الخادم التقرير %1$s (فحص الأسرار HTTP 422)؛ لن تتم إعادة المحاولة كما هو.</string>
+    <plurals name="shell_bug_report_upload_sent_many">
+        <item quantity="zero">تم إرسال %1$d تقرير خطأ إلى نقطة نهاية الإبلاغ.</item>
+        <item quantity="one">تم إرسال تقرير خطأ واحد (%1$d) إلى نقطة نهاية الإبلاغ.</item>
+        <item quantity="two">تم إرسال تقريري خطأ (%1$d) إلى نقطة نهاية الإبلاغ.</item>
+        <item quantity="few">تم إرسال %1$d تقارير أخطاء إلى نقطة نهاية الإبلاغ.</item>
+        <item quantity="many">تم إرسال %1$d تقريرًا عن الأخطاء إلى نقطة نهاية الإبلاغ.</item>
+        <item quantity="other">تم إرسال %1$d تقرير خطأ إلى نقطة نهاية الإبلاغ.</item>
+    </plurals>
+    <string name="shell_bug_report_upload_sent_one">تم إرسال التقرير %1$s إلى نقطة نهاية الإبلاغ.</string>
+    <plurals name="shell_bug_report_upload_sent_some_queued">
+        <item quantity="zero">تم إرسال %1$d تقرير؛ يتبقى %2$d في قائمة الانتظار.</item>
+        <item quantity="one">تم إرسال تقرير واحد (%1$d)؛ يتبقى %2$d في قائمة الانتظار.</item>
+        <item quantity="two">تم إرسال تقريرين (%1$d)؛ يتبقى %2$d في قائمة الانتظار.</item>
+        <item quantity="few">تم إرسال %1$d تقارير؛ يتبقى %2$d في قائمة الانتظار.</item>
+        <item quantity="many">تم إرسال %1$d تقريرًا؛ يتبقى %2$d في قائمة الانتظار.</item>
+        <item quantity="other">تم إرسال %1$d تقرير؛ يتبقى %2$d في قائمة الانتظار.</item>
+    </plurals>
     <string name="shell_bug_report_viewer">العارض: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">ماذا كنت تفعل؟</string>
     <string name="shell_cancel_action">إلغاء</string>
@@ -868,16 +1061,21 @@
     <string name="shell_error_recovery_view_chat">عرض الدردشة</string>
     <string name="shell_grid_console_logs_clipboard_label">سجلات وحدة تحكم الشبكة</string>
     <string name="shell_grid_destinations_webview_cd">دليل الوجهات لـ %1$s</string>
+    <string name="shell_grid_splash_endpoint_destinations">الوجهات</string>
     <string name="shell_grid_splash_endpoint_help">النجدة</string>
+    <string name="shell_grid_splash_endpoint_login_uri">URI تسجيل الدخول</string>
     <string name="shell_grid_splash_endpoint_reset_password">إعادة كلمة السر</string>
     <string name="shell_grid_splash_endpoint_sign_up">وقع</string>
+    <string name="shell_grid_splash_endpoint_splash_url">URL صفحة البداية</string>
     <string name="shell_grid_splash_endpoints">نقاط النهاية</string>
     <string name="shell_grid_splash_link_clipboard_label">رابط الشبكة</string>
+    <string name="shell_grid_splash_live_status_load_failed">تعذّر تحميل حالة الشبكة المباشرة.</string>
     <string name="shell_grid_splash_live_status_unavailable">الحالة المباشرة غير متاحة</string>
     <string name="shell_grid_splash_no_destinations_guide_url_is">لم يتم تكوين رابط دليل الوجهات لـ %1$s.</string>
     <string name="shell_grid_splash_note">ملاحظة: %1$s</string>
     <string name="shell_grid_splash_open_destinations_guide">دليل تحديد المواقع المفتوحة</string>
     <string name="shell_grid_splash_open_in_browser">افتح في (بروسر)</string>
+    <string name="shell_grid_splash_open_link_failed">تعذّر فتح الرابط في متصفح خارجي.</string>
     <string name="shell_grid_splash_open_splash_page">بابا مفتوح</string>
     <string name="shell_grid_splash_querying_live_grid_status">تحديد موقع الشبكة الحية…</string>
     <string name="shell_grid_splash_refresh_info_cd">تحديث معلومات الشبكة</string>
@@ -907,6 +1105,7 @@
     <string name="shell_help_open_diagnostics">فتح التشخيص وتقارير الأخطاء</string>
     <string name="shell_help_support_links_title">روابط الدعم والشبكة</string>
     <string name="shell_help_system_info_copied">تم نسخ معلومات النظام إلى الحافظة.</string>
+    <string name="shell_local_region_default_name">منطقة محلية</string>
     <string name="shell_login_128kbps">128KBPS</string>
     <string name="shell_login_6_digit_code_from_authenticator">رمز 6 أرقام من نظام التوثيق</string>
     <string name="shell_login_add_custom_grid">إضافة الشبكة العرفية</string>
@@ -997,6 +1196,7 @@
     <string name="shell_login_password_saved_disclosure">يتم تشفير كلمات المرور المحفوظة وتجزئات المصادقة متعددة العوامل في Android Keystore ولا تُرسل إلا إلى الشبكة المحددة.</string>
     <string name="shell_login_qr_destination_set">تم تعيين الوجهة: %1$s</string>
     <string name="shell_login_qr_mcp_hint">يتم مسح رموز QR الخاصة بـ MCP بواسطة عميل الذكاء الاصطناعي الخارجي.</string>
+    <string name="shell_login_qr_routine_hint">سجّل الدخول أولًا لتشغيل وسوم تشغيل الروتين.</string>
     <string name="shell_login_read_the_terms_of_service">قراءة شروط الخدمة %1$s</string>
     <string name="shell_login_region_region_x_y_z">المنطقة/الإقليم/الفئة/الفئة أو SLurl</string>
     <string name="shell_login_remember_name">تذكّر اسمي على هذا الجهاز</string>
@@ -1019,6 +1219,7 @@
     <string name="shell_login_skeuomorph_grid_access">Linkpoint · تسجيل الدخول إلى الشبكة</string>
     <string name="shell_login_sound">الصوت</string>
     <string name="shell_login_start_at">ابدأ</string>
+    <string name="shell_login_start_custom_placeholder">منطقة مخصصة أو SLurl</string>
     <string name="shell_login_start_favorites">المفضلة</string>
     <string name="shell_login_start_recent_locations">المواقع الأخيرة</string>
     <string name="shell_login_swiss_grid_access">01 · الوصول للشبكة</string>
@@ -1044,12 +1245,12 @@
     <string name="shell_mcp_endpoint_url">رابط نقطة نهاية MCP</string>
     <string name="shell_mcp_hide_token">إخفاء الرمز</string>
     <plurals name="shell_mcp_hud_queued_countdown">
-        <item quantity="zero">%1$dث · +%2$d بالانتظار</item>
-        <item quantity="one">%1$dث · +%2$d بالانتظار</item>
-        <item quantity="two">%1$dث · +%2$d بالانتظار</item>
-        <item quantity="few">%1$dث · +%2$d بالانتظار</item>
-        <item quantity="many">%1$dث · +%2$d بالانتظار</item>
-        <item quantity="other">%1$dث · +%2$d بالانتظار</item>
+        <item quantity="zero">%1$d ثانية · &#x2066;+%2$d&#x2069; بالانتظار</item>
+        <item quantity="one">ثانية واحدة (%1$d) · &#x2066;+%2$d&#x2069; بالانتظار</item>
+        <item quantity="two">ثانيتان (%1$d) · &#x2066;+%2$d&#x2069; بالانتظار</item>
+        <item quantity="few">%1$d ثوانٍ · &#x2066;+%2$d&#x2069; بالانتظار</item>
+        <item quantity="many">%1$d ثانيةً · &#x2066;+%2$d&#x2069; بالانتظار</item>
+        <item quantity="other">%1$d ثانية · &#x2066;+%2$d&#x2069; بالانتظار</item>
     </plurals>
     <string name="shell_mcp_kill_switch_engaged_cd">الإيقاف الطارئ مفعّل</string>
     <string name="shell_mcp_kill_switch_halted_desc">تم إيقاف جميع استدعاءات MCP والطيار الآلي للأفاتار. أعد التفعيل عند الجاهزية.</string>
@@ -1092,7 +1293,7 @@
     <string name="shell_more_controller_l_stick_move_r">المراقب المالي: حركـة مـن طراز L-Stick Camera ; Jump %1$s ; Fly %2$s</string>
     <string name="shell_more_copy">نسخ</string>
     <string name="shell_more_create_and_share_ics">الخلق والتشارك</string>
-    <string name="shell_more_developer_settings_3d_hud_log">مستوطنات مطورة (3D HUD: %1$s ; Log Export: %2$s · Perf: %3$s)</string>
+    <string name="shell_more_developer_settings_3d_hud_log">إعدادات المطوّر (واجهة 3D HUD: %1$s · تصدير السجل: %2$s · الأداء: %3$s)</string>
     <string name="shell_more_filter_blocked_residents_objects">محفوظات مسدودة</string>
     <string name="shell_more_invite_code">الرمز: %1$s</string>
     <string name="shell_more_length_in_minutes">في دقائق</string>
@@ -1117,6 +1318,14 @@
     <string name="shell_notification_center_blocked_unsafe_link">وصلة غير آمنة مقفلة: %1$s</string>
     <string name="shell_notification_center_call_back">معاودة الاتصال</string>
     <string name="shell_notification_center_clear_read">قراءة واضحة</string>
+    <plurals name="shell_notification_center_cleared_undo">
+        <item quantity="zero">تم مسح %1$d إشعار</item>
+        <item quantity="one">تم مسح إشعار واحد (%1$d)</item>
+        <item quantity="two">تم مسح إشعارين (%1$d)</item>
+        <item quantity="few">تم مسح %1$d إشعارات</item>
+        <item quantity="many">تم مسح %1$d إشعارًا</item>
+        <item quantity="other">تم مسح %1$d إشعار</item>
+    </plurals>
     <string name="shell_notification_center_decline">كانون الأول/ديسمبر</string>
     <string name="shell_notification_center_deny">ديني</string>
     <string name="shell_notification_center_destination_host">مضيف الوجهة: %1$s</string>
@@ -1133,6 +1342,7 @@
     <string name="shell_notification_center_owner">%1$s · المالك: %2$s</string>
     <string name="shell_notification_center_requested">طُلب: %1$s</string>
     <string name="shell_notification_center_response">الرد</string>
+    <string name="shell_notification_center_show_all">عرض الكل</string>
     <string name="shell_notification_center_submit">إرسال</string>
     <string name="shell_notification_center_this_link_will_open_in">هذه الرابطه ستفتح في جهازك خارج (لينك بوينت) تحقق من المضيف قبل أن تستمر</string>
     <string name="shell_notification_web_link_clipboard_label">رابط ويب</string>
@@ -1154,7 +1364,7 @@
     <string name="shell_root_external_link">الصلة الخارجية</string>
     <string name="shell_root_external_link_host">رابط خارجي · %1$s</string>
     <string name="shell_root_grid_host">مضيف جريد: %1$s</string>
-    <string name="shell_root_group_fee_amount">الرسوم: L$%1$d</string>
+    <string name="shell_root_group_fee_amount">الرسوم: &#x2066;L$%1$d&#x2069;</string>
     <string name="shell_root_group_fee_free">مجاني</string>
     <plurals name="shell_root_group_inspector_subtitle">
         <item quantity="zero">%1$d عضو · %2$d أدوار · %3$s · %4$s</item>
@@ -1225,11 +1435,17 @@
     <string name="shell_slider_value_pill_cd">تعديل قيمة %1$s، حاليًا %2$s</string>
     <string name="shell_slurl_webview_back_cd">الرجوع إلى الصفحة السابقة</string>
     <string name="shell_slurl_webview_default_cd">صفحة ويب مضمّنة للشبكة</string>
+    <string name="shell_slurl_webview_http_error">أعادت الصفحة HTTP %1$d</string>
     <string name="shell_slurl_webview_loading">جارٍ تحميل الصفحة…</string>
     <string name="shell_slurl_webview_loading_progress">جارٍ تحميل الصفحة (%1$d%%)…</string>
+    <string name="shell_slurl_webview_preview_load_failed">تعذّر تحميل معاينة الويب</string>
+    <string name="shell_slurl_webview_preview_unavailable">معاينة الويب غير متاحة</string>
+    <string name="shell_slurl_webview_renderer_closed">أُغلق عارض معاينة الويب — اضغط إعادة التحميل أو الفتح في المتصفح.</string>
     <string name="shell_split_cockpit_pane_search">بحث</string>
     <string name="shell_split_cockpit_pane_sound">الصوتيات</string>
     <string name="shell_split_cockpit_pane_voice">الصوت</string>
+    <string name="shell_state_off">متوقف</string>
+    <string name="shell_state_on">مفعّل</string>
     <plurals name="shell_tab_unread_count">
         <item quantity="zero">لا توجد رسائل غير مقروءة (%1$d)</item>
         <item quantity="one">رسالة واحدة غير مقروءة (%1$d)</item>
@@ -1237,6 +1453,14 @@
         <item quantity="few">%1$d غير مقروءة</item>
         <item quantity="many">%1$d غير مقروءة</item>
         <item quantity="other">%1$d غير مقروءة</item>
+    </plurals>
+    <plurals name="shell_teleport_history_cleared_undo">
+        <item quantity="zero">تم مسح %1$d موقع انتقال حديث</item>
+        <item quantity="one">تم مسح موقع انتقال حديث واحد (%1$d)</item>
+        <item quantity="two">تم مسح موقعي انتقال حديثين (%1$d)</item>
+        <item quantity="few">تم مسح %1$d مواقع انتقال حديثة</item>
+        <item quantity="many">تم مسح %1$d موقع انتقال حديث</item>
+        <item quantity="other">تم مسح %1$d موقع انتقال حديث</item>
     </plurals>
     <string name="shell_teleport_history_dropd_no_locations_match">لا توجد مواقع تطابق \"%1$s\"</string>
     <string name="shell_teleport_history_dropd_no_recent_teleport_locations_yet">لم توجد مواقع حديثة للنقل عن بعد</string>
