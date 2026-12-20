@@ -1,5 +1,6 @@
 import com.sun.management.OperatingSystemMXBean
 import org.gradle.language.base.plugins.LifecycleBasePlugin
+import org.gradle.process.CommandLineArgumentProvider
 import java.lang.management.ManagementFactory
 import java.time.Duration
 
@@ -91,5 +92,14 @@ tasks.withType<Test>().configureEach {
 }
 
 
+
+class BenchmarkReportDirArgProvider(
+    @get:Internal
+    val reportDir: Provider<Directory>,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf(
+        "-Dlinkpoint.benchmark.reportDir=${reportDir.get().asFile.absolutePath}",
+    )
+}
 
 

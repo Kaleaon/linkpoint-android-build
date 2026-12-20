@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="camera_permission_recovery_pose_body">L\'autorizzazione della fotocamera è disattivata. Apri le impostazioni di Android per consentire l\'accesso alla fotocamera e acquisire pose del corpo ed espressioni facciali dal vivo.</string>
+    <string name="camera_permission_recovery_pose_title">Accesso alla fotocamera per acquisizione pose</string>
+    <string name="camera_permission_recovery_texture_body">L\'autorizzazione della fotocamera è disattivata. Apri le impostazioni di Android per consentire l\'accesso alla fotocamera e scattare foto di texture.</string>
+    <string name="camera_permission_recovery_texture_title">Accesso alla fotocamera per acquisizione texture</string>
     <string name="chat_action_back_cd">Indietro</string>
     <string name="chat_action_block">Blocca</string>
     <string name="chat_action_unblock">Sblocca</string>
@@ -17,11 +21,14 @@
         <item quantity="many">%1$d menzioni</item>
         <item quantity="other">%1$d menzioni</item>
     </plurals>
+    <string name="chat_ai_digest_mentions_panel_title">Menzioni</string>
+    <string name="chat_ai_digest_open_slurl_cd">Apri SLURL</string>
     <plurals name="chat_ai_digest_slurls_badge">
         <item quantity="one">%1$d SLURL</item>
         <item quantity="many">%1$d SLURL</item>
         <item quantity="other">%1$d SLURL</item>
     </plurals>
+    <string name="chat_ai_digest_slurls_panel_title">SLURL condivisi</string>
     <string name="chat_ai_thread_opt_out">Sospendi assistenza IA in questa chat</string>
     <string name="chat_ai_thread_resume">Riprendi assistenza IA in questa chat</string>
     <string name="chat_ai_tier_aicore">Riepilogo IA sul dispositivo</string>
@@ -150,6 +157,7 @@
     <string name="enum_inventory_asset_filter_textures">Texture</string>
     <string name="enum_inventory_view_mode_all">Tutto</string>
     <string name="enum_inventory_view_mode_recent">Recenti</string>
+    <string name="enum_link_service_web">Sito web</string>
     <string name="enum_local_chat_range_say_placeholder">Scrivi nella chat locale…</string>
     <string name="enum_local_chat_range_say_short_label">Di\'</string>
     <string name="enum_local_chat_range_shout_placeholder">Urla nella chat locale…</string>
@@ -236,8 +244,11 @@
     <string name="mic_permission_recovery_dictation_body">L\'autorizzazione del microfono è disattivata. Apri le impostazioni di Android per consentire l\'accesso al microfono e dettare i messaggi di chat.</string>
     <string name="mic_permission_recovery_dictation_title">Accesso al microfono per la dettatura</string>
     <string name="mic_permission_recovery_open_settings">Apri impostazioni</string>
+    <string name="mic_permission_recovery_sound_upload_body">L\'autorizzazione del microfono è disattivata. Apri le impostazioni di Android per consentire l\'accesso al microfono e registrare clip audio da caricare.</string>
+    <string name="mic_permission_recovery_sound_upload_title">Accesso al microfono per registrazione audio</string>
     <string name="mic_permission_recovery_voice_body">L\'autorizzazione del microfono è disattivata. Apri le impostazioni di Android per consentire l\'accesso al microfono e parlare nella chat vocale e nelle chiamate.</string>
     <string name="mic_permission_recovery_voice_title">Accesso al microfono per la voce</string>
+    <string name="notif_action_mark_as_read">Segna come letto</string>
     <string name="notif_action_reply">Rispondi</string>
     <string name="notif_catch_up_sender_label">Riepilogo rapido</string>
     <string name="notif_channel_group_chat_desc">Messaggi di chat di gruppo e avvisi in arrivo quando Linkpoint è in background</string>
@@ -407,6 +418,9 @@
     <string name="social_alt_switch_biometric_title">Sblocca account salvato</string>
     <string name="social_blocked_list_empty">Nessuno e nulla è bloccato.</string>
     <string name="social_blocked_list_filter_empty">Nessuna voce bloccata corrisponde al filtro attuale.</string>
+    <string name="social_calendar_error_minutes_required">Inserisci una durata in minuti.</string>
+    <string name="social_calendar_error_start_format" tools:ignore="TypographyDashes">Usa il formato 2026-11-05 19:30.</string>
+    <string name="social_calendar_error_title_required">Inserisci un titolo per l\'evento.</string>
     <string name="social_chat_accept">Accetta</string>
     <string name="social_chat_auto_replace_banner_summary">Espanso «%1$s» → «%2$s»</string>
     <string name="social_chat_auto_replace_undo">Annulla</string>
@@ -453,12 +467,20 @@
         <item quantity="many">%1$s · %2$d attivi</item>
         <item quantity="other">%1$s · %2$d attivi</item>
     </plurals>
+    <plurals name="social_chat_group_roster_toggle_cd">
+        <item quantity="one">Partecipanti, %1$d attivo</item>
+        <item quantity="many">Partecipanti, %1$d attivi</item>
+        <item quantity="other">Partecipanti, %1$d attivi</item>
+    </plurals>
     <string name="social_chat_group_roster_unblock_personally">Sblocca personalmente</string>
     <string name="social_chat_group_roster_unblock_personally_cd">Sblocca personalmente %1$s</string>
     <string name="social_chat_group_roster_unmute_text_cd">Riattiva testo di gruppo per %1$s</string>
     <string name="social_chat_group_roster_unmute_voice_cd">Riattiva voce di gruppo per %1$s</string>
     <string name="social_chat_group_session_joined_empty">Sessione di gruppo unita. I messaggi inviati mentre sei connesso appariranno qui.</string>
     <string name="social_chat_groups">Gruppi</string>
+    <string name="social_chat_history_next_cd">Messaggio inviato successivo</string>
+    <string name="social_chat_history_prev_cd">Messaggio inviato precedente</string>
+    <string name="social_chat_history_recalling">Richiamo del messaggio inviato</string>
     <string name="social_chat_im_chip_pending_tp">%1$s · TP</string>
     <string name="social_chat_is_typing">%1$s sta scrivendo…</string>
     <string name="social_chat_landmark_save">Salva</string>
@@ -472,6 +494,9 @@
     <string name="social_chat_logs_chip">Registri</string>
     <string name="social_chat_logs_loading">Caricamento dei registri chat…</string>
     <string name="social_chat_lure_from">Da %1$s</string>
+    <string name="social_chat_mention_chip_cd">Menziona %1$s</string>
+    <string name="social_chat_mention_chip_distance_cd">Menziona %1$s, a %2$d metri di distanza</string>
+    <string name="social_chat_mention_distance_short">· %1$d m</string>
     <string name="social_chat_message_actions">Azioni messaggio</string>
     <string name="social_chat_messages">Messaggi</string>
     <string name="social_chat_model_download_body">La traduzione tra %1$s e %2$s richiede il download di un pacchetto lingua offline (~%3$d MB). Le traduzioni vengono eseguite in privato sul tuo dispositivo.</string>
@@ -502,6 +527,12 @@
     <string name="social_chat_translate_action">Traduci</string>
     <string name="social_chat_translated_from">Tradotto da %1$s</string>
     <string name="social_chat_translating">Traduzione in corso…</string>
+    <string name="social_chat_translation_error_delete_failed">Eliminazione non riuscita</string>
+    <string name="social_chat_translation_error_download_failed">Download non riuscito</string>
+    <string name="social_chat_translation_error_insufficient_storage">Spazio di archiviazione insufficiente</string>
+    <string name="social_chat_translation_error_insufficient_storage_download">Spazio libero insufficiente per scaricare il pacchetto lingua</string>
+    <string name="social_chat_translation_error_offline_pack_required">Pacchetto lingua offline richiesto</string>
+    <string name="social_chat_translation_error_translation_failed">Traduzione non riuscita</string>
     <string name="social_chat_translation_pack_required">Pacchetto lingua richiesto</string>
     <string name="social_chat_translation_retry">Riprova</string>
     <string name="social_chat_unblock_resident">Sblocca residente</string>
@@ -570,8 +601,16 @@
     <string name="social_display_name_format_display_only">Solo nome visualizzato</string>
     <string name="social_display_name_format_legacy_only">Solo nome utente classico</string>
     <string name="social_display_name_format_title">Formato nome visualizzato</string>
+    <string name="social_group_tab_bans">Esclusioni</string>
+    <string name="social_group_tab_land_and_money">Terreni e denaro</string>
+    <string name="social_group_tab_members">Membri</string>
+    <string name="social_group_tab_notices">Avvisi</string>
+    <string name="social_group_tab_overview">Panoramica</string>
+    <string name="social_group_tab_roles">Ruoli</string>
     <string name="social_groups_grid_sent_no_groups">La griglia non ha (ancora) inviato i tuoi gruppi.</string>
     <string name="social_info_activate_gesture">Attiva gesto</string>
+    <string name="social_info_active_group_title_none">Nessun titolo di gruppo attivo</string>
+    <string name="social_info_active_group_title_tag">Tag titolo gruppo attivo</string>
     <string name="social_info_add_event_ics">Aggiungi evento (.ics)</string>
     <string name="social_info_add_layer">Aggiungi livello</string>
     <string name="social_info_add_stack">Aggiungi (Sovrapponi)</string>
@@ -583,6 +622,7 @@
     <string name="social_info_assign_to_stand_walk_run">Assegna a In piedi, Cammina, Corri, Vola, Siediti o altro slot AO</string>
     <string name="social_info_attach_wear_clothing_body_parts">Sostituisce abbigliamento e allegati attuali con questa cartella</string>
     <string name="social_info_attached_badge">Collegato</string>
+    <string name="social_info_back_to_groups">Torna ai gruppi</string>
     <string name="social_info_breadcrumb_current_folder">%1$s · Cartella corrente</string>
     <string name="social_info_by_sender">Da %1$s</string>
     <string name="social_info_cancel">Annulla</string>
@@ -628,6 +668,7 @@
     <string name="social_info_folder_actions">Azioni cartella</string>
     <string name="social_info_folder_fallback">cartella</string>
     <string name="social_info_folder_name">Nome cartella</string>
+    <string name="social_info_group_action_roles">Ruoli</string>
     <string name="social_info_group_active_tag_prefix">Tag attivo · </string>
     <string name="social_info_group_active_title_header">%1$s · Titolo attivo</string>
     <string name="social_info_group_chat_active_suffix"> · Chat attiva</string>
@@ -639,13 +680,14 @@
     <string name="social_info_group_notice_fallback">Avviso di gruppo</string>
     <string name="social_info_group_notice_suffix"> · %1$s</string>
     <string name="social_info_group_notices_count">Avvisi di gruppo (%1$d)</string>
+    <string name="social_info_group_notices_muted">Avvisi silenziati</string>
     <string name="social_info_group_notices_off">Avvisi disattivati</string>
+    <string name="social_info_group_notices_on">Avvisi attivi</string>
     <string name="social_info_group_receives_notices">Riceve avvisi del gruppo</string>
     <string name="social_info_group_roles_count">Ruoli del gruppo (%1$d)</string>
-    <string name="social_info_groups_panel_subtitle">Tocca un gruppo per statuto e avvisi, apri la chat di gruppo o attiva il tuo titolo</string>
-    <string name="social_info_groups_panel_title">Gruppi (%1$d)</string>
     <string name="social_info_include_trash">Includi Cestino</string>
     <string name="social_info_inside_folder">Dentro: %1$s</string>
+    <string name="social_info_inventory_fallback">Inventario</string>
     <plurals name="social_info_inventory_loaded_only">
         <item quantity="one">Solo cartelle caricate · %1$d cartella non ancora caricata</item>
         <item quantity="many">Solo cartelle caricate · %1$d cartelle non ancora caricate</item>
@@ -667,12 +709,19 @@
     <string name="social_info_no_archived_notices_returned_by">Nessun avviso archiviato restituito dal simulatore.</string>
     <string name="social_info_no_group_notices_received_during">Nessun avviso di gruppo ricevuto durante questa sessione.</string>
     <string name="social_info_no_matching_destination_folders">Nessuna cartella di destinazione corrispondente.</string>
+    <string name="social_info_notice_added_item">Aggiunto %1$s.</string>
+    <string name="social_info_notice_added_to_point">Aggiunto %1$s a %2$s.</string>
+    <string name="social_info_notice_applied_settings_local">Applicato \"%1$s\" localmente.</string>
     <string name="social_info_notice_applied_settings_parcel">\"%1$s\" applicato a %2$s.</string>
+    <string name="social_info_notice_apply_settings_failed">Impossibile applicare la risorsa impostazioni.</string>
+    <string name="social_info_notice_attached_item">Indossato %1$s.</string>
+    <string name="social_info_notice_attached_to_point">Indossato %1$s su %2$s.</string>
     <string name="social_info_notice_copied_item">\"%1$s\" copiato in %2$s.</string>
     <string name="social_info_notice_created_link">Collegamento a \"%1$s\" creato in %2$s.</string>
     <string name="social_info_notice_env_restricted_rlva">Le modifiche all\'ambiente sono limitate da RLVa.</string>
     <string name="social_info_notice_invalid_settings_uuid">Questo elemento Impostazioni non ha un UUID risorsa valido.</string>
     <string name="social_info_notice_no_active_parcel">Nessuna parcella attiva trovata.</string>
+    <string name="social_info_notice_parcel_eep_failed">Aggiornamento EEP del terreno non riuscito.</string>
     <string name="social_info_notice_restored_env">Ambiente condiviso di regione/parcella ripristinato.</string>
     <string name="social_info_notice_restored_item">\"%1$s\" ripristinato in %2$s.</string>
     <string name="social_info_open_theme_layout_studio">Apri studio temi e layout</string>
@@ -769,8 +818,15 @@
         <item quantity="many">Avviso: salvato \"%1$s\" con %2$d collegati e %3$d non riusciti; outfit attivo invariato (%4$s)</item>
         <item quantity="other">Avviso: salvato \"%1$s\" con %2$d collegati e %3$d non riusciti; outfit attivo invariato (%4$s)</item>
     </plurals>
+    <string name="social_logs_author_incoming">In arrivo</string>
+    <string name="social_logs_author_outgoing">In uscita</string>
+    <string name="social_logs_author_you">Tu</string>
+    <string name="social_logs_channel_all">Tutti</string>
+    <string name="social_logs_channel_all_channels">Tutti i canali</string>
+    <string name="social_logs_channel_all_count">Tutti (%1$d)</string>
     <string name="social_logs_clear_cd">Cancella registri chat</string>
     <string name="social_logs_clear_search_cd">Cancella ricerca nei registri</string>
+    <string name="social_logs_export_open_failed">Impossibile aprire il file di destinazione.</string>
     <plurals name="social_logs_load_older_entries">
         <item quantity="one">Carica voci precedenti (altra %1$d)</item>
         <item quantity="many">Carica voci precedenti (altre %1$d)</item>
@@ -781,6 +837,8 @@
     <string name="social_logs_record_summary">Salvato privatamente su questo dispositivo per account residente</string>
     <string name="social_logs_record_title">Registra chat locale, IM e chat di gruppo</string>
     <string name="social_logs_save_text_cd">Salva registri come file di testo</string>
+    <string name="social_logs_share_chooser_title">Condividi registri chat</string>
+    <string name="social_logs_share_subject">Registro chat Linkpoint — %1$s</string>
     <string name="social_logs_status_export_failed">Esportazione non riuscita: %1$s</string>
     <plurals name="social_logs_status_saved_lines">
         <item quantity="one">Salvata %1$d riga di registro.</item>
@@ -791,9 +849,14 @@
     <string name="social_logs_sync_dm_title">Sincronizza cronologia messaggi diretti del server</string>
     <string name="social_logs_unknown_error">errore sconosciuto</string>
     <string name="social_lovense_allow_session_cd">Consenti %1$s per questa sessione</string>
+    <string name="social_lovense_consent_announcement">Richiesta aptica Lovense da %1$s, proprietario %2$s. Comando: %3$s</string>
     <string name="social_lovense_deny_control_cd">Nega controllo Lovense per %1$s</string>
+    <string name="social_lovense_owner_unknown">Sconosciuto</string>
     <string name="social_lovense_panic_stop_cd">Arresto di emergenza immediato di tutti i dispositivi Lovense</string>
+    <string name="social_lovense_scripted_object">Oggetto con script</string>
     <string name="social_lovense_trust_owner_cd">Fidati del proprietario %1$s per il controllo Lovense</string>
+    <string name="social_notice_attachment_fallback">Allegato</string>
+    <string name="social_notice_item_fallback">Oggetto</string>
     <string name="social_notifications_close_cd">Chiudi notifiche</string>
     <string name="social_outfit_attach_item_title">Collega %1$s</string>
     <string name="social_outfits_error_save_wearable_copy">Impossibile salvare la copia dell\'indumento</string>
@@ -803,11 +866,20 @@
     <string name="social_outfits_status_saved">%1$s salvato</string>
     <string name="social_outfits_status_saved_and_wearing">Salvato e indossato \"%1$s\"</string>
     <string name="social_people_a_resident_fallback">Un residente</string>
+    <string name="social_people_add_friend">Aggiungi amico</string>
     <string name="social_people_badge_blocked">Bloccato</string>
     <string name="social_people_badge_friend">Amico</string>
+    <string name="social_people_detail_section_moderation">Moderazione</string>
+    <string name="social_people_detail_section_social">Social</string>
+    <string name="social_people_detail_section_utilities">Strumenti</string>
     <string name="social_people_friends_list_empty">La griglia non ha inviato alcuna lista amici.</string>
     <string name="social_people_friends_offline_empty">Nessun amico offline.</string>
     <string name="social_people_friends_online_empty">Nessun amico online al momento.</string>
+    <plurals name="social_people_friends_online_summary">
+        <item quantity="one">%1$d online · %2$d contatto totale</item>
+        <item quantity="many">%1$d online · %2$d contatti totali</item>
+        <item quantity="other">%1$d online · %2$d contatti totali</item>
+    </plurals>
     <string name="social_people_friends_search_clear">Cancella ricerca amici</string>
     <string name="social_people_friends_search_empty">Nessun amico corrisponde alla ricerca.</string>
     <string name="social_people_friends_search_label">Cerca amici</string>
@@ -830,6 +902,16 @@
     <string name="social_people_offer_teleport">Offri teletrasporto</string>
     <string name="social_people_pay_l">Paga L$</string>
     <string name="social_people_pay_linden">Paga L$</string>
+    <string name="social_people_pending_requests_accept">Accetta</string>
+    <string name="social_people_pending_requests_decline">Rifiuta</string>
+    <plurals name="social_people_pending_requests_title">
+        <item quantity="one">Richiesta di amicizia in sospeso (%1$d)</item>
+        <item quantity="many">Richieste di amicizia in sospeso (%1$d)</item>
+        <item quantity="other">Richieste di amicizia in sospeso (%1$d)</item>
+    </plurals>
+    <string name="social_people_perm_short_edit">MODIF</string>
+    <string name="social_people_perm_short_map">MAPPA</string>
+    <string name="social_people_perm_short_online">ONLINE</string>
     <string name="social_people_permissions">Permessi:</string>
     <string name="social_people_profile">Profilo</string>
     <string name="social_people_radar_legend_blocked">Bloccato</string>
@@ -867,6 +949,8 @@
     <string name="social_presence_and_logs_sign_in_with_remember_checked">Accedi con Ricorda selezionato per aggiungere account qui e cambiare rapidamente.</string>
     <string name="social_presence_and_logs_stored_lines">%1$s · %2$s righe salvate</string>
     <string name="social_presence_and_logs_switch">Cambia</string>
+    <string name="social_presence_auto_accept_friend_tp_summary">Teletrasportati automaticamente quando un amico invia un invito</string>
+    <string name="social_presence_auto_accept_friend_tp_title">Accetta automaticamente i teletrasporti dagli amici</string>
     <string name="social_presence_auto_away_background_summary">Imposta subito Assente quando cambi app e ripristina Online al ritorno</string>
     <string name="social_presence_auto_away_background_title">Assente automatico in background</string>
     <string name="social_presence_auto_away_minutes">%1$d min</string>
@@ -883,6 +967,8 @@
     <string name="social_presence_busy_decline_inventory_title">Rifiuta offerte inventario quando Occupato</string>
     <string name="social_presence_busy_decline_tp_summary">Rifiuta automaticamente gli inviti di teletrasporto in arrivo mentre sei Occupato</string>
     <string name="social_presence_busy_decline_tp_title">Rifiuta teletrasporti quando Occupato</string>
+    <string name="social_presence_busy_exempt_friends_tp_summary">Mantieni attivi gli inviti degli amici in modalità Occupato</string>
+    <string name="social_presence_busy_exempt_friends_tp_title">Esenta gli amici dal rifiuto in Occupato</string>
     <string name="social_presence_collapse_away_busy_messages">Comprimi messaggi personalizzati Assente e Occupato</string>
     <string name="social_presence_custom_away_busy_replies_summary">Tocca per personalizzare i messaggi IM automatici Assente e Occupato</string>
     <string name="social_presence_custom_away_busy_replies_title">Risposte personalizzate Assente e Occupato</string>
@@ -921,6 +1007,7 @@
     <string name="social_profile_card_second_life">2ª vita</string>
     <string name="social_profile_classified_auto_renew_suffix">" · Rinnovo automatico"</string>
     <string name="social_profile_classified_details">Dettagli annuncio</string>
+    <string name="social_profile_classified_err_invalid_fee">Inserisci una tariffa intera di L$ 0 o superiore.</string>
     <string name="social_profile_classified_mature_suffix">" · Moderato"</string>
     <string name="social_profile_classified_meta_base">%1$s · L$%2$d</string>
     <string name="social_profile_copied_name">Nome del residente copiato negli appunti.</string>
@@ -943,6 +1030,8 @@
     <string name="social_profile_edit_classified_listing">Modifica annuncio</string>
     <string name="social_profile_edit_display_name">Modifica nome visualizzato</string>
     <string name="social_profile_edit_pick">Modifica luogo preferito</string>
+    <string name="social_profile_err_fl_photo_uuid">Inserisci un UUID foto vita reale valido o lascia vuoto.</string>
+    <string name="social_profile_err_sl_portrait_uuid">Inserisci un UUID ritratto SL valido o lascia vuoto.</string>
     <string name="social_profile_error_delete_classified">Impossibile eliminare l\'annuncio.</string>
     <string name="social_profile_error_delete_pick">Impossibile eliminare il preferito.</string>
     <string name="social_profile_error_publish_classified">Impossibile pubblicare l\'annuncio.</string>
@@ -1154,6 +1243,7 @@
     <string name="social_recent_filter_im">IM</string>
     <string name="social_recent_filter_nearby">Nelle vicinanze</string>
     <string name="social_recent_filtered_empty">Nessun residente recente corrisponde alla ricerca o al filtro.</string>
+    <string name="social_recent_reset_filters">Ripristina filtri</string>
     <string name="social_recent_search_placeholder">Cerca residenti recenti</string>
     <string name="social_recent_sort_label">Ordina: %1$s</string>
     <string name="social_recent_sort_most_recent">Più recenti</string>
@@ -1169,6 +1259,7 @@
     <string name="social_recent_time_hours_ago">%1$d h fa</string>
     <string name="social_recent_time_just_now">Adesso</string>
     <string name="social_recent_time_minutes_ago">%1$d min fa</string>
+    <string name="social_resident_loading">Caricamento residente…</string>
     <plurals name="social_rlva_audit_panel_subtitle_active">
         <item quantity="one">%1$d restrizione attiva</item>
         <item quantity="many">%1$d restrizioni attive</item>
@@ -1178,19 +1269,51 @@
     <string name="social_rlva_audit_panel_title">Stato e verifica RLVa</string>
     <string name="social_rlva_disable">Disattiva RLVa</string>
     <string name="social_rlva_emergency_clear_all">Emergenza: rimuovi tutte le restrizioni</string>
+    <string name="social_rlva_flag_always_run_locked">Corsa continua bloccata</string>
+    <string name="social_rlva_flag_camera_locked">Telecamera bloccata</string>
+    <string name="social_rlva_flag_env_locked">Ambiente bloccato</string>
+    <string name="social_rlva_flag_fly_locked">Volo bloccato</string>
+    <string name="social_rlva_flag_ground_sit_locked">Seduta a terra bloccata</string>
+    <string name="social_rlva_flag_hud_touch_locked">Tocco HUD bloccato</string>
+    <string name="social_rlva_flag_huds_hidden">HUD nascosti</string>
+    <string name="social_rlva_flag_inventory_locked">Inventario bloccato</string>
+    <string name="social_rlva_flag_location_hidden">Posizione nascosta</string>
+    <string name="social_rlva_flag_minimap_hidden">Minimappa nascosta</string>
+    <string name="social_rlva_flag_names_hidden">Nomi nascosti</string>
+    <string name="social_rlva_flag_sit_locked">Seduta bloccata</string>
+    <string name="social_rlva_flag_sprint_locked">Scatto bloccato</string>
+    <string name="social_rlva_flag_tp_lures_blocked">Esche TP bloccate</string>
+    <string name="social_rlva_flag_vision_sphere">Sfera visiva</string>
+    <string name="social_rlva_flag_world_map_locked">Mappa del mondo bloccata</string>
     <string name="social_rlva_guard_cam_max">Telecamera ≤ %1$s</string>
     <string name="social_rlva_guard_cam_min">Telecamera ≥ %1$s</string>
     <string name="social_rlva_guard_sit_max">Seduta ≤ %1$s</string>
     <string name="social_rlva_guard_touch_max">Tocco ≤ %1$s</string>
+    <string name="social_rlva_object_fallback">Oggetto</string>
     <string name="social_rlva_restriction_active_subtitle">Restrizione RLVa attiva</string>
+    <string name="social_script_caution_debit_body">Concedere l\'addebito consente a questo script di prelevare L$ direttamente dal tuo conto senza chiedere di nuovo. Consenti solo oggetti di proprietari fidati.</string>
+    <string name="social_script_caution_debit_title">Consentire allo script di prelevare i tuoi L$?</string>
+    <string name="social_script_caution_elevated_body">Questo script richiede permessi elevati (%1$s). Consenti solo se ti fidi di questo oggetto e del suo proprietario.</string>
+    <string name="social_script_caution_elevated_title">Concedere permessi elevati allo script?</string>
+    <string name="social_script_perm_block_object_cd">Blocca oggetto %1$s (Proprietario: %2$s)</string>
     <string name="social_script_perm_deny_cd">Nega %1$s per %2$s (Proprietario: %3$s)</string>
     <string name="social_script_perm_grant_cd">Concedi %1$s a %2$s (Proprietario: %3$s)</string>
+    <string name="social_script_perm_ignore_cd">Ignora richiesta %1$s da %2$s (Proprietario: %3$s)</string>
     <string name="social_social_and_rlva_active_rlva_3_4_guards">Protezioni RLVa 3.4+ attive: %1$s</string>
     <string name="social_social_and_rlva_deny">Rifiuta</string>
     <string name="social_social_and_rlva_grant">Consenti</string>
     <string name="social_social_and_rlva_requests">Richieste: %1$s</string>
     <string name="social_social_and_rlva_restrainedlove_api_rlva_is_disabled">RestrainedLove API (RLVa) è disabilitata per impostazione predefinita. Attivala in Impostazioni → Avanzate e sicurezza se usi oggetti RLVa.</string>
     <string name="social_social_and_rlva_rlva_is_active_no_objects">RLVa è attiva. Nessun oggetto sta attualmente imponendo restrizioni al viewer.</string>
+    <string name="social_teleport_dialog_friend_policy_title">Teletrasporti in arrivo dagli amici</string>
+    <string name="social_teleport_dialog_offer_helper">Lascia vuoto per inviare \'Join me\' (max 254 byte)</string>
+    <string name="social_teleport_dialog_recipient">A: %1$s</string>
+    <string name="social_teleport_dialog_recipient_friend">A: %1$s (Amico)</string>
+    <string name="social_teleport_dialog_request_helper">Lascia vuoto per inviare \'Could you send me a teleport?\' (max 254 byte)</string>
+    <string name="social_teleport_dialog_send_offer">Invia offerta</string>
+    <string name="social_teleport_dialog_send_request">Invia richiesta</string>
+    <string name="social_teleport_offer_dialog_title">Offri teletrasporto</string>
+    <string name="social_teleport_request_dialog_title">Richiedi teletrasporto</string>
     <string name="social_texture_picker_empty">Nessuna texture trovata nelle cartelle caricate dell\'inventario.</string>
     <string name="social_texture_picker_load_more">Carica cartella Texture</string>
     <string name="social_texture_picker_loading">Caricamento texture dell\'inventario…</string>
@@ -1213,6 +1336,7 @@
     <string name="social_voice_audio_paused_title">Audio vocale in pausa</string>
     <string name="social_voice_audio_processing_title">Elaborazione audio</string>
     <string name="social_voice_badge_muted">Muto</string>
+    <string name="social_voice_badge_silent">Silenzioso</string>
     <string name="social_voice_badge_speaking">Sta parlando</string>
     <string name="social_voice_call_accept">Accetta</string>
     <string name="social_voice_call_decline">Rifiuta</string>

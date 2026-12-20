@@ -37,6 +37,17 @@
     <string name="commerce_buy_land_shortfall">Equilíbrio insuficiente, curto por L$ %1$s</string>
     <string name="commerce_buy_land_subtitle">%1$s · %2$s m2</string>
     <string name="commerce_buy_land_title">Compre a Terra</string>
+    <string name="commerce_buy_land_validation_balance_unavailable">O saldo L$ ao vivo está indisponível no momento.</string>
+    <string name="commerce_buy_land_validation_covenant_not_accepted">Você deve aceitar o pacto da propriedade antes de comprar.</string>
+    <string name="commerce_buy_land_validation_covenant_not_loaded">O pacto da propriedade ainda não terminou de carregar.</string>
+    <string name="commerce_buy_land_validation_insufficient_balance">Saldo L$ insuficiente (faltam %1$s).</string>
+    <string name="commerce_buy_land_validation_invalid_price">O preço de venda da parcela é inválido.</string>
+    <string name="commerce_buy_land_validation_missing_group_power">Você não tem poderes de escritura de terra em %1$s.</string>
+    <string name="commerce_buy_land_validation_no_eligible_group">Selecione um grupo elegível com poderes de escritura de terra.</string>
+    <string name="commerce_buy_land_validation_no_parcel">Nenhuma parcela está selecionada no momento.</string>
+    <string name="commerce_buy_land_validation_not_for_sale">Esta parcela não está marcada para venda.</string>
+    <string name="commerce_buy_land_validation_pass_not_enabled">Os passes de acesso à parcela não estão habilitados.</string>
+    <string name="commerce_buy_land_validation_restricted_buyer">Esta parcela está reservada para outro comprador.</string>
     <string name="commerce_grid_search_action_details">Detalhes</string>
     <string name="commerce_grid_search_action_inspect">Inspecionar</string>
     <string name="commerce_grid_search_action_profile">Perfil</string>
@@ -149,6 +160,9 @@
     <string name="commerce_grid_search_teleport">Teletransporte</string>
     <string name="commerce_grid_search_title">Pesquisa na grade</string>
     <string name="commerce_grid_search_traffic">Tráfego: %1$s</string>
+    <string name="commerce_group_accounting_tab_details">Detalhes</string>
+    <string name="commerce_group_accounting_tab_planning">Planejamento</string>
+    <string name="commerce_group_accounting_tab_sales">Vendas</string>
     <string name="commerce_guardrail_ack_label">Revisei este aviso e quero continuar</string>
     <string name="commerce_guardrail_adjust_button">Ajustar limites de gasto</string>
     <string name="commerce_guardrail_daily_cap_exceeded">Este pagamento eleva o gasto de hoje para L$ %1$d, excedendo seu limite diário de L$ %2$d.</string>
@@ -167,7 +181,16 @@
     <string name="commerce_inv_pan_up_cd">Mover para cima</string>
     <string name="commerce_inv_reset_view_cd">Redefinir visualização</string>
     <string name="commerce_inv_reset_zoom_pan_cd">Redefinir zoom e posição</string>
+    <string name="commerce_inv_share_tab_friends">Amigos</string>
+    <string name="commerce_inv_share_tab_nearby">Próximos</string>
+    <string name="commerce_inv_share_tab_search">Pesquisar</string>
+    <string name="commerce_inv_texture_buffer_empty">O buffer de imagem da textura estava vazio.</string>
+    <string name="commerce_inv_texture_download_failed">Não foi possível baixar ou decodificar a textura da região.</string>
+    <string name="commerce_inv_texture_load_failed">Falha ao carregar a prévia da textura.</string>
+    <string name="commerce_inv_texture_no_asset_uuid">Este item de textura não tem UUID de asset.</string>
     <string name="commerce_inv_texture_preview_cd">Prévia da textura de %1$s</string>
+    <string name="commerce_inv_texture_zoom_panned_state">Nível de zoom %1$s, deslocado</string>
+    <string name="commerce_inv_texture_zoom_state">Nível de zoom %1$s</string>
     <string name="commerce_inventory_properties_discard_body">Suas alterações de propriedades para \"%1$s\" ainda não foram salvas. Fechar agora irá descartá-las.</string>
     <string name="commerce_inventory_properties_discard_title">Descartar alterações não salvas?</string>
     <string name="commerce_inventory_shopping_too_bytes_utf_8">%1$d / %2$d bytes</string>
@@ -226,6 +249,7 @@
     <string name="commerce_linden_payment_modal_upload_fee">Taxa de Envio</string>
     <string name="commerce_linden_payment_modal_vendor_amounts">Valores do vendedor</string>
     <string name="commerce_linden_placeholder">L$ —</string>
+    <string name="commerce_mesh_pipeline_step_gltf_source">Fonte glTF</string>
     <string name="commerce_mesh_upload_description">Descrição</string>
     <string name="commerce_mesh_upload_files_tga_j2k">Arquivos (.tga/.j2k)</string>
     <string name="commerce_mesh_upload_inventory_item_name">Inventário Nome do Item</string>
@@ -257,6 +281,9 @@
     <string name="commerce_object_buy_delivery_original">Transfere o objeto original no mundo.</string>
     <string name="commerce_object_buy_delivery_received_items">Entrega ao vivo para a pasta de itens recebidos.</string>
     <string name="commerce_object_buy_disconnected">Não conectado ao simulador.</string>
+    <string name="commerce_object_buy_err_verify_balance">Confirmando seu saldo de L$ antes de comprar…</string>
+    <string name="commerce_object_buy_err_waiting_balance">Aguardando a sincronização do seu saldo de L$…</string>
+    <string name="commerce_object_buy_err_waiting_contents">Aguardando o carregamento do conteúdo do objeto…</string>
     <string name="commerce_object_buy_failed">A compra falhou.</string>
     <string name="commerce_object_buy_insufficient_balance">Equilíbrio insuficiente: você precisa de %1$s mas tem %2$s.</string>
     <string name="commerce_object_buy_insufficient_balance_short">Equilíbrio insuficiente (tenho L$%1$d, preciso L$%2$d).</string>
@@ -286,9 +313,18 @@
     <string name="commerce_upload_collada_to_gltf_pipeline">Pipeline Collada (.dae) → glTF 2.0</string>
     <string name="commerce_upload_copied">Copiado</string>
     <string name="commerce_upload_copy_uuid">Copiar UUID</string>
+    <string name="commerce_upload_default_shared_note">Nota compartilhada</string>
+    <string name="commerce_upload_error_audio_transcode_failed">Falha ao transcodificar o áudio para Ogg Vorbis.</string>
+    <string name="commerce_upload_error_collada_conversion_failed">Falha na conversão Collada (.dae) %1$s glTF 2.0.</string>
     <string name="commerce_upload_error_empty_payload">Os dados codificados estão vazios; selecione novamente o arquivo do recurso.</string>
+    <string name="commerce_upload_error_invalid_material_json">JSON de material PBR glTF inválido.</string>
+    <string name="commerce_upload_error_load_selected_asset">Falha ao carregar o recurso selecionado.</string>
+    <string name="commerce_upload_error_open_output_stream">Não foi possível abrir o fluxo de saída.</string>
+    <string name="commerce_upload_error_parse_gltf">Falha ao analisar o modelo 3D glTF.</string>
+    <string name="commerce_upload_error_quote_failed">Não foi possível obter a cotação da taxa de upload da grade.</string>
     <string name="commerce_upload_error_save_glb">Não foi possível salvar .glb: %1$s</string>
     <string name="commerce_upload_error_write_failed">falha na gravação</string>
+    <string name="commerce_upload_folder_scripts">Roteiros</string>
     <string name="commerce_upload_gltf_mesh_pipeline">Pipeline de malha glTF 2.0</string>
     <string name="commerce_upload_hide_gltf_json">Ocultar JSON glTF 2.0 convertido</string>
     <string name="commerce_upload_inspect_gltf_json">Inspecionar JSON glTF 2.0 convertido</string>
@@ -297,10 +333,13 @@
     <string name="commerce_upload_multi_lod_physics_hull">MULTI-LOD E FÍSICA HULL</string>
     <string name="commerce_upload_notecard_preflight_title">Verificação prévia de nota</string>
     <string name="commerce_upload_notice_cancelled">Envio cancelado — nenhum L$ foi cobrado.</string>
+    <string name="commerce_upload_notice_collada_converted">Collada (.dae) %1$s glTF 2.0 + Multi-LOD LLMesh (%2$s) convertido em %3$d ms.</string>
+    <string name="commerce_upload_notice_collada_converted_simple">Collada (.dae) convertido para Multi-LOD LLMesh.</string>
     <string name="commerce_upload_notice_conversion_options_updated">Opções de conversão atualizadas — toque em Converter .dae → glTF 2.0 antes de pedir uma cotação.</string>
     <string name="commerce_upload_notice_copied_uuid">UUID %1$s copiado para a área de transferência.</string>
     <string name="commerce_upload_notice_encoded_bvh">BVH codificado → SL .anim v1.0 (%1$s, prioridade %2$d).</string>
     <string name="commerce_upload_notice_encoded_j2c">Codificado para JPEG2000 .j2c (%1$d×%2$d, %3$s).</string>
+    <string name="commerce_upload_notice_ogg_ready">Áudio Ogg Vorbis pronto (%1$s).</string>
     <plurals name="commerce_upload_notice_packaged_mesh">
         <item quantity="one">LLMesh Multi-LOD empacotado (%1$d triângulo alto, %2$d vértices do casco).</item>
         <item quantity="many">LLMesh Multi-LOD empacotado (%1$d triângulos altos, %2$d vértices do casco).</item>
@@ -309,6 +348,7 @@
     <string name="commerce_upload_notice_quoted">O servidor cotou %1$s para \"%2$s\".</string>
     <string name="commerce_upload_notice_saved_glb">Binário glTF 2.0 convertido salvo (%1$s).</string>
     <string name="commerce_upload_notice_uploaded">\"%1$s\" enviado para %2$s (inventário e saldo de L$ atualizados).</string>
+    <string name="commerce_upload_notice_wav_transcoded">WAV %1$s 44,1 kHz Mono Ogg Vorbis transcodificado (%2$s).</string>
     <string name="commerce_upload_preflight_healthy">Verificação 3D prévia: normais, orientação e coordenadas UV estão saudáveis.</string>
     <string name="commerce_upload_preflight_warning">Aviso 3D prévio: %1$s</string>
     <string name="commerce_upload_quoted_fee_remaining">Taxa Citada: %1$s → Restando: %2$s</string>
@@ -360,12 +400,15 @@
     <string name="enum_grid_search_tab_land_sales">Venda de terrenos</string>
     <string name="enum_grid_search_tab_people">Pessoas</string>
     <string name="enum_grid_search_tab_places">Lugares</string>
+    <string name="inventory_share_group_notice_copy_transfer_required">Anexos de avisos de grupo exigem permissões de Cópia e Transferência.</string>
+    <string name="notecard_attach_copy_transfer_required">O item exige permissões de Cópia e Transferência para ser incorporado.</string>
     <string name="transactions_30d_inflow">Entradas (30 dias)</string>
     <string name="transactions_30d_outflow">Saídas (30 dias)</string>
     <string name="transactions_7d_inflow">Entradas (7 dias)</string>
     <string name="transactions_7d_outflow">Saídas (7 dias)</string>
     <string name="transactions_all_inflow">Entradas totais</string>
     <string name="transactions_all_outflow">Saídas totais</string>
+    <string name="transactions_budget_over_pill">Limite excedido +%1$s</string>
     <string name="transactions_clear_history">Limpar histórico</string>
     <string name="transactions_clear_history_confirm">Limpar</string>
     <string name="transactions_clear_history_done">Registro local de L$ limpo.</string>
@@ -383,6 +426,7 @@
         <item quantity="other">%1$d transações exportadas para CSV.</item>
     </plurals>
     <string name="transactions_export_csv_unknown_error">Erro desconhecido</string>
+    <string name="transactions_filtered_count">Registros</string>
     <string name="transactions_filtered_label_format">%1$s (Filtrado)</string>
     <string name="transactions_guardrails_button">Limites de gasto</string>
     <string name="transactions_guardrails_daily_cap_label">Limite diário (L$, 0 = desativado)</string>
@@ -396,6 +440,8 @@
     <string name="transactions_guardrails_saved">Limites de gasto salvos.</string>
     <string name="transactions_guardrails_single_limit_label">Alerta de pagamento único (L$, 0 = desativado)</string>
     <string name="transactions_guardrails_title">Limites de gasto L$</string>
+    <string name="transactions_insights_title">Análises e limites</string>
+    <string name="transactions_net_flow">Fluxo líquido</string>
     <string name="transactions_today_inflow">Entradas hoje</string>
     <string name="transactions_today_outflow">Saídas hoje</string>
     <string name="transactions_top_recipients_title">Principais destinatários</string>
@@ -404,11 +450,14 @@
     <string name="transactions_window_all">Tudo</string>
     <string name="transactions_window_session">Sessão</string>
     <string name="transactions_window_today">Hoje</string>
+    <string name="upload_camera_capturing">Capturando…</string>
     <string name="upload_camera_dialog_title">Capturar foto de textura</string>
+    <string name="upload_camera_encoding">Preparando…</string>
     <string name="upload_camera_flip">Virar câmera</string>
     <string name="upload_camera_frame_hint">Alinhe a superfície dentro da moldura quadrada 1:1</string>
     <string name="upload_camera_permission_denied">A permissão da câmera é necessária para capturar uma foto de textura. Você ainda pode usar o seletor de fotos ou Arquivos sem permissão da câmera.</string>
     <string name="upload_camera_retake">Refazer</string>
+    <string name="upload_camera_retry">Tentar novamente</string>
     <string name="upload_camera_snap">Capturar</string>
     <string name="upload_camera_tile_preview">Pré-visualização em mosaico 2×2</string>
     <string name="upload_camera_unavailable">Pré-visualização da câmera indisponível neste dispositivo.</string>
@@ -428,11 +477,21 @@
     </plurals>
     <string name="upload_mic_countdown">-%1$.1fs</string>
     <string name="upload_mic_dialog_title">Gravar clipe de som</string>
+    <string name="upload_mic_discard_body">Fechar agora descartará seu clipe de som não salvo.</string>
+    <string name="upload_mic_discard_confirm">Descartar</string>
+    <string name="upload_mic_discard_keep">Manter gravação</string>
+    <string name="upload_mic_discard_title">Descartar gravação?</string>
     <string name="upload_mic_elapsed">%1$.1fs / 30.0s</string>
+    <string name="upload_mic_empty_capture">Nenhum áudio foi capturado. Verifique o microfone e tente novamente.</string>
+    <string name="upload_mic_encode_failed">Não foi possível codificar o clipe gravado.</string>
+    <string name="upload_mic_encoding">Codificando…</string>
     <string name="upload_mic_hint">PCM mono de 44,1 kHz · máximo de 30 s para Second Life / OpenSim</string>
     <string name="upload_mic_level_label">Nível de entrada</string>
     <string name="upload_mic_permission_denied">A permissão do microfone é necessária para gravar um clipe de som. Você ainda pode escolher um arquivo .wav ou .ogg sem permissão do microfone.</string>
     <string name="upload_mic_play">Reproduzir prévia</string>
+    <string name="upload_mic_playback_failed">Não foi possível reproduzir o clipe gravado.</string>
+    <string name="upload_mic_playback_progress">Progresso da reprodução</string>
+    <string name="upload_mic_read_failed">Falha na leitura do microfone (erro %1$d).</string>
     <string name="upload_mic_retake">Refazer</string>
     <string name="upload_mic_start">Iniciar gravação</string>
     <string name="upload_mic_stop">Parar</string>

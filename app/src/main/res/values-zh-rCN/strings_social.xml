@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="camera_permission_recovery_pose_body">相机权限已关闭。请打开 Android 设置以允许访问相机，从而实时捕捉身体姿势和面部表情。</string>
+    <string name="camera_permission_recovery_pose_title">用于姿势捕捉的相机权限</string>
+    <string name="camera_permission_recovery_texture_body">相机权限已关闭。请打开 Android 设置以允许访问相机，从而拍摄贴图照片。</string>
+    <string name="camera_permission_recovery_texture_title">用于贴图拍摄的相机权限</string>
     <string name="chat_action_back_cd">回来</string>
     <string name="chat_action_block">块</string>
     <string name="chat_action_unblock">解锁</string>
@@ -13,9 +17,12 @@
     <plurals name="chat_ai_digest_mentions_badge">
         <item quantity="other">%1$d 次提及</item>
     </plurals>
+    <string name="chat_ai_digest_mentions_panel_title">提及</string>
+    <string name="chat_ai_digest_open_slurl_cd">打开 SLURL</string>
     <plurals name="chat_ai_digest_slurls_badge">
         <item quantity="other">%1$d 个 SLURL</item>
     </plurals>
+    <string name="chat_ai_digest_slurls_panel_title">共享的 SLURL</string>
     <string name="chat_ai_thread_opt_out">在此聊天中暂停 AI 辅助</string>
     <string name="chat_ai_thread_resume">在此聊天中恢复 AI 辅助</string>
     <string name="chat_ai_tier_aicore">设备端 AI 摘要</string>
@@ -132,6 +139,7 @@
     <string name="enum_inventory_asset_filter_textures">纹理</string>
     <string name="enum_inventory_view_mode_all">全部( A)</string>
     <string name="enum_inventory_view_mode_recent">近期</string>
+    <string name="enum_link_service_web">网页</string>
     <string name="enum_local_chat_range_say_placeholder">在本地聊天中发言…</string>
     <string name="enum_local_chat_range_say_short_label">发言</string>
     <string name="enum_local_chat_range_shout_placeholder">在本地聊天中喊话…</string>
@@ -216,8 +224,11 @@
     <string name="mic_permission_recovery_dictation_body">麦克风权限已关闭。请打开 Android 设置以允许访问麦克风，从而进行聊天语音输入。</string>
     <string name="mic_permission_recovery_dictation_title">语音输入麦克风权限</string>
     <string name="mic_permission_recovery_open_settings">打开设置</string>
+    <string name="mic_permission_recovery_sound_upload_body">麦克风权限已关闭。请打开 Android 设置以允许访问麦克风，从而录制用于上传的音频片段。</string>
+    <string name="mic_permission_recovery_sound_upload_title">用于声音录制的麦克风权限</string>
     <string name="mic_permission_recovery_voice_body">麦克风权限已关闭。请打开 Android 设置以允许访问麦克风，从而在语音聊天和通话中发言。</string>
     <string name="mic_permission_recovery_voice_title">语音麦克风权限</string>
+    <string name="notif_action_mark_as_read">标记为已读</string>
     <string name="notif_action_reply">答复</string>
     <string name="notif_catch_up_sender_label">快速摘要</string>
     <string name="notif_channel_group_chat_desc">Linkpoint 在后台运行时收到的群组聊天消息和群组公告</string>
@@ -369,6 +380,9 @@
     <string name="social_alt_switch_biometric_title">解锁已保存的账号</string>
     <string name="social_blocked_list_empty">没有已屏蔽的人员或对象。</string>
     <string name="social_blocked_list_filter_empty">没有符合当前筛选条件的已屏蔽条目。</string>
+    <string name="social_calendar_error_minutes_required">请输入时长（分钟）。</string>
+    <string name="social_calendar_error_start_format" tools:ignore="TypographyDashes">请使用 2026-11-05 19:30 格式。</string>
+    <string name="social_calendar_error_title_required">请输入活动标题。</string>
     <string name="social_chat_accept">接受</string>
     <string name="social_chat_auto_replace_banner_summary">已将“%1$s”展开为“%2$s”</string>
     <string name="social_chat_auto_replace_undo">撤销</string>
@@ -413,12 +427,18 @@
     <plurals name="social_chat_group_roster_subtitle">
         <item quantity="other">%1$s · %2$d 人在线</item>
     </plurals>
+    <plurals name="social_chat_group_roster_toggle_cd">
+        <item quantity="other">名册，%1$d 人在线</item>
+    </plurals>
     <string name="social_chat_group_roster_unblock_personally">取消个人屏蔽</string>
     <string name="social_chat_group_roster_unblock_personally_cd">取消个人屏蔽 %1$s</string>
     <string name="social_chat_group_roster_unmute_text_cd">解除 %1$s 的群组文字禁言</string>
     <string name="social_chat_group_roster_unmute_voice_cd">解除 %1$s 的群组语音静音</string>
     <string name="social_chat_group_session_joined_empty">已加入群组会话。您在连接期间发送的消息将显示在此处。</string>
     <string name="social_chat_groups">组</string>
+    <string name="social_chat_history_next_cd">下一条已发送消息</string>
+    <string name="social_chat_history_prev_cd">上一条已发送消息</string>
+    <string name="social_chat_history_recalling">正在调出已发送消息</string>
     <string name="social_chat_im_chip_pending_tp">%1$s · 传送</string>
     <string name="social_chat_is_typing">%1$s正在输入…</string>
     <string name="social_chat_landmark_save">保存</string>
@@ -432,6 +452,9 @@
     <string name="social_chat_logs_chip">日志</string>
     <string name="social_chat_logs_loading">正在加载聊天记录…</string>
     <string name="social_chat_lure_from">从 %1$s</string>
+    <string name="social_chat_mention_chip_cd">提及 %1$s</string>
+    <string name="social_chat_mention_chip_distance_cd">提及 %1$s，距离 %2$d 米</string>
+    <string name="social_chat_mention_distance_short">· %1$d米</string>
     <string name="social_chat_message_actions">信件动作</string>
     <string name="social_chat_messages">信件</string>
     <string name="social_chat_model_download_body">在 %1$s 和 %2$s 之间翻译需要下载离线语言包（约 %3$d MB）。翻译将在你的设备上私密运行。</string>
@@ -462,6 +485,12 @@
     <string name="social_chat_translate_action">翻译</string>
     <string name="social_chat_translated_from">译自 %1$s</string>
     <string name="social_chat_translating">正在翻译…</string>
+    <string name="social_chat_translation_error_delete_failed">删除失败</string>
+    <string name="social_chat_translation_error_download_failed">下载失败</string>
+    <string name="social_chat_translation_error_insufficient_storage">存储空间不足</string>
+    <string name="social_chat_translation_error_insufficient_storage_download">可用存储空间不足，无法下载语言包</string>
+    <string name="social_chat_translation_error_offline_pack_required">需要离线语言包</string>
+    <string name="social_chat_translation_error_translation_failed">翻译失败</string>
     <string name="social_chat_translation_pack_required">需要语言包</string>
     <string name="social_chat_translation_retry">重试</string>
     <string name="social_chat_unblock_resident">解除封锁</string>
@@ -522,8 +551,16 @@
     <string name="social_display_name_format_display_only">仅显示名称</string>
     <string name="social_display_name_format_legacy_only">仅保存后遗症用户名</string>
     <string name="social_display_name_format_title">显示名称格式</string>
+    <string name="social_group_tab_bans">封禁</string>
+    <string name="social_group_tab_land_and_money">土地与资金</string>
+    <string name="social_group_tab_members">成员</string>
+    <string name="social_group_tab_notices">公告</string>
+    <string name="social_group_tab_overview">概览</string>
+    <string name="social_group_tab_roles">角色</string>
     <string name="social_groups_grid_sent_no_groups">网格（尚）未发送您的群组。</string>
     <string name="social_info_activate_gesture">激活手势</string>
+    <string name="social_info_active_group_title_none">未激活群组头衔</string>
+    <string name="social_info_active_group_title_tag">当前激活的群组头衔标签</string>
     <string name="social_info_add_event_ics">添加事件(.ics)</string>
     <string name="social_info_add_layer">添加图层</string>
     <string name="social_info_add_stack">添加( 链条)</string>
@@ -535,6 +572,7 @@
     <string name="social_info_assign_to_stand_walk_run">指派到站、走、跑、飞、坐或其他AO槽</string>
     <string name="social_info_attach_wear_clothing_body_parts">用此文件夹替换当前服装附件( A)</string>
     <string name="social_info_attached_badge">已附着</string>
+    <string name="social_info_back_to_groups">返回群组列表</string>
     <string name="social_info_breadcrumb_current_folder">%1$s · 当前文件夹</string>
     <string name="social_info_by_sender">由%1$s编辑</string>
     <string name="social_info_cancel">取消</string>
@@ -580,6 +618,7 @@
     <string name="social_info_folder_actions">文件夹操作</string>
     <string name="social_info_folder_fallback">文件夹</string>
     <string name="social_info_folder_name">文件夹名称</string>
+    <string name="social_info_group_action_roles">角色</string>
     <string name="social_info_group_active_tag_prefix">当前头衔 · </string>
     <string name="social_info_group_active_title_header">%1$s · 当前头衔</string>
     <string name="social_info_group_chat_active_suffix"> · 聊天活跃</string>
@@ -589,13 +628,14 @@
     <string name="social_info_group_notice_fallback">群组公告</string>
     <string name="social_info_group_notice_suffix"> · %1$s</string>
     <string name="social_info_group_notices_count">集体通知(%1$d)</string>
+    <string name="social_info_group_notices_muted">通知已静音</string>
     <string name="social_info_group_notices_off">通知已关闭</string>
+    <string name="social_info_group_notices_on">通知已开启</string>
     <string name="social_info_group_receives_notices">接收群组通知</string>
     <string name="social_info_group_roles_count">群组角色 (%1$d)</string>
-    <string name="social_info_groups_panel_subtitle">点按群组查看章程与公告、打开群聊或启用头衔标签</string>
-    <string name="social_info_groups_panel_title">群组 (%1$d)</string>
     <string name="social_info_include_trash">包含回收站</string>
     <string name="social_info_inside_folder">内部: %1$s</string>
+    <string name="social_info_inventory_fallback">物品栏</string>
     <plurals name="social_info_inventory_loaded_only">
         <item quantity="other">只装入了文件夹 ^ %1$d 文件夹尚未装入</item>
     </plurals>
@@ -615,12 +655,19 @@
     <string name="social_info_no_archived_notices_returned_by">没有模拟器返回的存档通知 。</string>
     <string name="social_info_no_group_notices_received_during">本届会议期间没有收到集团通知。</string>
     <string name="social_info_no_matching_destination_folders">没有匹配的目标文件夹 。</string>
+    <string name="social_info_notice_added_item">已添加 %1$s。</string>
+    <string name="social_info_notice_added_to_point">已将 %1$s 添加到 %2$s。</string>
+    <string name="social_info_notice_applied_settings_local">已在本地应用“%1$s”。</string>
     <string name="social_info_notice_applied_settings_parcel">已将“%1$s”应用于 %2$s。</string>
+    <string name="social_info_notice_apply_settings_failed">无法应用设置资产。</string>
+    <string name="social_info_notice_attached_item">已附着 %1$s。</string>
+    <string name="social_info_notice_attached_to_point">已将 %1$s 附着到 %2$s。</string>
     <string name="social_info_notice_copied_item">已将“%1$s”复制到 %2$s。</string>
     <string name="social_info_notice_created_link">已在 %2$s 中创建指向“%1$s”的链接。</string>
     <string name="social_info_notice_env_restricted_rlva">环境更改受 RLVa 限制。</string>
     <string name="social_info_notice_invalid_settings_uuid">此设置项没有有效的资产 UUID。</string>
     <string name="social_info_notice_no_active_parcel">未找到当前地块。</string>
+    <string name="social_info_notice_parcel_eep_failed">地块 EEP 更新失败。</string>
     <string name="social_info_notice_restored_env">已恢复共享区域/地块环境。</string>
     <string name="social_info_notice_restored_item">已将“%1$s”恢复到 %2$s。</string>
     <string name="social_info_open_theme_layout_studio">打开主题布局工作室( B)</string>
@@ -699,8 +746,15 @@
     <plurals name="social_inventory_saved_outfit_partial_detail">
         <item quantity="other">警告：已保存“%1$s”（成功链接 %2$d 项，失败 %3$d 项）；当前装扮未更改（%4$s）</item>
     </plurals>
+    <string name="social_logs_author_incoming">收到</string>
+    <string name="social_logs_author_outgoing">发出</string>
+    <string name="social_logs_author_you">你</string>
+    <string name="social_logs_channel_all">全部</string>
+    <string name="social_logs_channel_all_channels">所有频道</string>
+    <string name="social_logs_channel_all_count">全部 (%1$d)</string>
     <string name="social_logs_clear_cd">清空聊天日志</string>
     <string name="social_logs_clear_search_cd">清除日志搜索</string>
+    <string name="social_logs_export_open_failed">无法打开目标文件。</string>
     <plurals name="social_logs_load_older_entries">
         <item quantity="other">加载更早记录（还有 %1$d 条）</item>
     </plurals>
@@ -709,6 +763,8 @@
     <string name="social_logs_record_summary">按居民账号私密保存在此设备上</string>
     <string name="social_logs_record_title">记录本地聊天、即时消息和群组聊天</string>
     <string name="social_logs_save_text_cd">将日志保存为文本文件</string>
+    <string name="social_logs_share_chooser_title">分享聊天日志</string>
+    <string name="social_logs_share_subject">Linkpoint 聊天日志 — %1$s</string>
     <string name="social_logs_status_export_failed">导出失败：%1$s</string>
     <plurals name="social_logs_status_saved_lines">
         <item quantity="other">已保存 %1$d 行日志。</item>
@@ -717,9 +773,14 @@
     <string name="social_logs_sync_dm_title">同步服务器私信历史</string>
     <string name="social_logs_unknown_error">未知错误</string>
     <string name="social_lovense_allow_session_cd">仅限本次会话允许 %1$s</string>
+    <string name="social_lovense_consent_announcement">来自 %1$s（所有者 %2$s）的 Lovense 触觉请求。命令：%3$s</string>
     <string name="social_lovense_deny_control_cd">拒绝 %1$s 的 Lovense 控制</string>
+    <string name="social_lovense_owner_unknown">未知</string>
     <string name="social_lovense_panic_stop_cd">立即紧急停止所有 Lovense 设备</string>
+    <string name="social_lovense_scripted_object">脚本对象</string>
     <string name="social_lovense_trust_owner_cd">信任所有者 %1$s 进行 Lovense 控制</string>
+    <string name="social_notice_attachment_fallback">附件</string>
+    <string name="social_notice_item_fallback">物品</string>
     <string name="social_notifications_close_cd">关闭通知</string>
     <string name="social_outfit_attach_item_title">随附 %1$s</string>
     <string name="social_outfits_error_save_wearable_copy">无法保存穿戴物副本</string>
@@ -729,11 +790,18 @@
     <string name="social_outfits_status_saved">已保存 %1$s</string>
     <string name="social_outfits_status_saved_and_wearing">已保存并穿戴“%1$s”</string>
     <string name="social_people_a_resident_fallback">一位居民</string>
+    <string name="social_people_add_friend">添加好友</string>
     <string name="social_people_badge_blocked">已屏蔽</string>
     <string name="social_people_badge_friend">好友</string>
+    <string name="social_people_detail_section_moderation">管理</string>
+    <string name="social_people_detail_section_social">社交</string>
+    <string name="social_people_detail_section_utilities">实用工具</string>
     <string name="social_people_friends_list_empty">网格未发送好友列表。</string>
     <string name="social_people_friends_offline_empty">没有离线好友。</string>
     <string name="social_people_friends_online_empty">目前没有在线好友。</string>
+    <plurals name="social_people_friends_online_summary">
+        <item quantity="other">%1$d 人在线 · 共 %2$d 位联系人</item>
+    </plurals>
     <string name="social_people_friends_search_clear">清除好友搜索</string>
     <string name="social_people_friends_search_empty">没有匹配搜索的好友。</string>
     <string name="social_people_friends_search_label">搜索好友</string>
@@ -756,6 +824,14 @@
     <string name="social_people_offer_teleport">提供远程传送</string>
     <string name="social_people_pay_l">给 L$ 付款</string>
     <string name="social_people_pay_linden">给 L$ 付款</string>
+    <string name="social_people_pending_requests_accept">接受</string>
+    <string name="social_people_pending_requests_decline">拒绝</string>
+    <plurals name="social_people_pending_requests_title">
+        <item quantity="other">待处理好友请求 (%1$d)</item>
+    </plurals>
+    <string name="social_people_perm_short_edit">编辑</string>
+    <string name="social_people_perm_short_map">地图</string>
+    <string name="social_people_perm_short_online">在线</string>
     <string name="social_people_permissions">权限 :</string>
     <string name="social_people_profile">简介</string>
     <string name="social_people_radar_legend_blocked">已封锁</string>
@@ -793,6 +869,8 @@
     <string name="social_presence_and_logs_sign_in_with_remember_checked">与 Remember 一起签名, 以在此添加账户以快速切换 。</string>
     <string name="social_presence_and_logs_stored_lines">%1$s- %2$s 已储存线路</string>
     <string name="social_presence_and_logs_switch">切换</string>
+    <string name="social_presence_auto_accept_friend_tp_summary">好友发送传送邀请时自动传送</string>
+    <string name="social_presence_auto_accept_friend_tp_title">自动接受好友的传送邀请</string>
     <string name="social_presence_auto_away_background_summary">切换应用时立即标记为离开，返回时自动恢复在线</string>
     <string name="social_presence_auto_away_background_title">应用退至后台时自动离开</string>
     <string name="social_presence_auto_away_minutes">%1$d分钟</string>
@@ -809,6 +887,8 @@
     <string name="social_presence_busy_decline_inventory_title">忙碌时自动拒绝物品赠送</string>
     <string name="social_presence_busy_decline_tp_summary">处于忙碌模式时自动拒绝收到的传送邀请</string>
     <string name="social_presence_busy_decline_tp_title">忙碌时自动拒绝传送邀请</string>
+    <string name="social_presence_busy_exempt_friends_tp_summary">在忙碌模式下仍保留好友的传送邀请</string>
+    <string name="social_presence_busy_exempt_friends_tp_title">忙碌自动拒绝时豁免好友</string>
     <string name="social_presence_collapse_away_busy_messages">收起自定义离开和忙碌消息</string>
     <string name="social_presence_custom_away_busy_replies_summary">点按自定义离开和忙碌状态的自动私信回复</string>
     <string name="social_presence_custom_away_busy_replies_title">自定义离开与忙碌回复</string>
@@ -847,6 +927,7 @@
     <string name="social_profile_card_second_life">第二人生</string>
     <string name="social_profile_classified_auto_renew_suffix">" · 自动续期"</string>
     <string name="social_profile_classified_details">分类广告详情</string>
+    <string name="social_profile_classified_err_invalid_fee">请输入 L$ 0 或更高的整数刊登费。</string>
     <string name="social_profile_classified_mature_suffix">" · 中等分级"</string>
     <string name="social_profile_classified_meta_base">%1$s · L$%2$d</string>
     <string name="social_profile_copied_name">已将居民名称复制到剪贴板。</string>
@@ -869,6 +950,8 @@
     <string name="social_profile_edit_classified_listing">编辑分类广告</string>
     <string name="social_profile_edit_display_name">编辑显示名称</string>
     <string name="social_profile_edit_pick">编辑精选地点</string>
+    <string name="social_profile_err_fl_photo_uuid">请输入有效的现实照片 UUID 或留空。</string>
+    <string name="social_profile_err_sl_portrait_uuid">请输入有效的 SL 头像 UUID 或留空。</string>
     <string name="social_profile_error_delete_classified">无法删除分类广告。</string>
     <string name="social_profile_error_delete_pick">无法删除精选地点。</string>
     <string name="social_profile_error_publish_classified">无法发布分类广告。</string>
@@ -1066,6 +1149,7 @@
     <string name="social_recent_filter_im">私聊</string>
     <string name="social_recent_filter_nearby">附近</string>
     <string name="social_recent_filtered_empty">没有符合搜索或筛选条件的最近居民。</string>
+    <string name="social_recent_reset_filters">重置筛选</string>
     <string name="social_recent_search_placeholder">搜索最近遇到的居民</string>
     <string name="social_recent_sort_label">排序：%1$s</string>
     <string name="social_recent_sort_most_recent">最近时间</string>
@@ -1081,6 +1165,7 @@
     <string name="social_recent_time_hours_ago">%1$d小时前</string>
     <string name="social_recent_time_just_now">刚刚</string>
     <string name="social_recent_time_minutes_ago">%1$d分钟前</string>
+    <string name="social_resident_loading">正在加载居民…</string>
     <plurals name="social_rlva_audit_panel_subtitle_active">
         <item quantity="other">%1$d 项限制生效中</item>
     </plurals>
@@ -1088,19 +1173,51 @@
     <string name="social_rlva_audit_panel_title">RLVa 状态与审计</string>
     <string name="social_rlva_disable">禁用 RLVa</string>
     <string name="social_rlva_emergency_clear_all">紧急清除所有限制</string>
+    <string name="social_rlva_flag_always_run_locked">持续奔跑已锁定</string>
+    <string name="social_rlva_flag_camera_locked">相机已锁定</string>
+    <string name="social_rlva_flag_env_locked">环境已锁定</string>
+    <string name="social_rlva_flag_fly_locked">飞行已锁定</string>
+    <string name="social_rlva_flag_ground_sit_locked">地面坐姿已锁定</string>
+    <string name="social_rlva_flag_hud_touch_locked">HUD 触摸已锁定</string>
+    <string name="social_rlva_flag_huds_hidden">HUD 已隐藏</string>
+    <string name="social_rlva_flag_inventory_locked">物品栏已锁定</string>
+    <string name="social_rlva_flag_location_hidden">位置已隐藏</string>
+    <string name="social_rlva_flag_minimap_hidden">小地图已隐藏</string>
+    <string name="social_rlva_flag_names_hidden">名称已隐藏</string>
+    <string name="social_rlva_flag_sit_locked">坐姿已锁定</string>
+    <string name="social_rlva_flag_sprint_locked">冲刺已锁定</string>
+    <string name="social_rlva_flag_tp_lures_blocked">TP 诱饵已阻止</string>
+    <string name="social_rlva_flag_vision_sphere">视野球</string>
+    <string name="social_rlva_flag_world_map_locked">世界地图已锁定</string>
     <string name="social_rlva_guard_cam_max">相机 ≤ %1$s</string>
     <string name="social_rlva_guard_cam_min">相机 ≥ %1$s</string>
     <string name="social_rlva_guard_sit_max">坐下 ≤ %1$s</string>
     <string name="social_rlva_guard_touch_max">触摸 ≤ %1$s</string>
+    <string name="social_rlva_object_fallback">对象</string>
     <string name="social_rlva_restriction_active_subtitle">RLVa 限制生效中</string>
+    <string name="social_script_caution_debit_body">授予扣款权限将允许此脚本在不再次询问的情况下直接从你的账户扣除 L$。仅允许来自你完全信任的所有者的对象。</string>
+    <string name="social_script_caution_debit_title">允许脚本扣除你的 L$ 吗？</string>
+    <string name="social_script_caution_elevated_body">此脚本正在请求高级权限（%1$s）。仅在你信任此对象及其所有者时允许。</string>
+    <string name="social_script_caution_elevated_title">授予脚本高级权限吗？</string>
+    <string name="social_script_perm_block_object_cd">屏蔽对象 %1$s（所有者：%2$s）</string>
     <string name="social_script_perm_deny_cd">拒绝 %2$s 的 %1$s（所有者：%3$s）</string>
     <string name="social_script_perm_grant_cd">向 %2$s 授予 %1$s（所有者：%3$s）</string>
+    <string name="social_script_perm_ignore_cd">忽略来自 %2$s 的 %1$s 请求（所有者：%3$s）</string>
     <string name="social_social_and_rlva_active_rlva_3_4_guards">现役RLVa 3.4+ 警卫:%1$s</string>
     <string name="social_social_and_rlva_deny">拒绝</string>
     <string name="social_social_and_rlva_grant">赠款</string>
     <string name="social_social_and_rlva_requests">请求: %1$s</string>
     <string name="social_social_and_rlva_restrainedlove_api_rlva_is_disabled">restractLove API( RLVa) 默认禁用。 如果您使用 RLVa 启用的附件, 请在设置 → 高级和安全 中启用它 。</string>
     <string name="social_social_and_rlva_rlva_is_active_no_objects">RLVa 已激活。 目前没有对象对您的查看器施加限制 。</string>
+    <string name="social_teleport_dialog_friend_policy_title">来自好友的传入传送</string>
+    <string name="social_teleport_dialog_offer_helper">留空将发送 \'Join me\'（最多 254 字节）</string>
+    <string name="social_teleport_dialog_recipient">发送给：%1$s</string>
+    <string name="social_teleport_dialog_recipient_friend">发送给：%1$s（好友）</string>
+    <string name="social_teleport_dialog_request_helper">留空将发送默认请求消息（最多 254 字节）</string>
+    <string name="social_teleport_dialog_send_offer">发送邀请</string>
+    <string name="social_teleport_dialog_send_request">发送请求</string>
+    <string name="social_teleport_offer_dialog_title">发送传送邀请</string>
+    <string name="social_teleport_request_dialog_title">请求传送</string>
     <string name="social_texture_picker_empty">在已装入的目录文件夹中找不到纹理 。</string>
     <string name="social_texture_picker_load_more">装入纹理文件夹</string>
     <string name="social_texture_picker_loading">正在装入目录纹理…</string>
@@ -1123,6 +1240,7 @@
     <string name="social_voice_audio_paused_title">语音音频已暂停</string>
     <string name="social_voice_audio_processing_title">音频处理</string>
     <string name="social_voice_badge_muted">已静音</string>
+    <string name="social_voice_badge_silent">未发言</string>
     <string name="social_voice_badge_speaking">正在发言</string>
     <string name="social_voice_call_accept">接受</string>
     <string name="social_voice_call_decline">递减</string>

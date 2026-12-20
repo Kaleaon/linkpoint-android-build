@@ -120,6 +120,7 @@
     <string name="event_action_remind_me">Remind Me</string>
     <string name="event_action_reminder_set">Reminder Set</string>
     <string name="event_action_save_to_calendar">Save to Calendar</string>
+    <string name="event_error_share_failed">Unable to share calendar event on this device.</string>
     <string name="event_planner_manual_form_title">Create Manual Event</string>
     <string name="event_planner_reminder_meta">%1$s · Alert %2$d min before</string>
     <string name="event_planner_upcoming_empty">No scheduled event reminders yet. Save a reminder from Grid Search or a group notice to see it here.</string>
@@ -156,6 +157,8 @@
     <string name="experiences_allow_cd">Allow Experience %1$s</string>
     <string name="experiences_block">Block</string>
     <string name="experiences_block_cd">Block Experience %1$s</string>
+    <string name="experiences_clear_search">Clear search</string>
+    <string name="experiences_clear_search_cd">Clear Experiences search</string>
     <string name="experiences_detail_close_cd">Close Experience details</string>
     <string name="experiences_detail_description_empty">No description provided by this Experience.</string>
     <string name="experiences_detail_maturity_label">Maturity: %1$s</string>
@@ -191,6 +194,8 @@
     <string name="experiences_search_label">Search by name, owner, or UUID</string>
     <string name="experiences_unsupported_body">This grid does not advertise AgentExperiences or UpdateAgentExperiences. Second Life Experiences are unavailable on OpenSim and Local grids.</string>
     <string name="experiences_unsupported_title">Experiences not supported on this grid</string>
+    <string name="experiences_view_allowed">Show allowed</string>
+    <string name="experiences_view_blocked">Show blocked</string>
     <string name="local_grid_error_no_lan_address">No private Wi-Fi/LAN address found. Connect to Wi-Fi or choose device-only mode.</string>
     <string name="local_grid_error_no_network_interface">No network interface is available</string>
     <string name="local_grid_error_start_failed">Could not start the local region</string>
@@ -359,6 +364,7 @@
     <string name="offline_outbox_action_queue">Queue</string>
     <string name="offline_outbox_action_retry">Retry</string>
     <string name="offline_outbox_action_save">Save</string>
+    <string name="offline_outbox_action_undo">Undo</string>
     <string name="offline_outbox_banner_dismiss_cd">Dismiss outbox banner</string>
     <string name="offline_outbox_banner_review">Review</string>
     <plurals name="offline_outbox_banner_subtitle">
@@ -367,6 +373,9 @@
     </plurals>
     <string name="offline_outbox_banner_title">Outbox Ready</string>
     <string name="offline_outbox_compose_notecard">New Notecard Draft</string>
+    <string name="offline_outbox_discard_confirm_body">This queued item will be permanently removed from your offline outbox.</string>
+    <string name="offline_outbox_discard_confirm_title">Discard queued item?</string>
+    <string name="offline_outbox_discarded_snackbar">Queued item discarded.</string>
     <string name="offline_outbox_empty">No queued actions for this account. Draft a notecard, queue an IM reply from Chat Logs, or pick an outfit to wear on next login.</string>
     <string name="offline_outbox_empty_content">Enter content before saving.</string>
     <string name="offline_outbox_encryption_unavailable">Secure Keystore encryption is unavailable on this device. Offline items cannot be saved in plaintext.</string>
@@ -380,6 +389,7 @@
     <string name="offline_outbox_item_notecard_title">Notecard · %1$s</string>
     <string name="offline_outbox_item_outfit_add">Wear outfit (add)</string>
     <string name="offline_outbox_item_outfit_replace">Wear outfit (replace)</string>
+    <string name="offline_outbox_more_title">Offline Outbox</string>
     <string name="offline_outbox_notecard_body_label">Body</string>
     <string name="offline_outbox_notecard_bytes_counter">%1$d / %2$d UTF-8 bytes</string>
     <string name="offline_outbox_notecard_desc_label">Description (optional)</string>
@@ -400,10 +410,48 @@
     <string name="offline_outbox_review_sync_all">Sync All (%1$d)</string>
     <string name="offline_outbox_review_sync_selected">Sync Selected (%1$d)</string>
     <string name="offline_outbox_review_syncing">Syncing…</string>
+    <string name="offline_outbox_select_item_cd">Select %1$s</string>
+    <string name="offline_outbox_select_item_fallback_cd">Select queued item</string>
     <string name="offline_outbox_stale_badge">Older than 24h</string>
     <string name="offline_outbox_status_failed">Failed</string>
     <string name="offline_outbox_status_pending">Pending</string>
     <string name="offline_outbox_status_syncing">Syncing…</string>
+    <string name="offline_outbox_sync_error_generic">Sync failed. Try again when your connection stabilizes.</string>
+    <string name="offline_outbox_sync_error_invalid_outfit_folder">This outfit folder is no longer valid.</string>
+    <string name="offline_outbox_sync_error_invalid_recipient">This queued message has an invalid recipient.</string>
+    <string name="offline_outbox_sync_error_inventory_not_ready">Inventory is still loading. Wait a moment and retry.</string>
+    <string name="offline_outbox_sync_error_network">Network error while syncing. Check your connection and retry.</string>
+    <string name="offline_outbox_sync_error_not_connected">Not connected to Second Life. Reconnect and retry.</string>
+    <string name="offline_outbox_sync_error_outfit_failed">Could not wear this outfit right now. Try again.</string>
+    <string name="offline_outbox_sync_error_outfit_mandatory_body_part">Cannot replace a required body part without a replacement.</string>
+    <string name="offline_outbox_sync_error_outfit_not_worn">This outfit item is not currently worn.</string>
+    <string name="offline_outbox_sync_error_outfit_rlva">This outfit change is currently restricted by RLVa.</string>
+    <string name="offline_outbox_sync_error_outfit_unsupported_item">This outfit contains an unsupported item type.</string>
+    <string name="offline_outbox_sync_error_timeout">The simulator timed out. Tap Retry to try again.</string>
+    <plurals name="offline_outbox_sync_notice_failed">
+        <item quantity="one">Sync failed for %1$d item. Retry or discard below.</item>
+        <item quantity="other">Sync failed for %1$d items. Retry or discard below.</item>
+    </plurals>
+    <string name="offline_outbox_sync_notice_partial">%1$s; %2$s</string>
+    <plurals name="offline_outbox_sync_notice_partial_failed">
+        <item quantity="one">%1$d failed and remains in outbox.</item>
+        <item quantity="other">%1$d failed and remain in outbox.</item>
+    </plurals>
+    <plurals name="offline_outbox_sync_notice_partial_synced">
+        <item quantity="one">Synced %1$d item</item>
+        <item quantity="other">Synced %1$d items</item>
+    </plurals>
+    <plurals name="offline_outbox_sync_notice_succeeded">
+        <item quantity="one">Synced %1$d queued item.</item>
+        <item quantity="other">Synced %1$d queued items.</item>
+    </plurals>
+    <string name="parcel_action_about_region">About Region</string>
+    <string name="parcel_action_landmark">Landmark</string>
+    <string name="parcel_action_landmark_failed">Could not save landmark here</string>
+    <string name="parcel_action_landmark_saved">Landmark saved</string>
+    <string name="parcel_action_teleport_here">Teleport Here</string>
+    <string name="parcel_action_teleport_started">Teleporting to parcel…</string>
+    <string name="parcel_action_teleport_unavailable">Teleport unavailable right now</string>
     <string name="parcel_area_sqm_label">%1$s m²</string>
     <string name="parcel_audio_bar_allow_metered_cd">Allow parcel audio on metered network</string>
     <string name="parcel_audio_bar_badge_buffering">BUFFERING</string>
@@ -426,6 +474,11 @@
     <string name="parcel_audio_play">Play</string>
     <string name="parcel_audio_stop">Stop</string>
     <string name="parcel_audio_volume_label">Parcel music volume</string>
+    <string name="parcel_prim_breakdown_group">Group</string>
+    <string name="parcel_prim_breakdown_others">Others</string>
+    <string name="parcel_prim_breakdown_owner">Owner</string>
+    <string name="parcel_prim_breakdown_temp">Temp</string>
+    <string name="parcel_prim_remaining_label">%1$s remaining</string>
     <string name="parcel_prim_usage_label">Prims %1$s / %2$s</string>
     <string name="parcel_prim_usage_meter_cd">Parcel prim usage</string>
     <string name="privacy_shield_masked_balance" translatable="false">L$ ••••</string>
@@ -494,6 +547,7 @@
     <string name="report_abuse_confirmation_note">Abuse reports are only submitted when you tap Submit Report.</string>
     <string name="report_abuse_details_label">Details</string>
     <string name="report_abuse_details_placeholder">Describe what happened, including any relevant context</string>
+    <string name="report_abuse_error_submit_failed">Failed to submit abuse report.</string>
     <string name="report_abuse_location_label">Region &amp; Coordinates</string>
     <string name="report_abuse_object_label">Object</string>
     <string name="report_abuse_offender_label">Abuser / Owner</string>
@@ -542,6 +596,10 @@
         <item quantity="one">Resolving %1$d object name…</item>
         <item quantity="other">Resolving %1$d object names…</item>
     </plurals>
+    <plurals name="shell_badge_unread_cd">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
+    </plurals>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">A sanitized crash report is ready. Send it to the reporting endpoint, GitHub Issues, Downloads, or inspect details.</string>
     <string name="shell_bug_report_all_count">All (%1$d)</string>
@@ -561,6 +619,7 @@
     <string name="shell_bug_report_auto_upload_title">Auto-Upload to Logging / Reporting Endpoint</string>
     <string name="shell_bug_report_bug_collector_https_endpoint">Bug Collector HTTPS Endpoint</string>
     <string name="shell_bug_report_capabilities">Capabilities (%1$s): %2$s</string>
+    <string name="shell_bug_report_capture_failed">Could not capture diagnostic bug report.</string>
     <string name="shell_bug_report_captured_section">Captured Reports (%1$d)</string>
     <string name="shell_bug_report_captured_test">Captured sanitized test bug report.</string>
     <string name="shell_bug_report_capturing_and_sending">Capturing &amp; Sending…</string>
@@ -569,6 +628,10 @@
     <string name="shell_bug_report_clear_all">Clear All</string>
     <string name="shell_bug_report_clear_mobile_filamat_shader_cache">Clear Mobile .filamat Shader Cache</string>
     <string name="shell_bug_report_clear_snapshot_cd">Clear selected snapshot image</string>
+    <plurals name="shell_bug_report_cleared_filamat_cache">
+        <item quantity="one">Cleared %1$d cached mobile .filamat file. It will recompile on next 3D view load.</item>
+        <item quantity="other">Cleared %1$d cached mobile .filamat files. They will recompile on next 3D view load.</item>
+    </plurals>
     <plurals name="shell_bug_report_cleared_undo">
         <item quantity="one">Cleared %1$d captured report</item>
         <item quantity="other">Cleared %1$d captured reports</item>
@@ -583,12 +646,17 @@
     <string name="shell_bug_report_copy_report_cd">Copy report</string>
     <string name="shell_bug_report_could_not_create">Could not create bug report.</string>
     <string name="shell_bug_report_could_not_load_image">Could not load selected image.</string>
+    <string name="shell_bug_report_crash_announcement">Crash detected from previous session: %1$s</string>
     <string name="shell_bug_report_crash_banner_title">Crash Detected — Send Bug Report</string>
     <string name="shell_bug_report_custom_mat_shaders_compile_natively">Custom .mat shaders compile natively on-device into mobile OpenGL ES .filamat binaries and persist in cache.</string>
     <string name="shell_bug_report_delete_report_cd">Delete report</string>
+    <string name="shell_bug_report_detail_3d_scene_report">3D Scene Report</string>
+    <string name="shell_bug_report_detail_stack_trace">Stack Trace</string>
     <string name="shell_bug_report_details">Details</string>
     <string name="shell_bug_report_device_summary">Device: %1$s · Android %2$s · %3$s
 Region: %4$s · Theme: %5$s/%6$s · Materials: %7$d</string>
+    <string name="shell_bug_report_diagnostic_test_message">Triggered manually from Diagnostics to verify automatic bug capture and sanitization.</string>
+    <string name="shell_bug_report_diagnostic_test_title">Diagnostic test bug report</string>
     <string name="shell_bug_report_dismiss_crash_prompt_cd">Dismiss crash report prompt</string>
     <string name="shell_bug_report_downloads">Downloads: %1$s</string>
     <string name="shell_bug_report_downloads_export_failed">Downloads export failed: %1$s</string>
@@ -603,6 +671,8 @@ Region: %4$s · Theme: %5$s/%6$s · Materials: %7$d</string>
     <string name="shell_bug_report_face_flagged_prefix">"[Flagged] "</string>
     <string name="shell_bug_report_face_ok_prefix">"[OK] "</string>
     <string name="shell_bug_report_full_3d_scene_report_scene">Full 3D Scene Report (%1$s scene objs · %2$s drawn):</string>
+    <string name="shell_bug_report_grid_aditi_label">Aditi (Beta Grid)</string>
+    <string name="shell_bug_report_grid_agni_label">Agni (Main Grid)</string>
     <string name="shell_bug_report_hide_details">Hide Details</string>
     <string name="shell_bug_report_hide_metadata">Hide</string>
     <string name="shell_bug_report_hide_stack_trace">Hide Sanitized Stack Trace</string>
@@ -618,6 +688,12 @@ Region: %4$s · Theme: %5$s/%6$s · Materials: %7$d</string>
     <string name="shell_bug_report_linkpoint_crashed_during_your_previous">Linkpoint crashed during your previous session. Passwords, auth tokens, session IDs, capability URLs, and public IPs were redacted automatically.</string>
     <string name="shell_bug_report_lod_face_s_v_t">%1$s · LOD %2$s · %3$s face(s) · %4$sv / %5$st</string>
     <string name="shell_bug_report_long_stack_trace_will_be">Long stack trace will be trimmed to fit GitHub URL limits; the full sanitized report will also be copied to your clipboard automatically.</string>
+    <string name="shell_bug_report_manual_general">General</string>
+    <string name="shell_bug_report_manual_notes_title">Manual Bug Report (%1$s)</string>
+    <plurals name="shell_bug_report_manual_scene_title">
+        <item quantity="one">Manual Bug Report (%1$d scene obj)</item>
+        <item quantity="other">Manual Bug Report (%1$d scene objs)</item>
+    </plurals>
     <string name="shell_bug_report_manual_subtitle">Sends sanitized diagnostics (plus optional 3D scene and snapshot) to reporting endpoint, GitHub, or Downloads</string>
     <string name="shell_bug_report_manual_title">Report a Bug</string>
     <string name="shell_bug_report_mesh_anomaly_counts">• Reversed Normals / Winding: %1$d
@@ -629,9 +705,18 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
         <item quantity="one">%1$sFace %2$d: %3$dv/%4$dt (degen=%5$d) · revNormals=%6$s (mismatch=%7$d, inward=%8$d) · invUVs=%9$s (%10$d tri) · UV=[%11$s,%12$s]..[%13$s,%14$s]</item>
         <item quantity="other">%1$sFace %2$d: %3$dv/%4$dt (degen=%5$d) · revNormals=%6$s (mismatch=%7$d, inward=%8$d) · invUVs=%9$s (%10$d tris) · UV=[%11$s,%12$s]..[%13$s,%14$s]</item>
     </plurals>
+    <string name="shell_bug_report_mesh_scan_clipboard_label">Linkpoint 3D Mesh Integrity Scan</string>
     <string name="shell_bug_report_mesh_scan_copied">Copied 3D mesh diagnostic report to clipboard.</string>
     <string name="shell_bug_report_mesh_scan_github_opened">Opened pre-filled GitHub issue with 3D mesh metadata scan.</string>
-    <string name="shell_bug_report_mesh_scanned">Scanned %1$d 3D asset(s): %2$d flagged, %3$d healthy.</string>
+    <plurals name="shell_bug_report_mesh_scanned">
+        <item quantity="one">Scanned %1$d 3D asset: %2$d flagged, %3$d healthy.</item>
+        <item quantity="other">Scanned %1$d 3D assets: %2$d flagged, %3$d healthy.</item>
+    </plurals>
+    <string name="shell_bug_report_mesh_scanner_idle_subtitle">Audit loaded LLMesh, Sculpt, Prim &amp; Avatar geometry for reversed normals, inverted UVs &amp; negative scale</string>
+    <plurals name="shell_bug_report_mesh_scanner_summary">
+        <item quantity="one">%1$d scanned · %2$d flagged · Normals: %3$d · UVs: %4$d · Scale: %5$d</item>
+        <item quantity="other">%1$d scanned · %2$d flagged · Normals: %3$d · UVs: %4$d · Scale: %5$d</item>
+    </plurals>
     <string name="shell_bug_report_mesh_scanner_title">3D Asset Metadata &amp; Mesh Integrity Scanner</string>
     <string name="shell_bug_report_meshes_only">Meshes Only</string>
     <string name="shell_bug_report_metadata">Metadata</string>
@@ -645,8 +730,8 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_bug_report_notes">Notes: %1$s</string>
     <string name="shell_bug_report_opened_github_fingerprint_copied">Opened GitHub issue for %1$s (full report copied to clipboard).</string>
     <string name="shell_bug_report_opened_github_fingerprint_markdown">Opened GitHub issue for %1$s (full Markdown copied).</string>
-    <string name="shell_bug_report_opened_github_prefilled">Opened pre-filled GitHub issue on Kaleaon/Linkpoint-Android.</string>
-    <string name="shell_bug_report_opened_github_scene_copied">Opened GitHub issue on Kaleaon/Linkpoint-Android (full 3D scene copied to clipboard).</string>
+    <string name="shell_bug_report_opened_github_prefilled">Opened pre-filled GitHub issue on %1$s.</string>
+    <string name="shell_bug_report_opened_github_scene_copied">Opened GitHub issue on %1$s (full 3D scene copied to clipboard).</string>
     <string name="shell_bug_report_pick_snapshot">Pick Snapshot</string>
     <string name="shell_bug_report_pick_snapshot_cd">Pick snapshot image from device gallery</string>
     <string name="shell_bug_report_preview_of_cd">Preview of %1$s</string>
@@ -666,13 +751,34 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_bug_report_save_failed">Save failed: %1$s</string>
     <string name="shell_bug_report_save_manual_downloads_cd">Save manual bug report to Downloads folder</string>
     <string name="shell_bug_report_save_report_downloads_cd">Save report to Downloads</string>
+    <string name="shell_bug_report_save_result_context_unavailable">Android context unavailable for Downloads export.</string>
+    <string name="shell_bug_report_save_result_context_unavailable_binary">Android context unavailable for binary Downloads export.</string>
+    <string name="shell_bug_report_save_result_mediastore_declined">MediaStore declined creating %1$s in Downloads.</string>
+    <string name="shell_bug_report_save_result_no_captured">No captured bug reports to save.</string>
+    <plurals name="shell_bug_report_save_result_saved_reports">
+        <item quantity="one">Saved %1$d report to %2$s</item>
+        <item quantity="other">Saved %1$d reports to %2$s</item>
+    </plurals>
+    <string name="shell_bug_report_save_result_saved_session_log">Saved session log to %1$s</string>
+    <string name="shell_bug_report_save_result_stream_unavailable">Could not open Downloads output stream for %1$s.</string>
+    <string name="shell_bug_report_save_result_unknown_error">Unknown error saving to Downloads</string>
+    <string name="shell_bug_report_save_result_unknown_error_snapshot">Unknown error saving snapshot to Downloads</string>
     <string name="shell_bug_report_save_snapshot">Save Snapshot</string>
     <string name="shell_bug_report_save_to_downloads">Save to Downloads</string>
-    <string name="shell_bug_report_saved_full_diagnostics">Bug report saved with full diagnostics (%1$d scene objs%2$s).</string>
+    <plurals name="shell_bug_report_saved_full_diagnostics">
+        <item quantity="one">Bug report saved with full diagnostics (%1$d scene obj%2$s).</item>
+        <item quantity="other">Bug report saved with full diagnostics (%1$d scene objs%2$s).</item>
+    </plurals>
     <string name="shell_bug_report_saved_locally">Bug report saved locally%1$s.</string>
+    <string name="shell_bug_report_saved_notes_title">Bug Report (%1$s)</string>
+    <string name="shell_bug_report_saved_title_fallback">Saved</string>
     <string name="shell_bug_report_saved_to">Saved to %1$s</string>
     <string name="shell_bug_report_scan_loaded_meshes">Scan Loaded 3D Meshes</string>
     <string name="shell_bug_report_scans_loaded_3d_meshes_sculpt">Scans loaded 3D meshes, sculpt maps, procedural prims, and rig bind-shape matrices for reversed normals/winding, inverted UV coordinates, and negative scaling.</string>
+    <plurals name="shell_bug_report_scene_snapshot_title">
+        <item quantity="one">Scene Snapshot (%1$d obj)</item>
+        <item quantity="other">Scene Snapshot (%1$d objs)</item>
+    </plurals>
     <string name="shell_bug_report_send_bug_report">Send bug report</string>
     <string name="shell_bug_report_send_bug_report_2">Send Bug Report</string>
     <string name="shell_bug_report_send_crash_endpoint_cd">Send crash report to reporting endpoint</string>
@@ -692,6 +798,7 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_bug_report_sending_to_endpoint">Sending to Endpoint…</string>
     <string name="shell_bug_report_session_diag_profile_title">Session Diagnostics · %1$s</string>
     <string name="shell_bug_report_session_diag_title">Session Diagnostics</string>
+    <string name="shell_bug_report_shader_error_detail">Error: %1$s</string>
     <string name="shell_bug_report_shader_error_state">Shader error</string>
     <string name="shell_bug_report_share">Share</string>
     <string name="shell_bug_report_share_report_cd">Share report</string>
@@ -705,8 +812,34 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_bug_report_status_flagged">Flagged</string>
     <string name="shell_bug_report_status_healthy">Healthy</string>
     <string name="shell_bug_report_steps_to_reproduce_what_happened">Steps to reproduce &amp; what happened</string>
+    <string name="shell_bug_report_system_info_clipboard_label">Linkpoint System Info</string>
+    <string name="shell_bug_report_telemetry_clipboard_label">Linkpoint Telemetry</string>
     <string name="shell_bug_report_test_capture">Test Capture</string>
     <string name="shell_bug_report_total_scanned_healthy_flagged">Total Scanned: %1$s   ·   Healthy: %2$s   ·   Flagged: %3$s</string>
+    <string name="shell_bug_report_upload_all_sent">All captured reports have already been sent.</string>
+    <string name="shell_bug_report_upload_auth_rejected_many">Bug reporting key rejected (HTTP 401); reports remain queued.</string>
+    <string name="shell_bug_report_upload_auth_rejected_one">Bug reporting key rejected (HTTP 401); report remains queued.</string>
+    <string name="shell_bug_report_upload_configure_endpoint">Configure a valid HTTPS reporting endpoint first.</string>
+    <string name="shell_bug_report_upload_dropped_oversized">Dropped oversized report %1$s (HTTP 413 after truncation).</string>
+    <plurals name="shell_bug_report_upload_failed_many">
+        <item quantity="one">Failed to send %1$d bug report; queued to retry.</item>
+        <item quantity="other">Failed to send %1$d bug reports; queued to retry.</item>
+    </plurals>
+    <string name="shell_bug_report_upload_failed_one">Upload failed for report %1$s (%2$s).</string>
+    <string name="shell_bug_report_upload_ingest_key_missing_many">Ingest key not configured; reports remain safely queued on device.</string>
+    <string name="shell_bug_report_upload_ingest_key_missing_one">Endpoint ingest key not configured; report remains queued on device.</string>
+    <string name="shell_bug_report_upload_offline_queued">Offline — pending bug reports queued until connectivity returns.</string>
+    <string name="shell_bug_report_upload_report_unavailable">Bug report is no longer available on device.</string>
+    <string name="shell_bug_report_upload_secret_rejected">Server rejected report %1$s (HTTP 422 secret check); will not retry as-is.</string>
+    <plurals name="shell_bug_report_upload_sent_many">
+        <item quantity="one">Sent %1$d bug report to reporting endpoint.</item>
+        <item quantity="other">Sent %1$d bug reports to reporting endpoint.</item>
+    </plurals>
+    <string name="shell_bug_report_upload_sent_one">Sent report %1$s to reporting endpoint.</string>
+    <plurals name="shell_bug_report_upload_sent_some_queued">
+        <item quantity="one">Sent %1$d report; %2$d remain queued.</item>
+        <item quantity="other">Sent %1$d reports; %2$d remain queued.</item>
+    </plurals>
     <string name="shell_bug_report_viewer">Viewer: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">What were you doing? (optional)</string>
     <string name="shell_cancel_action">Cancel</string>
@@ -774,16 +907,21 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_error_recovery_view_chat">View Chat</string>
     <string name="shell_grid_console_logs_clipboard_label">Grid Console Logs</string>
     <string name="shell_grid_destinations_webview_cd">%1$s destinations guide</string>
+    <string name="shell_grid_splash_endpoint_destinations">Destinations</string>
     <string name="shell_grid_splash_endpoint_help">Help</string>
+    <string name="shell_grid_splash_endpoint_login_uri">Login URI</string>
     <string name="shell_grid_splash_endpoint_reset_password">Reset Password</string>
     <string name="shell_grid_splash_endpoint_sign_up">Sign Up</string>
+    <string name="shell_grid_splash_endpoint_splash_url">Splash URL</string>
     <string name="shell_grid_splash_endpoints">Endpoints</string>
     <string name="shell_grid_splash_link_clipboard_label">Grid Link</string>
+    <string name="shell_grid_splash_live_status_load_failed">Could not load live grid status.</string>
     <string name="shell_grid_splash_live_status_unavailable">Live status unavailable</string>
     <string name="shell_grid_splash_no_destinations_guide_url_is">No Destinations Guide URL is configured for %1$s.</string>
     <string name="shell_grid_splash_note">Note: %1$s</string>
     <string name="shell_grid_splash_open_destinations_guide">Open Destinations Guide</string>
     <string name="shell_grid_splash_open_in_browser">Open in Browser</string>
+    <string name="shell_grid_splash_open_link_failed">Could not open link in an external browser.</string>
     <string name="shell_grid_splash_open_splash_page">Open Splash Page</string>
     <string name="shell_grid_splash_querying_live_grid_status">Querying live grid status…</string>
     <string name="shell_grid_splash_refresh_info_cd">Refresh grid info</string>
@@ -813,6 +951,7 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_help_open_diagnostics">Open Diagnostics &amp; Bug Reports</string>
     <string name="shell_help_support_links_title">Support &amp; Grid Links</string>
     <string name="shell_help_system_info_copied">System info copied to clipboard.</string>
+    <string name="shell_local_region_default_name">Local Region</string>
     <string name="shell_login_128kbps">128KBPS</string>
     <string name="shell_login_6_digit_code_from_authenticator">6-digit code from authenticator app</string>
     <string name="shell_login_add_custom_grid">Add custom grid</string>
@@ -904,6 +1043,7 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_login_password_saved_disclosure">Saved passwords and MFA hashes are encrypted at rest in Android Keystore and sent only to your selected grid.</string>
     <string name="shell_login_qr_destination_set">Destination set: %1$s</string>
     <string name="shell_login_qr_mcp_hint">MCP QR codes are scanned by your external AI client.</string>
+    <string name="shell_login_qr_routine_hint">Sign in first to run routine trigger tags.</string>
     <string name="shell_login_read_the_terms_of_service">Read the %1$s Terms of Service</string>
     <string name="shell_login_region_region_x_y_z">Region, Region/x/y/z, or SLurl</string>
     <string name="shell_login_remember_name">Remember my name on this device</string>
@@ -922,6 +1062,7 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_login_skeuomorph_grid_access">Linkpoint · Grid Sign-In</string>
     <string name="shell_login_sound">Sound</string>
     <string name="shell_login_start_at">Start at</string>
+    <string name="shell_login_start_custom_placeholder">Custom region or SLurl</string>
     <string name="shell_login_start_favorites">Favorites</string>
     <string name="shell_login_start_recent_locations">Recent locations</string>
     <string name="shell_login_swiss_grid_access">01 · GRID ACCESS</string>
@@ -1012,6 +1153,10 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_notification_center_blocked_unsafe_link">Blocked unsafe link: %1$s</string>
     <string name="shell_notification_center_call_back">Call Back</string>
     <string name="shell_notification_center_clear_read">Clear Read</string>
+    <plurals name="shell_notification_center_cleared_undo">
+        <item quantity="one">Cleared %1$d notification</item>
+        <item quantity="other">Cleared %1$d notifications</item>
+    </plurals>
     <string name="shell_notification_center_decline">Decline</string>
     <string name="shell_notification_center_deny">Deny</string>
     <string name="shell_notification_center_destination_host">Destination host: %1$s</string>
@@ -1028,9 +1173,12 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_notification_center_owner">%1$s · Owner: %2$s</string>
     <string name="shell_notification_center_requested">Requested: %1$s</string>
     <string name="shell_notification_center_response">Response</string>
+    <string name="shell_notification_center_show_all">Show all</string>
     <string name="shell_notification_center_submit">Submit</string>
     <string name="shell_notification_center_this_link_will_open_in">This link will open in your device browser outside Linkpoint. Verify the host before continuing.</string>
     <string name="shell_notification_web_link_clipboard_label">Web Link</string>
+    <string name="shell_pipboy_telemetry_crt" translatable="false">CRT</string>
+    <string name="shell_pipboy_telemetry_mod" translatable="false">MOD</string>
     <string name="shell_reconnecting_action_unavailable">Reconnecting to simulator. Please wait until connected.</string>
     <string name="shell_reconnecting_simulator_notice">Reconnecting to simulator. Simulator actions pause until connected.</string>
     <string name="shell_redo_action">Redo</string>
@@ -1112,14 +1260,24 @@ Scale: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_slider_value_pill_cd">Edit %1$s value, currently %2$s</string>
     <string name="shell_slurl_webview_back_cd">Go back to previous page</string>
     <string name="shell_slurl_webview_default_cd">Embedded grid web page</string>
+    <string name="shell_slurl_webview_http_error">Page returned HTTP %1$d</string>
     <string name="shell_slurl_webview_loading">Loading page…</string>
     <string name="shell_slurl_webview_loading_progress">Loading page (%1$d%%)…</string>
+    <string name="shell_slurl_webview_preview_load_failed">Unable to load web preview</string>
+    <string name="shell_slurl_webview_preview_unavailable">Web preview unavailable</string>
+    <string name="shell_slurl_webview_renderer_closed">Web preview renderer closed — tap Reload or Open in Browser.</string>
     <string name="shell_split_cockpit_pane_search">Search</string>
     <string name="shell_split_cockpit_pane_sound">Sound</string>
     <string name="shell_split_cockpit_pane_voice">Voice</string>
+    <string name="shell_state_off">OFF</string>
+    <string name="shell_state_on">ON</string>
     <plurals name="shell_tab_unread_count">
         <item quantity="one">%1$d unread</item>
         <item quantity="other">%1$d unread</item>
+    </plurals>
+    <plurals name="shell_teleport_history_cleared_undo">
+        <item quantity="one">Cleared %1$d recent teleport</item>
+        <item quantity="other">Cleared %1$d recent teleports</item>
     </plurals>
     <string name="shell_teleport_history_dropd_no_locations_match">No locations match \"%1$s\"</string>
     <string name="shell_teleport_history_dropd_no_recent_teleport_locations_yet">No recent teleport locations yet</string>
