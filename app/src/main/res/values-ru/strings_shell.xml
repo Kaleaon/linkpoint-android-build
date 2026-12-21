@@ -736,6 +736,7 @@
         <item quantity="many">%1$d непрочитанных</item>
         <item quantity="other">%1$d непрочитанных</item>
     </plurals>
+    <string name="shell_biometric_launch_failed">Не удалось запустить биометрический запрос.</string>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">Очищенный отчёт о сбое готов. Отправьте его на сервер отчётов, в GitHub Issues, сохраните в Загрузки или просмотрите детали.</string>
     <string name="shell_bug_report_all_count">Все (%1$d)</string>
@@ -1006,6 +1007,7 @@
         <item quantity="many">Отправлено %1$d отчётов; в очереди осталось: %2$d.</item>
         <item quantity="other">Отправлено %1$d отчёта; в очереди осталось: %2$d.</item>
     </plurals>
+    <string name="shell_bug_report_upload_test_blocked">Удалённая загрузка отчётов об ошибках отключена в тестовой среде.</string>
     <string name="shell_bug_report_viewer">Вьювер: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">Что вы делали? (необязательно)</string>
     <string name="shell_cancel_action">Отмена</string>
@@ -1075,6 +1077,7 @@
     <string name="shell_dev_perf_overlay_enabled_subtitle">Живой HUD рендера и памяти включён в окне Мира</string>
     <string name="shell_dev_perf_overlay_enabled_summary">Включено — показывает FPS в реальном времени, время кадра (мс), отрисованные/отсечённые объекты, VRAM, скиннинг GPU и мипмапы.</string>
     <string name="shell_dev_perf_overlay_title">Оверлей монитора производительности</string>
+    <string name="shell_dialog_pane_title">Диалоговое окно</string>
     <string name="shell_error_recovery_connection_recovery">Восстановление соединения</string>
     <string name="shell_error_recovery_issue">Проблема: %1$s (%2$s)</string>
     <string name="shell_error_recovery_retry">Повторить</string>
@@ -1445,6 +1448,7 @@
     <string name="shell_root_uid">UID: %1$s</string>
     <string name="shell_root_voice_menu_item">Голос (%1$s)</string>
     <string name="shell_root_voice_status_cd">Управление голосом</string>
+    <string name="shell_saf_open_destination_failed">Не удалось открыть файл назначения</string>
     <string name="shell_script_debug_clipboard_label">Отладка скриптов</string>
     <string name="shell_side_pane_hide">Скрыть боковую панель</string>
     <string name="shell_side_pane_show">Показать боковую панель</string>
@@ -1532,6 +1536,8 @@
     <string name="shell_update_retry">Повторить</string>
     <string name="shell_update_skip_version">Пропустить эту версию</string>
     <string name="shell_update_up_to_date">У вас последняя версия — v%1$s</string>
+    <string name="shell_wear_snapshot_save_failed">Не удалось сохранить снимок на телефоне</string>
+    <string name="shell_wear_snapshot_viewport_inactive">Откройте 3D-вид на телефоне, чтобы сделать снимок</string>
     <string name="state_block_loading_progress_cd">Ход загрузки</string>
     <string name="system_dialog_experience_allow">Разрешить</string>
     <string name="system_dialog_experience_allow_cd">Разрешить опыт %1$s (Владелец: %2$s)</string>
