@@ -664,6 +664,7 @@
     <plurals name="shell_badge_unread_cd">
         <item quantity="other">읽지 않음 %1$d건</item>
     </plurals>
+    <string name="shell_biometric_launch_failed">생체 인증 프롬프트를 실행할 수 없습니다.</string>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">질화 된 추락 보고서가 준비되었습니다. 보고서 엔드포인트, GitHub Issues, 다운로드 또는 세부 사항을 검사하십시오.</string>
     <string name="shell_bug_report_all_count">전체 (%1$d)</string>
@@ -889,6 +890,7 @@
     <plurals name="shell_bug_report_upload_sent_some_queued">
         <item quantity="other">보고서 %1$d개를 전송했습니다. %2$d개가 대기열에 남아 있습니다.</item>
     </plurals>
+    <string name="shell_bug_report_upload_test_blocked">테스트 환경에서는 원격 버그 보고서 업로드가 비활성화되어 있습니다.</string>
     <string name="shell_bug_report_viewer">구경꾼: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">무엇을 하고 계신가요? (선택 사항)</string>
     <string name="shell_cancel_action">취소</string>
@@ -949,6 +951,7 @@
     <string name="shell_dev_perf_overlay_enabled_subtitle">월드 화면에 실시간 렌더러 및 메모리 HUD 활성</string>
     <string name="shell_dev_perf_overlay_enabled_summary">활성화 — 월드 화면에 실시간 FPS, 프레임 시간(ms), 렌더/컬링 오브젝트 수, VRAM 사용량, GPU 스키닝, 밉맵 선로드를 표시합니다.</string>
     <string name="shell_dev_perf_overlay_title">성능 모니터 오버레이</string>
+    <string name="shell_dialog_pane_title">대화 상자</string>
     <string name="shell_error_recovery_connection_recovery">연결 복구</string>
     <string name="shell_error_recovery_issue">문제: %1$s (%2$s)</string>
     <string name="shell_error_recovery_retry">다시 시도</string>
@@ -1298,6 +1301,7 @@
     <string name="shell_root_uid">모델 번호: %1$s</string>
     <string name="shell_root_voice_menu_item">음성 (%1$s)</string>
     <string name="shell_root_voice_status_cd">음성제어</string>
+    <string name="shell_saf_open_destination_failed">대상 파일을 열 수 없습니다</string>
     <string name="shell_script_debug_clipboard_label">스크립트 디버그</string>
     <string name="shell_side_pane_hide">측면 패널 숨기기</string>
     <string name="shell_side_pane_show">측면 패널 표시</string>
@@ -1379,6 +1383,8 @@
     <string name="shell_update_retry">다시 시도</string>
     <string name="shell_update_skip_version">이 버전의 건너뛰기</string>
     <string name="shell_update_up_to_date">최신 버전에 있습니다 — v%1$s</string>
+    <string name="shell_wear_snapshot_save_failed">휴대폰에 스냅샷을 저장할 수 없습니다</string>
+    <string name="shell_wear_snapshot_viewport_inactive">스냅샷을 캡처하려면 휴대폰에서 3D 보기를 여세요</string>
     <string name="state_block_loading_progress_cd">로딩 진행률</string>
     <string name="system_dialog_experience_allow">허용</string>
     <string name="system_dialog_experience_allow_cd">경험 %1$s 허용 (소유자: %2$s)</string>

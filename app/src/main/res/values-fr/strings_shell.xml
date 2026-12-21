@@ -712,6 +712,7 @@
         <item quantity="many">%1$d non lus</item>
         <item quantity="other">%1$d non lus</item>
     </plurals>
+    <string name="shell_biometric_launch_failed">Impossible de lancer l’invite biométrique.</string>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">Un rapport d\'accident désinfecté est prêt. Envoyez-le au point d\'arrivée du rapport, aux problèmes GitHub, aux téléchargements ou aux inspections de détails.</string>
     <string name="shell_bug_report_all_count">Tous (%1$d)</string>
@@ -967,6 +968,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
         <item quantity="many">%1$d rapports envoyés ; %2$d restent en file.</item>
         <item quantity="other">%1$d rapports envoyés ; %2$d restent en file.</item>
     </plurals>
+    <string name="shell_bug_report_upload_test_blocked">Envoi à distance des rapports de bug désactivé dans l’environnement de test.</string>
     <string name="shell_bug_report_viewer">Affichage: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">Que faisiez-vous ?</string>
     <string name="shell_cancel_action">Annuler</string>
@@ -1033,6 +1035,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_dev_perf_overlay_enabled_subtitle">HUD de rendu et mémoire en direct activé sur la vue Monde</string>
     <string name="shell_dev_perf_overlay_enabled_summary">Activé — affiche les FPS en temps réel, le temps d\'image (ms), les objets rendus/éliminés, l\'usage VRAM, le skinning GPU et les mipmaps.</string>
     <string name="shell_dev_perf_overlay_title">Superposition du moniteur de performances</string>
+    <string name="shell_dialog_pane_title">Dialogue</string>
     <string name="shell_error_recovery_connection_recovery">Récupération de connexion</string>
     <string name="shell_error_recovery_issue">Numéro: %1$s (%2$s)</string>
     <string name="shell_error_recovery_retry">Réessayer</string>
@@ -1396,6 +1399,7 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_root_uid">UID: %1$s</string>
     <string name="shell_root_voice_menu_item">Voix (%1$s)</string>
     <string name="shell_root_voice_status_cd">Commandes vocales</string>
+    <string name="shell_saf_open_destination_failed">Impossible d’ouvrir le fichier de destination</string>
     <string name="shell_script_debug_clipboard_label">Débogage de script</string>
     <string name="shell_side_pane_hide">Masquer le panneau latéral</string>
     <string name="shell_side_pane_show">Afficher le panneau latéral</string>
@@ -1481,6 +1485,8 @@ Région : %4$s · Thème : %5$s/%6$s · Matériaux : %7$d</string>
     <string name="shell_update_retry">Réessayer</string>
     <string name="shell_update_skip_version">Sauter cette version</string>
     <string name="shell_update_up_to_date">Vous êtes sur la dernière version — v%1$s</string>
+    <string name="shell_wear_snapshot_save_failed">Impossible d’enregistrer la capture sur le téléphone</string>
+    <string name="shell_wear_snapshot_viewport_inactive">Ouvrez la vue 3D sur votre téléphone pour capturer une image</string>
     <string name="state_block_loading_progress_cd">Progression du chargement</string>
     <string name="system_dialog_experience_allow">Autoriser</string>
     <string name="system_dialog_experience_allow_cd">Autoriser l\'expérience %1$s (Propriétaire : %2$s)</string>

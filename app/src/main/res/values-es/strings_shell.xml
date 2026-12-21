@@ -712,6 +712,7 @@
         <item quantity="many">%1$d sin leer</item>
         <item quantity="other">%1$d sin leer</item>
     </plurals>
+    <string name="shell_biometric_launch_failed">No se pudo iniciar la solicitud biométrica.</string>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">Un informe de bloqueo sanitario está listo. Envíelo al punto final del informe, problemas de GitHub, descargas o detalles de inspección.</string>
     <string name="shell_bug_report_all_count">Todos (%1$d)</string>
@@ -967,6 +968,7 @@ Escala: (%2$s, %3$s, %4$s)%5$s</string>
         <item quantity="many">Se enviaron %1$d informes; %2$d siguen en cola.</item>
         <item quantity="other">Se enviaron %1$d informes; %2$d siguen en cola.</item>
     </plurals>
+    <string name="shell_bug_report_upload_test_blocked">Carga remota de informes de errores desactivada en el entorno de prueba.</string>
     <string name="shell_bug_report_viewer">Visor: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">¿Qué estabas haciendo?</string>
     <string name="shell_cancel_action">Cancelar</string>
@@ -1033,6 +1035,7 @@ Escala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_dev_perf_overlay_enabled_subtitle">HUD de renderizador y memoria en vivo activado en la vista Mundo</string>
     <string name="shell_dev_perf_overlay_enabled_summary">Activado — muestra FPS en tiempo real, tiempo de fotograma (ms), objetos dibujados/descartados, uso de VRAM, skinning GPU y precarga de mipmaps en la vista Mundo.</string>
     <string name="shell_dev_perf_overlay_title">Superposición de monitor de rendimiento</string>
+    <string name="shell_dialog_pane_title">Diálogo</string>
     <string name="shell_error_recovery_connection_recovery">Recuperación de conexión</string>
     <string name="shell_error_recovery_issue">Edición: %1$s (%2$s)</string>
     <string name="shell_error_recovery_retry">Reintentar</string>
@@ -1396,6 +1399,7 @@ Escala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_root_uid">UID: %1$s</string>
     <string name="shell_root_voice_menu_item">Voz (%1$s)</string>
     <string name="shell_root_voice_status_cd">Controles de voz</string>
+    <string name="shell_saf_open_destination_failed">No se pudo abrir el archivo de destino</string>
     <string name="shell_script_debug_clipboard_label">Depuración de scripts</string>
     <string name="shell_side_pane_hide">Ocultar panel lateral</string>
     <string name="shell_side_pane_show">Mostrar panel lateral</string>
@@ -1481,6 +1485,8 @@ Escala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_update_retry">Reintentar</string>
     <string name="shell_update_skip_version">Saltar esta versión</string>
     <string name="shell_update_up_to_date">Estás en la última versión - v%1$s</string>
+    <string name="shell_wear_snapshot_save_failed">No se pudo guardar la captura en el teléfono</string>
+    <string name="shell_wear_snapshot_viewport_inactive">Abre la vista 3D en tu teléfono para capturar una imagen</string>
     <string name="state_block_loading_progress_cd">Progreso de carga</string>
     <string name="system_dialog_experience_allow">Permitir</string>
     <string name="system_dialog_experience_allow_cd">Permitir la experiencia %1$s (Propietario: %2$s)</string>

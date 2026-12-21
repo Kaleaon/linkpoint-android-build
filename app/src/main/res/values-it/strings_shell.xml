@@ -712,6 +712,7 @@
         <item quantity="many">%1$d non letti</item>
         <item quantity="other">%1$d non letti</item>
     </plurals>
+    <string name="shell_biometric_launch_failed">Impossibile avviare la richiesta biometrica.</string>
     <string name="shell_brand_linkpoint_viewer">Linkpoint Viewer</string>
     <string name="shell_bug_report_a_sanitized_crash_report_is">Un report di arresto anomalo anonimizzato è pronto. Invialo all\'endpoint di segnalazione, a GitHub Issues, in Download o ispeziona i dettagli.</string>
     <string name="shell_bug_report_all_count">Tutti (%1$d)</string>
@@ -967,6 +968,7 @@ Scala: (%2$s, %3$s, %4$s)%5$s</string>
         <item quantity="many">Inviati %1$d rapporti; %2$d restano in coda.</item>
         <item quantity="other">Inviati %1$d rapporti; %2$d restano in coda.</item>
     </plurals>
+    <string name="shell_bug_report_upload_test_blocked">Caricamento remoto delle segnalazioni di bug disattivato nell’ambiente di test.</string>
     <string name="shell_bug_report_viewer">Viewer: %1$s %2$s (%3$s)</string>
     <string name="shell_bug_report_what_were_you_doing_optional">Cosa stavi facendo? (facoltativo)</string>
     <string name="shell_cancel_action">Annulla</string>
@@ -1033,6 +1035,7 @@ Scala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_dev_perf_overlay_enabled_subtitle">HUD live di renderer e memoria attivo sulla vista Mondo</string>
     <string name="shell_dev_perf_overlay_enabled_summary">Attivato — mostra FPS in tempo reale, tempo frame (ms), oggetti disegnati/scartati, uso VRAM, skinning GPU e precarica mipmap.</string>
     <string name="shell_dev_perf_overlay_title">Overlay monitor prestazioni</string>
+    <string name="shell_dialog_pane_title">Finestra di dialogo</string>
     <string name="shell_error_recovery_connection_recovery">Ripristino connessione</string>
     <string name="shell_error_recovery_issue">Problema: %1$s (%2$s)</string>
     <string name="shell_error_recovery_retry">Riprova</string>
@@ -1396,6 +1399,7 @@ Scala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_root_uid">UID: %1$s</string>
     <string name="shell_root_voice_menu_item">Voce (%1$s)</string>
     <string name="shell_root_voice_status_cd">Controlli vocali</string>
+    <string name="shell_saf_open_destination_failed">Impossibile aprire il file di destinazione</string>
     <string name="shell_script_debug_clipboard_label">Debug script</string>
     <string name="shell_side_pane_hide">Nascondi pannello laterale</string>
     <string name="shell_side_pane_show">Mostra pannello laterale</string>
@@ -1481,6 +1485,8 @@ Scala: (%2$s, %3$s, %4$s)%5$s</string>
     <string name="shell_update_retry">Riprova</string>
     <string name="shell_update_skip_version">Salta questa versione</string>
     <string name="shell_update_up_to_date">Hai l\'ultima versione — v%1$s</string>
+    <string name="shell_wear_snapshot_save_failed">Impossibile salvare l’istantanea sul telefono</string>
+    <string name="shell_wear_snapshot_viewport_inactive">Apri la vista 3D sul telefono per acquisire un’istantanea</string>
     <string name="state_block_loading_progress_cd">Avanzamento caricamento</string>
     <string name="system_dialog_experience_allow">Consenti</string>
     <string name="system_dialog_experience_allow_cd">Consenti l\'esperienza %1$s (Proprietario: %2$s)</string>
