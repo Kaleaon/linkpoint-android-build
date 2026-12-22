@@ -32,6 +32,7 @@ import app.linkpoint.core.image.TextureCompressionProfile
 import app.linkpoint.core.image.TextureFetcher
 import app.linkpoint.core.image.TextureUsage
 import app.linkpoint.core.parcel.BanLineMode
+import app.linkpoint.core.scene.AdaptiveExposure
 import app.linkpoint.core.scene.AlphaMode
 import app.linkpoint.core.scene.AlphaResolver
 import app.linkpoint.core.scene.AnimFetcher
@@ -49,12 +50,14 @@ import app.linkpoint.core.scene.AvatarPoser
 import app.linkpoint.core.scene.AvatarRenderOverride
 import app.linkpoint.core.scene.AvatarRig
 import app.linkpoint.core.scene.AvatarTextureSlots
+import app.linkpoint.core.scene.BounceLight
 import app.linkpoint.core.scene.CameraMode
 import app.linkpoint.core.scene.CameraPose
 import app.linkpoint.core.scene.CameraRig
 import app.linkpoint.core.scene.CategoryBeacon
 import app.linkpoint.core.scene.CategoryBeaconCollector
 import app.linkpoint.core.scene.CinematicLook
+import app.linkpoint.core.scene.CinematicLookComparisonState
 import app.linkpoint.core.scene.CinematicLookSettings
 import app.linkpoint.core.scene.FaceAppearance
 import app.linkpoint.core.scene.FlexibleParams
@@ -73,6 +76,7 @@ import app.linkpoint.core.scene.MeshFace
 import app.linkpoint.core.scene.MeshFetcher
 import app.linkpoint.core.scene.MeshLod
 import app.linkpoint.core.scene.MeshSkinner
+import app.linkpoint.core.scene.MouselookSelfVisibilitySnapshot
 import app.linkpoint.core.scene.ObjectChange
 import app.linkpoint.core.scene.ObjectMediaPlayback
 import app.linkpoint.core.scene.PCode
@@ -87,6 +91,7 @@ import app.linkpoint.core.scene.PrimVolume
 import app.linkpoint.core.scene.Quat
 import app.linkpoint.core.scene.ReflectionProbeEvaluator
 import app.linkpoint.core.scene.RenderTierPolicy
+import app.linkpoint.core.scene.ResolvedCinematicGrade
 import app.linkpoint.core.scene.ResolvedPbr
 import app.linkpoint.core.scene.SceneStore
 import app.linkpoint.core.scene.Sculpt
@@ -128,7 +133,6 @@ import app.linkpoint.viewer.world.RenderEngineBackend
 import app.linkpoint.viewer.world.RenderPerformanceHintController
 import app.linkpoint.viewer.world.RenderThreadTrimDispatcher
 import app.linkpoint.viewer.world.SurfaceCallbackPolicy
-import app.linkpoint.viewer.world.TERRAIN_PBR_ARRAY_DIMENSION_CONSTRAINED
 import app.linkpoint.viewer.world.TerrainLodPolicy
 import app.linkpoint.viewer.world.ThermalHeadroomTier
 import app.linkpoint.viewer.world.VSyncDecision
@@ -420,8 +424,6 @@ class GlesWorldRenderer(
 
     @Volatile override var glowOn: Boolean = true
 
-    // Bounce tint / adaptive exposure are Filament-path features for now;
-    // the GLES post chain keeps its fixed ACES curve (see glowOn above).
     @Volatile override var bounceLightLevel: Int = 0
 
     @Volatile override var adaptiveExposureEnabled: Boolean = false
@@ -547,6 +549,8 @@ class GlesWorldRenderer(
                 forceSync = true
             }
         }
+
+    @Volatile override var cinematicLookComparison: CinematicLookComparisonState = CinematicLookComparisonState.DEFAULT
 
     @Volatile
     override var avatarPoseState: app.linkpoint.core.scene.AvatarPoseState =
@@ -686,6 +690,12 @@ class GlesWorldRenderer(
             projectedLabels.allowAvatarNameplateLabels = value
         }
 
+    override var showComplexityXRay: Boolean
+        get() = projectedLabels.showComplexityXRay
+        set(value) {
+            projectedLabels.showComplexityXRay = value
+        }
+
     override var showLookAtCrosshairs: Boolean
         get() = projectedLabels.showLookAtCrosshairs
         set(value) {
@@ -749,6 +759,18 @@ class GlesWorldRenderer(
     @Volatile override var stats: WorldStats = WorldStats(engineLabel = "GLES 3.0")
         private set
 
+    @Volatile
+    private var _showHudsInMouselook: Boolean = false
+
+    override var showHudsInMouselook: Boolean
+        get() = _showHudsInMouselook
+        set(value) {
+            if (_showHudsInMouselook != value) {
+                _showHudsInMouselook = value
+                val _ = hudControls.syncHudVisibilityRestrictions()
+            }
+        }
+
     private val hudControls = SharedHudControlCoordinator(
         session = session,
         multiHudState = multiHudState,
@@ -771,6 +793,8 @@ class GlesWorldRenderer(
         onHudMediaPickProvider = { onHudMediaPick },
         onHudClickActionProvider = { onHudClickAction },
         mediaEnabledProvider = { sharedMediaEnabled },
+        cameraModeProvider = { cameraRig.mode },
+        showHudsInMouselookProvider = { showHudsInMouselook },
         onHudStateMutated = onHudStateMutated,
     )
 
@@ -779,7 +803,7 @@ class GlesWorldRenderer(
     private val effectiveVisibleHudIds: List<Long> get() = hudControls.effectiveVisibleHudIds
 
     override fun onRlvaRestrictionsChanged() {
-        val _ = hudControls.syncRlvaHudRestrictions()
+        val _ = hudControls.syncHudVisibilityRestrictions()
     }
     override val displayedHudId: Long? get() = hudControls.displayedHudId
     override var hudEditLayoutMode: Boolean
@@ -849,6 +873,12 @@ class GlesWorldRenderer(
     private var lastSyncedMouselook: Boolean = false
     private var lastSyncNanos = 0L
     private var lastEnvSyncNanos = 0L
+    private var lastInteriorSyncNanos = 0L
+    private val bounceLight = BounceLight()
+    private val adaptiveExposure = AdaptiveExposure()
+    private var adaptiveExposureEv: Float = 0f
+    private var lastSyncedBounceLightLevel: Int = -1
+    private var lastSyncedAdaptiveExposureEnabled: Boolean = false
     private var lastWeatherShelterCheckNs = 0L
     private var cachedWeatherSheltered = false
     private val baseSunLightColor = floatArrayOf(1.0f, 0.95f, 0.85f)
@@ -976,6 +1006,9 @@ class GlesWorldRenderer(
         )
     private val lightPosRangeBuf = FloatArray(GlesShaderCatalog.MAX_POINT_LIGHTS * 4)
     private val lightColorIntBuf = FloatArray(GlesShaderCatalog.MAX_POINT_LIGHTS * 4)
+    private val colorUniformBuf = FloatArray(4)
+    private val emissiveUniformBuf = FloatArray(3)
+    private val bucketBoundTextures = IntArray(5) { -1 }
 
     private val sharedTexturePooledListener: (UUID, app.linkpoint.viewer.world.shared.SharedTextureEntry) -> Unit = {
             id,
@@ -1035,7 +1068,12 @@ class GlesWorldRenderer(
         onDiagnosticPickProvider = { onDiagnosticPick },
         onWorldDoubleTapProvider = { onWorldDoubleTap },
         mouselookSelfVisibilityProvider = { renderDebugFilter.mouselookSelfVisibility },
+        mouselookSelfVisibilitySnapshotProvider = { mouselookSelfVisibilitySnapshot },
+        isHeadRiggedMesh = meshes::peekIsHeadRigged,
     )
+
+    @Volatile private var mouselookSelfVisibilitySnapshot: MouselookSelfVisibilitySnapshot =
+        MouselookSelfVisibilitySnapshot.INACTIVE
 
     override fun setVramBudgetMb(mb: Int) {
         if (destroyed) return
@@ -1096,6 +1134,14 @@ class GlesWorldRenderer(
         }
 
     override fun selfComplexityReport(): AvatarComplexityReport? = avatarTracker.selfComplexityReport()
+
+    override var onNearbyComplexityUpdated: ((Map<UUID, AvatarComplexityReport>) -> Unit)?
+        get() = avatarTracker.onNearbyComplexityUpdated
+        set(value) {
+            avatarTracker.onNearbyComplexityUpdated = value
+        }
+
+    override fun nearbyComplexityReports(): Map<UUID, AvatarComplexityReport> = avatarTracker.nearbyComplexityReports()
 
     override fun updateRenderDebugFilter(transform: (RenderDebugFilter) -> RenderDebugFilter) {
         val prevHighlight = renderDebugFilter.highlightTransparent
@@ -1261,6 +1307,8 @@ class GlesWorldRenderer(
                 maxRenderScalePercent = appliedRenderScalePercent(),
                 auroraSkyActive =
                 renderDebugFilter.showSky && renderDebugFilter.showSkyAurora && auroraSettings.skyAuroraEnabled,
+                shaderVariantsWarmed = shaders?.warmedVariantCount ?: 0,
+                shaderVariantsScheduled = shaders?.scheduledWarmupCount ?: 0,
             ),
             frameTelemetry = frameTelemetry.toDiagnosticsTelemetry(
                 fps = stats.fps,
@@ -1607,6 +1655,8 @@ class GlesWorldRenderer(
                 onHudMediaPickProvider = { onHudMediaPick },
                 onHudClickActionProvider = { onHudClickAction },
                 mediaEnabledProvider = { sharedMediaEnabled },
+                cameraModeProvider = { cameraRig.mode },
+                showHudsInMouselookProvider = { showHudsInMouselook },
                 materialFetcher = materialFetcher,
                 legacyMaterialFetcher = legacyMaterialFetcher,
             ).also {
@@ -1684,6 +1734,7 @@ class GlesWorldRenderer(
         shaders = null
         glInitialized = false
         lastEnvSyncNanos = 0L
+        lastInteriorSyncNanos = 0L
         lastStructuralVersion = -1L
         renderScaleController.reset()
         syncAppliedRenderScaleStats(scale = 1.0f, dynamicResActive = false)
@@ -2179,13 +2230,33 @@ class GlesWorldRenderer(
         val allowPostSync = softwareRendererCaps.allowOffscreenPostProcessing && isGlesOptionalPostAllowed(effectiveBatterySaver, deviceTier, currentBudget.allowOptionalPostFx, framePacing.isGpuOverloaded)
         val reflEligible = GlesWaterPlanarReflectionPass.shouldRenderPlanarReflection(useEs3Pipeline, postBloomPass?.isFboBroken == true || waterReflectionPass?.isBroken == true, allowPostSync, pictureInPictureMode, stereoPreviewEnabled, activeCubemapPose != null, syncFilter.showWater, syncFilter.isolatedLocalId, camPos[2], waterHeight)
         reflectionCulling.updateFrustum(reflEligible, pose, fovDegrees, aspect.coerceAtLeast(0.1f), CAMERA_NEAR, effectiveDrawDistanceMeters(), waterHeight)
-
-        val envSynced = nowNanos - lastEnvSyncNanos > 500_000_000L
+        val currentBounceLevel = bounceLightLevel
+        val currentAdaptiveExposure = adaptiveExposureEnabled
+        val envSynced =
+            nowNanos - lastEnvSyncNanos > 500_000_000L ||
+                currentBounceLevel != lastSyncedBounceLightLevel ||
+                currentAdaptiveExposure != lastSyncedAdaptiveExposureEnabled
         if (envSynced) {
+            val interiorDt = if (lastInteriorSyncNanos == 0L) {
+                1f
+            } else {
+                ((nowNanos - lastInteriorSyncNanos) / 1e9).toFloat()
+            }
             lastEnvSyncNanos = nowNanos
+            lastInteriorSyncNanos = nowNanos
+            lastSyncedBounceLightLevel = currentBounceLevel
+            lastSyncedAdaptiveExposureEnabled = currentAdaptiveExposure
             latestEnvSample = session.environment.value.sample(System.currentTimeMillis() / 1000.0)
             envPasses?.updateEnvironment(latestEnvSample, waterHeight, camPos, lighting)
             lighting.lightColor.copyInto(baseSunLightColor, destinationOffset = 0, startIndex = 0, endIndex = 3)
+            adaptiveExposureEv = syncGlesInteriorLighting(
+                lighting = lighting,
+                bounceLight = bounceLight,
+                adaptiveExposure = adaptiveExposure,
+                bounceLightLevel = currentBounceLevel,
+                adaptiveExposureEnabled = currentAdaptiveExposure,
+                dtSeconds = interiorDt,
+            )
         }
         val dynamicIblFlag = dynamicSkyIbl
         if (envSynced || lastAppliedDynamicSkyIbl != dynamicIblFlag) {
@@ -2306,6 +2377,16 @@ class GlesWorldRenderer(
             forceSync = true
         }
         val isMouselookNow = cameraRig.mode == CameraMode.MOUSELOOK
+        mouselookSelfVisibilitySnapshot = MouselookSelfVisibilitySnapshot.resolve(
+            scene = session.scene,
+            isMouselook = isMouselookNow,
+            visibility = renderDebugFilter.mouselookSelfVisibility,
+            selfLocalId = selfAv?.localId,
+            selfAvatarId = session.selfId,
+            isHeadRiggedMesh = meshes::peekIsHeadRigged,
+            previous = mouselookSelfVisibilitySnapshot,
+        )
+        val _ = hudControls.syncHudVisibilityIfChanged()
         if (isMouselookNow != lastSyncedMouselook &&
             renderDebugFilter.mouselookSelfVisibility != MouselookSelfVisibility.SHOW_ALL
         ) {
@@ -2358,7 +2439,7 @@ class GlesWorldRenderer(
 
         if (frameSkinDistances != null) {
             val dynGeoStartNs = System.nanoTime()
-            glesTraceSection("Linkpoint.AvatarPoseSkin") { stepDynamicGeometry(simDt, nowNanos, frameSkinDistances) }
+            app.linkpoint.core.diagnostics.CoreTrace.section("Linkpoint.AvatarSkin") { stepDynamicGeometry(simDt, nowNanos, frameSkinDistances) }
             frameAvatarSkinPhaseNs += (System.nanoTime() - dynGeoStartNs).coerceAtLeast(0L)
             stepParticles(simDt)
         }
@@ -2393,6 +2474,9 @@ class GlesWorldRenderer(
                 maxScriptErrorBadges = labelEffectsBudget.maxVisibleScriptErrorBadges,
                 maxDistanceMeters = labelEffectsBudget.maxWorldLabelDistanceMeters,
                 positionChangeThresholdPx = labelEffectsBudget.worldLabelPositionThresholdPx,
+                mouselookSelfVisibility = mouselookSelfVisibilitySnapshot,
+                avatarComplexityProvider = { avatarTracker.complexityReportForLocalId(it) },
+                maxAvatarComplexity = avatarTracker.maxAvatarComplexity,
             )
             gizmoController.updateFrame(
                 pose = pose,
@@ -2713,6 +2797,7 @@ class GlesWorldRenderer(
                 isHeadRiggedMesh = meshes::peekIsHeadRigged,
                 cullWorldAnimeshByScreenSize = crowdBudget.cullWorldAnimeshByScreenSize,
                 reflectionCuller = reflCuller,
+                mouselookSelfVisibility = mouselookSelfVisibilitySnapshot,
             )
         cubemapCapture.markSceneSynced(activeFrameCubemapToken)
         val candidates = culling.candidates
@@ -4001,6 +4086,8 @@ class GlesWorldRenderer(
                 )?.let { it.first to it.second }
             },
             outBatches = particleBatches,
+            mouselookSelfVisibility = mouselookSelfVisibilitySnapshot,
+            isHeadRiggedMesh = meshes::peekIsHeadRigged,
             onSpritesEmitted = { textureId, d2 ->
                 if (textureId != FaceAppearance.NULL_ID &&
                     textureId != FaceAppearance.BLANK_ID &&
@@ -4136,7 +4223,7 @@ class GlesWorldRenderer(
         frameSyncPhaseNs += (System.nanoTime() - drawListStartNs).coerceAtLeast(0L)
 
         val lookSnap = cinematicLook
-        val grade = CinematicLook.resolve(lookSnap)
+        val grade = resolveEffectiveGlesCinematicGrade(lookSnap, cinematicLookComparison)
         val effectiveFilter = resolveEffectiveGlesRenderFilter(renderDebugFilter, lookSnap.isolateSelfOnly, ownLocalId)
         val studioOverride = lookSnap.studioBackdrop.overridesWorldSky
         val clearRgb = resolveGlesClearColor(lookSnap.studioBackdrop, lighting.sky)
@@ -4159,6 +4246,8 @@ class GlesWorldRenderer(
             riggedDepthProgram = sunShadowPrograms.riggedDepth,
             maskedDepthProgram = sunShadowPrograms.maskedDepth,
             maskedRiggedDepthProgram = sunShadowPrograms.maskedRiggedDepth,
+            depthInstancedProgram = sunShadowPrograms.depthInstanced,
+            maskedDepthInstancedProgram = sunShadowPrograms.maskedDepthInstanced,
             whiteTextureId = tex.whiteTextureId,
             elapsedSeconds = elapsedSeconds,
             nowNanos = animNowNanos,
@@ -4396,6 +4485,11 @@ class GlesWorldRenderer(
                     fixedSurfaceScaled = surfaceScaleState.fixedSizeApplied,
                     allowOptionalPost = allowOptionalPost,
                 )
+            val activeSsaoQuality = ssaoQuality
+            val activeSsrEnabled = ssrEnabled
+            val activeAdaptiveExposure = adaptiveExposureEnabled
+            val ssaoRequested = activeSsaoQuality != app.linkpoint.viewer.world.SsaoQuality.OFF
+            val depthTexUnsupported = post?.isDepthTexUnsupported == true
             val postBloomProgram = resolveGlesOffscreenPostProgram(
                 lib = lib,
                 isEs3 = isEs3,
@@ -4403,10 +4497,16 @@ class GlesWorldRenderer(
                 bloomEnabled = aurora.bloomEnabled,
                 gradeActive = grade.active,
                 allowOptionalPost = allowOptionalPost,
+                ssaoActive = ssaoRequested,
+                ssrEnabled = activeSsrEnabled,
+                adaptiveExposureActive = activeAdaptiveExposure,
+                depthTexUnsupported = depthTexUnsupported,
             )
             val wantOffscreenPost = postBloomProgram != null
             val wantBloom = wantOffscreenPost && aurora.bloomEnabled
             val wantDofDepth = wantOffscreenPost && grade.dofEnabled
+            val wantSsao = wantOffscreenPost && ssaoRequested
+            val wantSsr = wantOffscreenPost && activeSsrEnabled
             val wantWaterRefraction = shouldUseGlesWaterRefraction(
                 isEs3 = isEs3,
                 fboBroken = fboBroken,
@@ -4433,6 +4533,8 @@ class GlesWorldRenderer(
                     wantDofDepth = wantDofDepth,
                     wantHdrColorTarget = wantOffscreenPost,
                     wantWaterRefraction = wantWaterRefraction,
+                    wantSsao = wantSsao,
+                    wantSsr = wantSsr,
                 ) == true
             val fixedSurfaceScaled = surfaceScaleState.fixedSizeApplied
             val effectiveScale =
@@ -4526,6 +4628,12 @@ class GlesWorldRenderer(
                     cameraNear = CAMERA_NEAR,
                     cameraFar = CAMERA_FAR,
                     cameraTargetDistanceMeters = liveDofTargetDistance,
+                    ssaoQuality = activeSsaoQuality,
+                    ssrEnabled = activeSsrEnabled,
+                    adaptiveExposureEnabled = activeAdaptiveExposure,
+                    adaptiveExposureEv = if (activeAdaptiveExposure) adaptiveExposureEv else 0f,
+                    fovDegrees = fovDegrees,
+                    aspect = aspect,
                     counters = frameCounters,
                 )
             } else if (usingOffscreen) {
@@ -4545,7 +4653,7 @@ class GlesWorldRenderer(
                 godRaysStrength = aurora.godRaysStrength,
                 refractionPassActive = refractionCapturedThisFrame,
             )
-            if (!pictureInPictureMode && session.rlva.canShowHud()) {
+            if (!pictureInPictureMode && hudControls.canShowHud()) {
                 val hudDrawStartNs = System.nanoTime()
                 val hudChanged = glesTraceSection("Linkpoint.HudRender") {
                     hudPass?.syncAndDraw(
@@ -4571,8 +4679,12 @@ class GlesWorldRenderer(
             hudMediaFrameCreatedThisFrame = false
             hudStreamPollAllowed = false
         }
-        if (softwareRendererCaps.allowShaderWarmup && lib.hasPendingDeferredPrograms) {
-            lib.warmUpNext(GlesShaderLibrary.DEFAULT_WARMUP_PER_FRAME)
+        if (softwareRendererCaps.allowShaderWarmup) {
+            if (lib.hasPendingDeferredPrograms) {
+                val _ = lib.warmUpNext(GlesShaderLibrary.DEFAULT_WARMUP_PER_FRAME)
+            } else if (useEs3Pipeline && uniformBuffers.isInstanceReady && lib.hasPendingInstancedPrograms) {
+                val _ = lib.warmUpInstancedNext(GlesShaderLibrary.DEFAULT_WARMUP_PER_FRAME)
+            }
         }
         val currentMaxBones = lib.maxBonesForRiggedMesh()
         if (lastAppliedMaxBonesSupported >= 0 && currentMaxBones != lastAppliedMaxBonesSupported) {
@@ -4745,8 +4857,9 @@ class GlesWorldRenderer(
                 GLES20.glDepthMask(true)
                 GLES20.glEnable(GLES20.GL_CULL_FACE)
                 GLES20.glCullFace(GLES20.GL_BACK)
+                val reflOpaque = reflectionCulling.filterReflectionOpaque(buckets.opaque)
                 drawBucket(
-                    reflectionCulling.filterReflectionOpaque(buckets.opaque),
+                    reflOpaque,
                     lib,
                     tex,
                     env,
@@ -4755,6 +4868,7 @@ class GlesWorldRenderer(
                     isTransparentPass = false,
                     cameraPos = reflCamPos,
                     viewProj = reflectionCulling.reflViewProjMat,
+                    batches = if (reflOpaque === buckets.opaque) buckets.opaqueBatches else emptyList(),
                     counters = frameCounters,
                 )
                 // Restore GL_CCW winding, clip uniform, viewport, and active scene FBO immediately.
@@ -4852,8 +4966,9 @@ class GlesWorldRenderer(
         GLES20.glDepthMask(true)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
+        val mainOpaque = reflectionCulling.filterMainOpaque(buckets.opaque)
         drawBucket(
-            reflectionCulling.filterMainOpaque(buckets.opaque),
+            mainOpaque,
             lib,
             tex,
             env,
@@ -4861,6 +4976,7 @@ class GlesWorldRenderer(
             directToneMap,
             isTransparentPass = false,
             cameraPos = viewCamPos,
+            batches = if (mainOpaque === buckets.opaque) buckets.opaqueBatches else emptyList(),
             counters = frameCounters,
         )
 
@@ -5220,6 +5336,7 @@ class GlesWorldRenderer(
         val faceHidden = BooleanArray(faceCount)
         var anyPendingBodyTex = false
 
+        val selfBomOverride: ((Int) -> UUID?)? = if (d.isSelfAvatar) session.localTextures::resolveBomOverride else null
         for (i in d.faces.indices) {
             val buf = d.faces[i]
             val bakedSlot =
@@ -5232,8 +5349,8 @@ class GlesWorldRenderer(
                 isMouselook = cameraRig.mode == CameraMode.MOUSELOOK,
             )
             val bomHidden = !isJelly && (avatarTracker.isClassicSlotHidden(localId, bakedSlot) || mouselookHeadHidden)
-            val rawBakedId = AvatarAppearanceResolver.bakedTextureFor(bakedSlot, avatarAppState, o.textures)
-            val resolved = AvatarAppearanceResolver.resolveTexture(rawBakedId, avatarAppState, o.textures)
+            val rawBakedId = AvatarAppearanceResolver.bakedTextureFor(bakedSlot, avatarAppState, o.textures, selfBomOverride)
+            val resolved = AvatarAppearanceResolver.resolveTexture(rawBakedId, avatarAppState, o.textures, selfBomOverride)
             val effectiveTexId = if (isJelly || bomHidden || resolved.isInvisible) null else resolved.textureId
             d.appliedIsBom[i] = resolved.isBom
             touchIfUnbound(tex, d.appliedTextureIds[i], effectiveTexId)
@@ -5572,12 +5689,18 @@ class GlesWorldRenderer(
             val rawTexId = if (app?.hasTexture == true) app.textureId else null
             val mediaId = o.mediaTextureIds.getOrNull(buf.faceIndex)?.takeUnless { it == FaceAppearance.NULL_ID }
             val rawEffectiveId = effectiveBaseColorTexture(pbr, rawTexId, mediaId)
+            val ownerBomOverride: ((Int) -> UUID?)? = if (ownerAv != null && ownerAv.fullId == session.selfId) {
+                session.localTextures::resolveBomOverride
+            } else {
+                null
+            }
             val resolvedBase =
                 AvatarAppearanceResolver.resolveFaceTexture(
                     id = rawEffectiveId,
                     hasOwnerAvatar = ownerAv != null,
                     state = ownerAppState,
                     avatarObjectTextures = ownerAv?.textures,
+                    localBomOverride = ownerBomOverride,
                 )
             val isBom = resolvedBase.isBom
             val isInvisibleTex = resolvedBase.isInvisible
@@ -6214,6 +6337,548 @@ class GlesWorldRenderer(
         }
     }
 
+    private fun activateBucketProgram(
+        prog: GlesProgram,
+        isSilhouetteProg: Boolean,
+        isLitProg: Boolean,
+        isEs3: Boolean,
+        uboReady: Boolean,
+        shadowActive: Boolean,
+        shadowTexel: Float,
+        directToneMap: Boolean,
+        toneMapFlag: Float,
+        fogCol: FloatArray,
+        cameraPos: FloatArray,
+        viewProj: FloatArray,
+        tex: GlesTextureCache,
+        env: GlesEnvironmentPasses,
+        aurora: AuroraAtmosphereFrame,
+    ) {
+        prog.use()
+        drawShadowState.reset()
+        if (!isSilhouetteProg) {
+            if (drawShadowState.shouldActivateTextureUnit(0)) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            }
+            GLES20.glUniform1i(prog.uniform("uTex"), 0)
+        }
+        if (isEs3 && isSilhouetteProg) {
+            val linearOutLoc = prog.uniform("uLinearOutput")
+            if (linearOutLoc >= 0) {
+                GLES20.glUniform1f(linearOutLoc, if (!directToneMap) 1f else 0f)
+            }
+        }
+        if (isEs3 && isLitProg) {
+            bindGlesLitEs3MapsShadowAndProjectors(
+                program = prog,
+                shadowActive = shadowActive,
+                shadowMapTexId = env.shadowMapTexId,
+                whiteTextureId = tex.whiteTextureId,
+                lightViewProjMatrix = env.lightViewProjMatrix,
+                shadowTexel = shadowTexel,
+                projectors = activeProjectors,
+                projectorUniformBuffers = projectorUniformBuffers,
+                activateTextureUnit = { unit ->
+                    if (drawShadowState.shouldActivateTextureUnit(unit)) {
+                        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
+                    }
+                },
+            )
+            val skyIbl = skyIblManager
+            if (skyIbl != null) {
+                skyIbl.bindForProgram(
+                    program = prog,
+                    envMapUnit = GlesSkyIblManager.LIT_IBL_ENV_TEXTURE_UNIT,
+                    brdfLutUnit = GlesSkyIblManager.LIT_BRDF_LUT_TEXTURE_UNIT,
+                    ambiance = localProbeAmbiance.currentAmbiance,
+                    activateTextureUnit = { unit ->
+                        if (drawShadowState.shouldActivateTextureUnit(unit)) {
+                            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
+                        }
+                    },
+                )
+            } else {
+                val iblParamsLoc = prog.uniform("uIblParams")
+                if (iblParamsLoc >= 0) GLES20.glUniform4f(iblParamsLoc, 0f, 0f, 0f, 1f)
+                if (drawShadowState.shouldActivateTextureUnit(0)) {
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                }
+            }
+        }
+        if (!prog.usesFrameUbo || !uboReady) {
+            val vpLoc = prog.uniform("uViewProj")
+            if (vpLoc >= 0) GLES20.glUniformMatrix4fv(vpLoc, 1, false, viewProj, 0)
+            val camLoc = prog.uniform("uCameraPos")
+            if (camLoc >= 0) GLES20.glUniform3fv(camLoc, 1, cameraPos, 0)
+            if (!isSilhouetteProg) {
+                GLES20.glUniform3fv(prog.uniform("uFogColor"), 1, fogCol, 0)
+                GLES20.glUniform1f(prog.uniform("uFogDensity"), aurora.skyFogDensity)
+                GLES20.glUniform1f(prog.uniform("uFogHeightFalloff"), aurora.skyFogHeightFalloff)
+                GLES20.glUniform1f(prog.uniform("uBloomStrength"), aurora.bloomStrength)
+                GLES20.glUniform1f(prog.uniform("uToneMapEnabled"), toneMapFlag)
+                GLES20.glUniform1f(prog.uniform("uWaterHeight"), lighting.waterHeight)
+                GLES20.glUniform3fv(prog.uniform("uWaterFogColor"), 1, lighting.fogColor, 0)
+                GLES20.glUniform1f(prog.uniform("uWaterFogDensity"), lighting.fogDensity)
+                GLES20.glUniform1f(prog.uniform("uWaterFogKS"), lighting.fogKS)
+            }
+            if (isLitProg) {
+                GLES20.glUniform3fv(prog.uniform("uLightDir"), 1, lighting.lightDir, 0)
+                GLES20.glUniform3fv(prog.uniform("uLightColor"), 1, lighting.lightColor, 0)
+                GLES20.glUniform3fv(prog.uniform("uAmbientColor"), 1, lighting.ambient, 0)
+                GLES20.glUniform3fv(prog.uniform("uFogInscatterColor"), 1, aurora.fogInscatterColor, 0)
+                GLES20.glUniform1i(prog.uniform("uLightCount"), activeLights.size)
+                if (activeLights.isNotEmpty()) {
+                    val posRangeLoc = prog.uniform("uLightPosRange")
+                    if (posRangeLoc >= 0) {
+                        GLES20.glUniform4fv(posRangeLoc, activeLights.size, lightPosRangeBuf, 0)
+                    }
+                    val colorIntLoc = prog.uniform("uLightColorInt")
+                    if (colorIntLoc >= 0) {
+                        GLES20.glUniform4fv(colorIntLoc, activeLights.size, lightColorIntBuf, 0)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun bindBucketItemMaterial(
+        prog: GlesProgram,
+        item: GlesDrawItem<GlesMeshBuffer>,
+        isEs3: Boolean,
+        isLitProg: Boolean,
+        tex: GlesTextureCache,
+        uploadModel: Boolean,
+    ) {
+        val glTexId = if (item.textureGlId != 0) item.textureGlId else tex.whiteTextureId
+        if (glTexId != bucketBoundTextures[0]) {
+            if (drawShadowState.shouldActivateTextureUnit(0)) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            }
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glTexId)
+            bucketBoundTextures[0] = glTexId
+        }
+        if (isEs3 && isLitProg) {
+            val normGlId =
+                if (item.hasNormalMap && item.normalTexGlId != 0) {
+                    item.normalTexGlId
+                } else {
+                    tex.whiteTextureId
+                }
+            if (normGlId != bucketBoundTextures[1]) {
+                if (drawShadowState.shouldActivateTextureUnit(1)) {
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+                }
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, normGlId)
+                bucketBoundTextures[1] = normGlId
+            }
+            val mrGlId = if (item.hasMrMap && item.mrTexGlId != 0) item.mrTexGlId else tex.whiteTextureId
+            if (mrGlId != bucketBoundTextures[2]) {
+                if (drawShadowState.shouldActivateTextureUnit(2)) {
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+                }
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mrGlId)
+                bucketBoundTextures[2] = mrGlId
+            }
+            val emGlId =
+                if (item.hasEmissiveMap && item.emissiveTexGlId != 0) {
+                    item.emissiveTexGlId
+                } else {
+                    tex.whiteTextureId
+                }
+            if (emGlId != bucketBoundTextures[3]) {
+                if (drawShadowState.shouldActivateTextureUnit(3)) {
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+                }
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, emGlId)
+                bucketBoundTextures[3] = emGlId
+            }
+            val occlusionMode = resolveGlesOcclusionMode(item)
+            val occGlId =
+                if (occlusionMode == LitMaterial.OCCLUSION_MODE_SEPARATE &&
+                    item.hasOcclusionMap &&
+                    item.occlusionTexGlId != 0
+                ) {
+                    item.occlusionTexGlId
+                } else {
+                    tex.whiteTextureId
+                }
+            if (occGlId != bucketBoundTextures[4]) {
+                if (drawShadowState.shouldActivateTextureUnit(8)) {
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE8)
+                }
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, occGlId)
+                bucketBoundTextures[4] = occGlId
+            }
+            val pbrParamsLoc = prog.uPbrParamsLoc
+            val isPbrFlag = if (item.isPbr) 1f else 0f
+            if (drawShadowState.shouldUploadPbrParams(pbrParamsLoc, item.metallic, item.roughness, isPbrFlag)) {
+                GLES20.glUniform4f(pbrParamsLoc, item.metallic, item.roughness, isPbrFlag, 0f)
+            }
+            val pbrFlagsLoc = prog.uPbrMapFlagsLoc
+            if (drawShadowState.shouldUploadPbrMapFlags(
+                    pbrFlagsLoc,
+                    item.hasNormalMap,
+                    item.hasMrMap,
+                    item.hasEmissiveMap,
+                    occlusionMode,
+                )
+            ) {
+                GLES20.glUniform4f(
+                    pbrFlagsLoc,
+                    if (item.hasNormalMap) 1f else 0f,
+                    if (item.hasMrMap) 1f else 0f,
+                    if (item.hasEmissiveMap) 1f else 0f,
+                    occlusionMode,
+                )
+            }
+            val pbrFlipLoc = prog.uPbrMapFlipYLoc
+            val normalFlip = item.hasNormalMap && item.normalTexGlId != 0 && item.normalTexFlipY
+            val mrFlip = item.hasMrMap && item.mrTexGlId != 0 && item.mrTexFlipY
+            val emissiveFlip = item.hasEmissiveMap && item.emissiveTexGlId != 0 && item.emissiveTexFlipY
+            val occlusionFlip =
+                occlusionMode == LitMaterial.OCCLUSION_MODE_SEPARATE &&
+                    item.hasOcclusionMap &&
+                    item.occlusionTexGlId != 0 &&
+                    item.occlusionTexFlipY
+            if (drawShadowState.shouldUploadPbrMapFlipY(
+                    pbrFlipLoc,
+                    normalFlip,
+                    mrFlip,
+                    emissiveFlip,
+                    occlusionFlip,
+                )
+            ) {
+                GLES20.glUniform4f(
+                    pbrFlipLoc,
+                    if (normalFlip) 1f else 0f,
+                    if (mrFlip) 1f else 0f,
+                    if (emissiveFlip) 1f else 0f,
+                    if (occlusionFlip) 1f else 0f,
+                )
+            }
+            val normalScaleLoc = prog.uNormalScaleLoc
+            if (drawShadowState.shouldUploadNormalScale(normalScaleLoc, item.normalScale)) {
+                GLES20.glUniform1f(normalScaleLoc, item.normalScale)
+            }
+            val occlusionStrengthLoc = prog.uOcclusionStrengthLoc
+            if (drawShadowState.shouldUploadOcclusionStrength(occlusionStrengthLoc, item.occlusionStrength)) {
+                GLES20.glUniform1f(occlusionStrengthLoc, item.occlusionStrength)
+            }
+            val iorLoc = prog.uIorLoc
+            if (drawShadowState.shouldUploadIor(iorLoc, item.ior)) {
+                GLES20.glUniform1f(iorLoc, item.ior)
+            }
+            val gltfSpecularLoc = prog.uGltfSpecularLoc
+            if (drawShadowState.shouldUploadGltfSpecular(
+                    gltfSpecularLoc,
+                    item.specularColorR,
+                    item.specularColorG,
+                    item.specularColorB,
+                    item.specularFactor,
+                )
+            ) {
+                GLES20.glUniform4f(
+                    gltfSpecularLoc,
+                    item.specularColorR,
+                    item.specularColorG,
+                    item.specularColorB,
+                    item.specularFactor,
+                )
+            }
+            uploadKhrUniform(
+                GlesDrawShadowState.KHR_SLOT_BASE,
+                prog.uKhrBaseXformLoc,
+                prog.uKhrBaseRotLoc,
+                item.baseKhr,
+            )
+            uploadKhrUniform(
+                GlesDrawShadowState.KHR_SLOT_NORMAL,
+                prog.uKhrNormalXformLoc,
+                prog.uKhrNormalRotLoc,
+                item.normalKhr,
+            )
+            uploadKhrUniform(
+                GlesDrawShadowState.KHR_SLOT_MR,
+                prog.uKhrMrXformLoc,
+                prog.uKhrMrRotLoc,
+                item.mrKhr,
+            )
+            uploadKhrUniform(
+                GlesDrawShadowState.KHR_SLOT_EMISSIVE,
+                prog.uKhrEmissiveXformLoc,
+                prog.uKhrEmissiveRotLoc,
+                item.emissiveKhr,
+            )
+            uploadKhrUniform(
+                GlesDrawShadowState.KHR_SLOT_OCCLUSION,
+                prog.uKhrOcclusionXformLoc,
+                prog.uKhrOcclusionRotLoc,
+                item.occlusionKhr,
+            )
+            val legacyNormalUvLoc = prog.uLegacyNormalUvLoc
+            if (drawShadowState.shouldUploadLegacyNormalUv(legacyNormalUvLoc, item.legacyNormalUv)) {
+                GLES20.glUniform1f(legacyNormalUvLoc, if (item.legacyNormalUv) 1f else 0f)
+            }
+            val legacySpecularModeLoc = prog.uLegacySpecularModeLoc
+            if (drawShadowState.shouldUploadLegacySpecularMode(legacySpecularModeLoc, item.legacySpecularMode)) {
+                GLES20.glUniform1f(legacySpecularModeLoc, if (item.legacySpecularMode) 1f else 0f)
+            }
+            val specColorLoc = prog.uSpecColorLoc
+            if (drawShadowState.shouldUploadSpecColor(
+                    specColorLoc,
+                    item.specColorR,
+                    item.specColorG,
+                    item.specColorB,
+                )
+            ) {
+                GLES20.glUniform3f(specColorLoc, item.specColorR, item.specColorG, item.specColorB)
+            }
+            val specExpLoc = prog.uSpecExpLoc
+            if (drawShadowState.shouldUploadSpecExp(specExpLoc, item.specExp)) {
+                GLES20.glUniform1f(specExpLoc, item.specExp)
+            }
+            val envIntensityLoc = prog.uEnvIntensityLoc
+            if (drawShadowState.shouldUploadEnvIntensity(envIntensityLoc, item.envIntensity)) {
+                GLES20.glUniform1f(envIntensityLoc, item.envIntensity)
+            }
+        }
+        val itemUsesEs3Shader = isEs3 && prog.glslVersionLabel == "gles30"
+        val emissiveLoc = prog.uEmissiveFactorLoc
+        if (emissiveLoc >= 0) {
+            GlesPbrColorSpace.resolveEmissiveUniform(item, itemUsesEs3Shader, emissiveUniformBuf)
+            if (drawShadowState.shouldUploadEmissiveFactor(
+                    emissiveLoc,
+                    emissiveUniformBuf[0],
+                    emissiveUniformBuf[1],
+                    emissiveUniformBuf[2],
+                )
+            ) {
+                GLES20.glUniform3f(emissiveLoc, emissiveUniformBuf[0], emissiveUniformBuf[1], emissiveUniformBuf[2])
+            }
+        }
+        val emissiveMaskLoc = prog.uEmissiveMaskLoc
+        if (drawShadowState.shouldUploadEmissiveMask(emissiveMaskLoc, item.emissiveMask)) {
+            GLES20.glUniform1f(emissiveMaskLoc, if (item.emissiveMask) 1f else 0f)
+        }
+        if (uploadModel) {
+            val modelLoc = prog.uModelLoc
+            if (drawShadowState.shouldUploadModel(modelLoc, item.modelMatrix)) {
+                GLES20.glUniformMatrix4fv(modelLoc, 1, false, item.modelMatrix, 0)
+            }
+        }
+        val colorLoc = prog.uColorLoc
+        if (colorLoc >= 0) {
+            GlesPbrColorSpace.resolveColorUniform(item, itemUsesEs3Shader, colorUniformBuf)
+            if (drawShadowState.shouldUploadColor(
+                    colorLoc,
+                    colorUniformBuf[0],
+                    colorUniformBuf[1],
+                    colorUniformBuf[2],
+                    colorUniformBuf[3],
+                )
+            ) {
+                GLES20.glUniform4f(
+                    colorLoc,
+                    colorUniformBuf[0],
+                    colorUniformBuf[1],
+                    colorUniformBuf[2],
+                    colorUniformBuf[3],
+                )
+            }
+        }
+        val uvTransformLoc = prog.uUvTransformLoc
+        val uvRotLoc = prog.uUvRotLoc
+        if (item.textureAnim != null) {
+            evaluateDrawItemUv(item, elapsedSeconds, uvAnimScratch, nowNanos = currentAnimNowNanos)
+            val repU = uvAnimScratch[DRAW_UV_REPEAT_U]
+            val repV = uvAnimScratch[DRAW_UV_REPEAT_V]
+            val offU = uvAnimScratch[DRAW_UV_OFFSET_U]
+            val offV = uvAnimScratch[DRAW_UV_OFFSET_V]
+            if (drawShadowState.shouldUploadUvTransform(uvTransformLoc, repU, repV, offU, offV)) {
+                GLES20.glUniform4f(uvTransformLoc, repU, repV, offU, offV)
+            }
+            val cosR = uvAnimScratch[DRAW_UV_COS_ROT]
+            val sinR = uvAnimScratch[DRAW_UV_SIN_ROT]
+            if (drawShadowState.shouldUploadUvRot(uvRotLoc, cosR, sinR)) {
+                GLES20.glUniform2f(uvRotLoc, cosR, sinR)
+            }
+        } else {
+            if (drawShadowState.shouldUploadUvTransform(
+                    uvTransformLoc,
+                    item.repeatU,
+                    item.repeatV,
+                    item.offsetU,
+                    item.offsetV,
+                )
+            ) {
+                GLES20.glUniform4f(uvTransformLoc, item.repeatU, item.repeatV, item.offsetU, item.offsetV)
+            }
+            if (drawShadowState.shouldUploadUvRot(uvRotLoc, item.cosRot, item.sinRot)) {
+                GLES20.glUniform2f(uvRotLoc, item.cosRot, item.sinRot)
+            }
+        }
+        val texFlipLoc = prog.uTexFlipYLoc
+        val texFlip = item.textureGlId != 0 && item.textureFlipY
+        if (drawShadowState.shouldUploadTexFlipY(texFlipLoc, texFlip)) {
+            GLES20.glUniform1f(texFlipLoc, if (texFlip) 1f else 0f)
+        }
+        val colorTexLinearLoc = prog.uColorTexLinearLoc
+        val baseTexLinear = item.textureGlId != 0 && item.textureGlId != tex.whiteTextureId && !item.textureIsSrgb
+        val emissiveTexLinear = item.hasEmissiveMap && item.emissiveTexGlId != 0 && !item.emissiveTexIsSrgb
+        if (drawShadowState.shouldUploadColorTexLinear(colorTexLinearLoc, baseTexLinear, emissiveTexLinear)) {
+            GLES20.glUniform2f(
+                colorTexLinearLoc,
+                if (baseTexLinear) 1f else 0f,
+                if (emissiveTexLinear) 1f else 0f,
+            )
+        }
+        val alphaCutoffLoc = prog.uAlphaCutoffLoc
+        if (drawShadowState.shouldUploadAlphaCutoff(alphaCutoffLoc, item.alphaCutoff)) {
+            GLES20.glUniform1f(alphaCutoffLoc, item.alphaCutoff)
+        }
+        val glowLoc = prog.uGlowLoc
+        if (drawShadowState.shouldUploadGlow(glowLoc, item.glow)) {
+            GLES20.glUniform1f(glowLoc, item.glow)
+        }
+        val fullbrightLoc = prog.uFullbrightLoc
+        if (drawShadowState.shouldUploadFullbright(fullbrightLoc, item.fullbright)) {
+            GLES20.glUniform1f(fullbrightLoc, if (item.fullbright) 1f else 0f)
+        }
+    }
+
+    private fun drawBucketSingleItem(
+        item: GlesDrawItem<GlesMeshBuffer>,
+        activeProg: GlesProgram?,
+        lib: GlesShaderLibrary,
+        tex: GlesTextureCache,
+        env: GlesEnvironmentPasses,
+        aurora: AuroraAtmosphereFrame,
+        directToneMap: Boolean,
+        toneMapFlag: Float,
+        fogCol: FloatArray,
+        isTransparentPass: Boolean,
+        isEs3: Boolean,
+        uboReady: Boolean,
+        shadowActive: Boolean,
+        shadowTexel: Float,
+        cameraPos: FloatArray,
+        viewProj: FloatArray,
+        counters: GlesFrameCounters?,
+    ): GlesProgram? {
+        val progId = GlesDrawListPlanner.resolveProgramId(item)
+        val prog = lib[progId] ?: return activeProg
+        val isSilhouetteProg = progId == GlesShaderProgramId.AVATAR_SILHOUETTE
+        val isLitProg = progId != GlesShaderProgramId.PRIM_UNLIT && !isSilhouetteProg
+        var currentProg = activeProg
+        if (prog !== currentProg) {
+            activateBucketProgram(
+                prog = prog,
+                isSilhouetteProg = isSilhouetteProg,
+                isLitProg = isLitProg,
+                isEs3 = isEs3,
+                uboReady = uboReady,
+                shadowActive = shadowActive,
+                shadowTexel = shadowTexel,
+                directToneMap = directToneMap,
+                toneMapFlag = toneMapFlag,
+                fogCol = fogCol,
+                cameraPos = cameraPos,
+                viewProj = viewProj,
+                tex = tex,
+                env = env,
+                aurora = aurora,
+            )
+            currentProg = prog
+        }
+
+        val wantCull = !isTransparentPass && !item.doubleSided
+        if (drawShadowState.shouldChangeCullFace(wantCull)) {
+            if (wantCull) GLES20.glEnable(GLES20.GL_CULL_FACE) else GLES20.glDisable(GLES20.GL_CULL_FACE)
+        }
+
+        if (item.isRigged && item.boneMatrices != null && item.boneCount > 0) {
+            val count = minOf(item.boneCount, prog.maxBones)
+            if (prog.usesBoneUbo && uboReady) {
+                if (drawShadowState.shouldUploadBoneUbo(item.boneMatrices, count)) {
+                    uniformBuffers.uploadBones(item.boneMatrices, count)
+                }
+            } else {
+                val bonesLoc = prog.uBonesLoc
+                if (drawShadowState.shouldUploadBones(bonesLoc, item.boneMatrices, count)) {
+                    GLES20.glUniformMatrix4fv(bonesLoc, count, false, item.boneMatrices, 0)
+                }
+            }
+        }
+
+        if (isSilhouetteProg) {
+            val modelLoc = prog.uModelLoc
+            if (drawShadowState.shouldUploadModel(modelLoc, item.modelMatrix)) {
+                GLES20.glUniformMatrix4fv(modelLoc, 1, false, item.modelMatrix, 0)
+            }
+            val silColorLoc = prog.uSilhouetteColorLoc
+            if (silColorLoc >= 0) {
+                GLES20.glUniform4f(
+                    silColorLoc,
+                    AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_R,
+                    AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_G,
+                    AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_B,
+                    AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_A,
+                )
+            }
+            val fillColorLoc = prog.uFillColorLoc
+            if (fillColorLoc >= 0) {
+                GLES20.glUniform4f(
+                    fillColorLoc,
+                    AvatarSilhouetteBindingLogic.DEFAULT_FILL_R,
+                    AvatarSilhouetteBindingLogic.DEFAULT_FILL_G,
+                    AvatarSilhouetteBindingLogic.DEFAULT_FILL_B,
+                    AvatarSilhouetteBindingLogic.DEFAULT_FILL_A,
+                )
+            }
+            resolveLiveGlesSilhouetteUniforms(
+                item = item,
+                liveSnapshot = avatarRevealCoordinator.snapshotFor(item.localId),
+                outParams = silhouetteUniformScratch,
+            )
+            val silParamsLoc = prog.uSilhouetteParamsLoc
+            if (silParamsLoc >= 0) {
+                GLES20.glUniform4f(
+                    silParamsLoc,
+                    AvatarSilhouetteBindingLogic.DEFAULT_FRESNEL_POWER,
+                    AvatarSilhouetteBindingLogic.DEFAULT_RIM_INTENSITY,
+                    silhouetteUniformScratch[0],
+                    silhouetteUniformScratch[1],
+                )
+            }
+            val revealParamsLoc = prog.uRevealParamsLoc
+            if (revealParamsLoc >= 0) {
+                val useSkinFlag = if (item.isRigged && item.boneMatrices != null && item.boneCount > 0) 1f else 0f
+                GLES20.glUniform4f(
+                    revealParamsLoc,
+                    silhouetteUniformScratch[2],
+                    SharedAvatarRevealCoordinator.DEFAULT_REVEAL_EDGE_WIDTH_M,
+                    item.silhouetteNormalOffset,
+                    useSkinFlag,
+                )
+            }
+            GlesGeometryBuilder.drawMesh(prog, item.mesh)
+            counters?.recordIndexedTriangles(item.mesh.indexCount)
+            return currentProg
+        }
+
+        bindBucketItemMaterial(
+            prog = prog,
+            item = item,
+            isEs3 = isEs3,
+            isLitProg = isLitProg,
+            tex = tex,
+            uploadModel = true,
+        )
+        GlesGeometryBuilder.drawMesh(prog, item.mesh)
+        counters?.recordIndexedTriangles(item.mesh.indexCount)
+        return currentProg
+    }
+
     private fun drawBucket(
         items: List<GlesDrawItem<GlesMeshBuffer>>,
         lib: GlesShaderLibrary,
@@ -6224,493 +6889,118 @@ class GlesWorldRenderer(
         isTransparentPass: Boolean,
         cameraPos: FloatArray,
         viewProj: FloatArray = viewProjMat,
+        batches: List<GlesInstanceBatch<GlesMeshBuffer>> = emptyList(),
         counters: GlesFrameCounters? = null,
     ) {
         val entryCullEnabled = !isTransparentPass
         drawShadowState.beginPass(initialCullEnabled = entryCullEnabled)
         var activeProg: GlesProgram? = null
-        var boundTex = -1
-        var boundNormalTex = -1
-        var boundMrTex = -1
-        var boundEmissiveTex = -1
-        var boundOcclusionTex = -1
+        bucketBoundTextures.fill(-1)
         val fogCol = aurora.skyFogHorizonColor
         val toneMapFlag = if (directToneMap) 1f else 0f
         val isEs3 = useEs3Pipeline
         val uboReady = isEs3 && uniformBuffers.isReady
+        val instanceUboReady = uboReady && uniformBuffers.isInstanceReady
         val shadowActive = isEs3 && env.shadowActiveThisFrame && env.shadowMapTexId != 0
         val shadowTexel = if (env.shadowMapSize > 0) 1f / env.shadowMapSize.toFloat() else 0.001f
-        val colorUniformBuf = FloatArray(4)
-        val emissiveUniformBuf = FloatArray(3)
 
-        for (item in items) {
-            val progId = GlesDrawListPlanner.resolveProgramId(item)
-            val prog = lib[progId] ?: continue
-            val isSilhouetteProg = progId == GlesShaderProgramId.AVATAR_SILHOUETTE
-            val isLitProg = progId != GlesShaderProgramId.PRIM_UNLIT && !isSilhouetteProg
-            if (prog !== activeProg) {
-                prog.use()
-                activeProg = prog
-                drawShadowState.reset()
-                if (!isSilhouetteProg) {
-                    if (drawShadowState.shouldActivateTextureUnit(0)) {
-                        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        if (!isTransparentPass && batches.isNotEmpty()) {
+            for (b in batches.indices) {
+                val batch = batches[b]
+                val batchItems = batch.items
+                val rep = batch.representative
+                val instProg =
+                    if (instanceUboReady && batch.isInstanced && rep.mesh.vao != 0) {
+                        lib.getInstanced(batch.programId)
+                    } else {
+                        null
                     }
-                    GLES20.glUniform1i(prog.uniform("uTex"), 0)
-                }
-                if (isEs3 && isSilhouetteProg) {
-                    val linearOutLoc = prog.uniform("uLinearOutput")
-                    if (linearOutLoc >= 0) {
-                        GLES20.glUniform1f(linearOutLoc, if (!directToneMap) 1f else 0f)
-                    }
-                }
-                if (isEs3 && isLitProg) {
-                    bindGlesLitEs3MapsShadowAndProjectors(
-                        program = prog,
-                        shadowActive = shadowActive,
-                        shadowMapTexId = env.shadowMapTexId,
-                        whiteTextureId = tex.whiteTextureId,
-                        lightViewProjMatrix = env.lightViewProjMatrix,
-                        shadowTexel = shadowTexel,
-                        projectors = activeProjectors,
-                        projectorUniformBuffers = projectorUniformBuffers,
-                        activateTextureUnit = { unit ->
-                            if (drawShadowState.shouldActivateTextureUnit(unit)) {
-                                GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
-                            }
-                        },
-                    )
-                    val skyIbl = skyIblManager
-                    if (skyIbl != null) {
-                        skyIbl.bindForProgram(
-                            program = prog,
-                            envMapUnit = GlesSkyIblManager.LIT_IBL_ENV_TEXTURE_UNIT,
-                            brdfLutUnit = GlesSkyIblManager.LIT_BRDF_LUT_TEXTURE_UNIT,
-                            ambiance = localProbeAmbiance.currentAmbiance,
-                            activateTextureUnit = { unit ->
-                                if (drawShadowState.shouldActivateTextureUnit(unit)) {
-                                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
-                                }
-                            },
+                if (instProg != null && instProg.usesInstanceUbo) {
+                    val isLitProg = batch.programId != GlesShaderProgramId.PRIM_UNLIT
+                    if (instProg !== activeProg) {
+                        activateBucketProgram(
+                            prog = instProg,
+                            isSilhouetteProg = false,
+                            isLitProg = isLitProg,
+                            isEs3 = isEs3,
+                            uboReady = uboReady,
+                            shadowActive = shadowActive,
+                            shadowTexel = shadowTexel,
+                            directToneMap = directToneMap,
+                            toneMapFlag = toneMapFlag,
+                            fogCol = fogCol,
+                            cameraPos = cameraPos,
+                            viewProj = viewProj,
+                            tex = tex,
+                            env = env,
+                            aurora = aurora,
                         )
-                    } else {
-                        val iblParamsLoc = prog.uniform("uIblParams")
-                        if (iblParamsLoc >= 0) GLES20.glUniform4f(iblParamsLoc, 0f, 0f, 0f, 1f)
-                        if (drawShadowState.shouldActivateTextureUnit(0)) {
-                            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                        }
+                        activeProg = instProg
+                    }
+                    val wantCull = !rep.doubleSided
+                    if (drawShadowState.shouldChangeCullFace(wantCull)) {
+                        if (wantCull) GLES20.glEnable(GLES20.GL_CULL_FACE) else GLES20.glDisable(GLES20.GL_CULL_FACE)
+                    }
+                    bindBucketItemMaterial(
+                        prog = instProg,
+                        item = rep,
+                        isEs3 = isEs3,
+                        isLitProg = isLitProg,
+                        tex = tex,
+                        uploadModel = false,
+                    )
+                    val uploaded = uniformBuffers.uploadInstances(batchItems)
+                    if (uploaded == batch.instanceCount && GlesGeometryBuilder.drawMeshInstanced(rep.mesh, uploaded)) {
+                        counters?.recordTriangles((rep.mesh.indexCount / 3) * uploaded)
+                        continue
                     }
                 }
-                if (!prog.usesFrameUbo || !uboReady) {
-                    val vpLoc = prog.uniform("uViewProj")
-                    if (vpLoc >= 0) GLES20.glUniformMatrix4fv(vpLoc, 1, false, viewProj, 0)
-                    val camLoc = prog.uniform("uCameraPos")
-                    if (camLoc >= 0) GLES20.glUniform3fv(camLoc, 1, cameraPos, 0)
-                    if (!isSilhouetteProg) {
-                        GLES20.glUniform3fv(prog.uniform("uFogColor"), 1, fogCol, 0)
-                        GLES20.glUniform1f(prog.uniform("uFogDensity"), aurora.skyFogDensity)
-                        GLES20.glUniform1f(prog.uniform("uFogHeightFalloff"), aurora.skyFogHeightFalloff)
-                        GLES20.glUniform1f(prog.uniform("uBloomStrength"), aurora.bloomStrength)
-                        GLES20.glUniform1f(prog.uniform("uToneMapEnabled"), toneMapFlag)
-                        GLES20.glUniform1f(prog.uniform("uWaterHeight"), lighting.waterHeight)
-                        GLES20.glUniform3fv(prog.uniform("uWaterFogColor"), 1, lighting.fogColor, 0)
-                        GLES20.glUniform1f(prog.uniform("uWaterFogDensity"), lighting.fogDensity)
-                        GLES20.glUniform1f(prog.uniform("uWaterFogKS"), lighting.fogKS)
-                    }
-                    if (isLitProg) {
-                        GLES20.glUniform3fv(prog.uniform("uLightDir"), 1, lighting.lightDir, 0)
-                        GLES20.glUniform3fv(prog.uniform("uLightColor"), 1, lighting.lightColor, 0)
-                        GLES20.glUniform3fv(prog.uniform("uAmbientColor"), 1, lighting.ambient, 0)
-                        GLES20.glUniform3fv(prog.uniform("uFogInscatterColor"), 1, aurora.fogInscatterColor, 0)
-                        GLES20.glUniform1i(prog.uniform("uLightCount"), activeLights.size)
-                        if (activeLights.isNotEmpty()) {
-                            val posRangeLoc = prog.uniform("uLightPosRange")
-                            if (posRangeLoc >= 0) {
-                                GLES20.glUniform4fv(posRangeLoc, activeLights.size, lightPosRangeBuf, 0)
-                            }
-                            val colorIntLoc = prog.uniform("uLightColorInt")
-                            if (colorIntLoc >= 0) {
-                                GLES20.glUniform4fv(colorIntLoc, activeLights.size, lightColorIntBuf, 0)
-                            }
-                        }
-                    }
+                for (i in batchItems.indices) {
+                    activeProg =
+                        drawBucketSingleItem(
+                            item = batchItems[i],
+                            activeProg = activeProg,
+                            lib = lib,
+                            tex = tex,
+                            env = env,
+                            aurora = aurora,
+                            directToneMap = directToneMap,
+                            toneMapFlag = toneMapFlag,
+                            fogCol = fogCol,
+                            isTransparentPass = false,
+                            isEs3 = isEs3,
+                            uboReady = uboReady,
+                            shadowActive = shadowActive,
+                            shadowTexel = shadowTexel,
+                            cameraPos = cameraPos,
+                            viewProj = viewProj,
+                            counters = counters,
+                        )
                 }
             }
-
-            val wantCull = !isTransparentPass && !item.doubleSided
-            if (drawShadowState.shouldChangeCullFace(wantCull)) {
-                if (wantCull) GLES20.glEnable(GLES20.GL_CULL_FACE) else GLES20.glDisable(GLES20.GL_CULL_FACE)
-            }
-
-            if (item.isRigged && item.boneMatrices != null && item.boneCount > 0) {
-                val count = minOf(item.boneCount, prog.maxBones)
-                if (prog.usesBoneUbo && uboReady) {
-                    if (drawShadowState.shouldUploadBoneUbo(item.boneMatrices, count)) {
-                        uniformBuffers.uploadBones(item.boneMatrices, count)
-                    }
-                } else {
-                    val bonesLoc = prog.uBonesLoc
-                    if (drawShadowState.shouldUploadBones(bonesLoc, item.boneMatrices, count)) {
-                        GLES20.glUniformMatrix4fv(bonesLoc, count, false, item.boneMatrices, 0)
-                    }
-                }
-            }
-
-            if (isSilhouetteProg) {
-                val modelLoc = prog.uModelLoc
-                if (drawShadowState.shouldUploadModel(modelLoc, item.modelMatrix)) {
-                    GLES20.glUniformMatrix4fv(modelLoc, 1, false, item.modelMatrix, 0)
-                }
-                val silColorLoc = prog.uSilhouetteColorLoc
-                if (silColorLoc >= 0) {
-                    GLES20.glUniform4f(
-                        silColorLoc,
-                        AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_R,
-                        AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_G,
-                        AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_B,
-                        AvatarSilhouetteBindingLogic.DEFAULT_SILHOUETTE_A,
+        } else {
+            for (i in items.indices) {
+                activeProg =
+                    drawBucketSingleItem(
+                        item = items[i],
+                        activeProg = activeProg,
+                        lib = lib,
+                        tex = tex,
+                        env = env,
+                        aurora = aurora,
+                        directToneMap = directToneMap,
+                        toneMapFlag = toneMapFlag,
+                        fogCol = fogCol,
+                        isTransparentPass = isTransparentPass,
+                        isEs3 = isEs3,
+                        uboReady = uboReady,
+                        shadowActive = shadowActive,
+                        shadowTexel = shadowTexel,
+                        cameraPos = cameraPos,
+                        viewProj = viewProj,
+                        counters = counters,
                     )
-                }
-                val fillColorLoc = prog.uFillColorLoc
-                if (fillColorLoc >= 0) {
-                    GLES20.glUniform4f(
-                        fillColorLoc,
-                        AvatarSilhouetteBindingLogic.DEFAULT_FILL_R,
-                        AvatarSilhouetteBindingLogic.DEFAULT_FILL_G,
-                        AvatarSilhouetteBindingLogic.DEFAULT_FILL_B,
-                        AvatarSilhouetteBindingLogic.DEFAULT_FILL_A,
-                    )
-                }
-                resolveLiveGlesSilhouetteUniforms(
-                    item = item,
-                    liveSnapshot = avatarRevealCoordinator.snapshotFor(item.localId),
-                    outParams = silhouetteUniformScratch,
-                )
-                val silParamsLoc = prog.uSilhouetteParamsLoc
-                if (silParamsLoc >= 0) {
-                    GLES20.glUniform4f(
-                        silParamsLoc,
-                        AvatarSilhouetteBindingLogic.DEFAULT_FRESNEL_POWER,
-                        AvatarSilhouetteBindingLogic.DEFAULT_RIM_INTENSITY,
-                        silhouetteUniformScratch[0],
-                        silhouetteUniformScratch[1],
-                    )
-                }
-                val revealParamsLoc = prog.uRevealParamsLoc
-                if (revealParamsLoc >= 0) {
-                    val useSkinFlag = if (item.isRigged && item.boneMatrices != null && item.boneCount > 0) 1f else 0f
-                    GLES20.glUniform4f(
-                        revealParamsLoc,
-                        silhouetteUniformScratch[2],
-                        SharedAvatarRevealCoordinator.DEFAULT_REVEAL_EDGE_WIDTH_M,
-                        item.silhouetteNormalOffset,
-                        useSkinFlag,
-                    )
-                }
-                GlesGeometryBuilder.drawMesh(prog, item.mesh)
-                continue
             }
-
-            val glTexId = if (item.textureGlId != 0) item.textureGlId else tex.whiteTextureId
-            if (glTexId != boundTex) {
-                if (drawShadowState.shouldActivateTextureUnit(0)) {
-                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                }
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glTexId)
-                boundTex = glTexId
-            }
-            if (isEs3 && isLitProg) {
-                val normGlId =
-                    if (item.hasNormalMap &&
-                        item.normalTexGlId != 0
-                    ) {
-                        item.normalTexGlId
-                    } else {
-                        tex.whiteTextureId
-                    }
-                if (normGlId != boundNormalTex) {
-                    if (drawShadowState.shouldActivateTextureUnit(1)) {
-                        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-                    }
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, normGlId)
-                    boundNormalTex = normGlId
-                }
-                val mrGlId = if (item.hasMrMap && item.mrTexGlId != 0) item.mrTexGlId else tex.whiteTextureId
-                if (mrGlId != boundMrTex) {
-                    if (drawShadowState.shouldActivateTextureUnit(2)) {
-                        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
-                    }
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mrGlId)
-                    boundMrTex = mrGlId
-                }
-                val emGlId =
-                    if (item.hasEmissiveMap &&
-                        item.emissiveTexGlId != 0
-                    ) {
-                        item.emissiveTexGlId
-                    } else {
-                        tex.whiteTextureId
-                    }
-                if (emGlId != boundEmissiveTex) {
-                    if (drawShadowState.shouldActivateTextureUnit(3)) {
-                        GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
-                    }
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, emGlId)
-                    boundEmissiveTex = emGlId
-                }
-                val occlusionMode = resolveGlesOcclusionMode(item)
-                val occGlId =
-                    if (occlusionMode == LitMaterial.OCCLUSION_MODE_SEPARATE &&
-                        item.hasOcclusionMap &&
-                        item.occlusionTexGlId != 0
-                    ) {
-                        item.occlusionTexGlId
-                    } else {
-                        tex.whiteTextureId
-                    }
-                if (occGlId != boundOcclusionTex) {
-                    if (drawShadowState.shouldActivateTextureUnit(8)) {
-                        GLES20.glActiveTexture(GLES20.GL_TEXTURE8)
-                    }
-                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, occGlId)
-                    boundOcclusionTex = occGlId
-                }
-                val pbrParamsLoc = prog.uPbrParamsLoc
-                val isPbrFlag = if (item.isPbr) 1f else 0f
-                if (drawShadowState.shouldUploadPbrParams(pbrParamsLoc, item.metallic, item.roughness, isPbrFlag)) {
-                    GLES20.glUniform4f(pbrParamsLoc, item.metallic, item.roughness, isPbrFlag, 0f)
-                }
-                val pbrFlagsLoc = prog.uPbrMapFlagsLoc
-                if (drawShadowState.shouldUploadPbrMapFlags(
-                        pbrFlagsLoc,
-                        item.hasNormalMap,
-                        item.hasMrMap,
-                        item.hasEmissiveMap,
-                        occlusionMode,
-                    )
-                ) {
-                    GLES20.glUniform4f(
-                        pbrFlagsLoc,
-                        if (item.hasNormalMap) 1f else 0f,
-                        if (item.hasMrMap) 1f else 0f,
-                        if (item.hasEmissiveMap) 1f else 0f,
-                        occlusionMode,
-                    )
-                }
-                val pbrFlipLoc = prog.uPbrMapFlipYLoc
-                val normalFlip = item.hasNormalMap && item.normalTexGlId != 0 && item.normalTexFlipY
-                val mrFlip = item.hasMrMap && item.mrTexGlId != 0 && item.mrTexFlipY
-                val emissiveFlip = item.hasEmissiveMap && item.emissiveTexGlId != 0 && item.emissiveTexFlipY
-                val occlusionFlip =
-                    occlusionMode == LitMaterial.OCCLUSION_MODE_SEPARATE &&
-                        item.hasOcclusionMap &&
-                        item.occlusionTexGlId != 0 &&
-                        item.occlusionTexFlipY
-                if (drawShadowState.shouldUploadPbrMapFlipY(
-                        pbrFlipLoc,
-                        normalFlip,
-                        mrFlip,
-                        emissiveFlip,
-                        occlusionFlip,
-                    )
-                ) {
-                    GLES20.glUniform4f(
-                        pbrFlipLoc,
-                        if (normalFlip) 1f else 0f,
-                        if (mrFlip) 1f else 0f,
-                        if (emissiveFlip) 1f else 0f,
-                        if (occlusionFlip) 1f else 0f,
-                    )
-                }
-                val normalScaleLoc = prog.uNormalScaleLoc
-                if (drawShadowState.shouldUploadNormalScale(normalScaleLoc, item.normalScale)) {
-                    GLES20.glUniform1f(normalScaleLoc, item.normalScale)
-                }
-                val occlusionStrengthLoc = prog.uOcclusionStrengthLoc
-                if (drawShadowState.shouldUploadOcclusionStrength(occlusionStrengthLoc, item.occlusionStrength)) {
-                    GLES20.glUniform1f(occlusionStrengthLoc, item.occlusionStrength)
-                }
-                val iorLoc = prog.uIorLoc
-                if (drawShadowState.shouldUploadIor(iorLoc, item.ior)) {
-                    GLES20.glUniform1f(iorLoc, item.ior)
-                }
-                val gltfSpecularLoc = prog.uGltfSpecularLoc
-                if (drawShadowState.shouldUploadGltfSpecular(
-                        gltfSpecularLoc,
-                        item.specularColorR,
-                        item.specularColorG,
-                        item.specularColorB,
-                        item.specularFactor,
-                    )
-                ) {
-                    GLES20.glUniform4f(
-                        gltfSpecularLoc,
-                        item.specularColorR,
-                        item.specularColorG,
-                        item.specularColorB,
-                        item.specularFactor,
-                    )
-                }
-                uploadKhrUniform(
-                    GlesDrawShadowState.KHR_SLOT_BASE,
-                    prog.uKhrBaseXformLoc,
-                    prog.uKhrBaseRotLoc,
-                    item.baseKhr,
-                )
-                uploadKhrUniform(
-                    GlesDrawShadowState.KHR_SLOT_NORMAL,
-                    prog.uKhrNormalXformLoc,
-                    prog.uKhrNormalRotLoc,
-                    item.normalKhr,
-                )
-                uploadKhrUniform(
-                    GlesDrawShadowState.KHR_SLOT_MR,
-                    prog.uKhrMrXformLoc,
-                    prog.uKhrMrRotLoc,
-                    item.mrKhr,
-                )
-                uploadKhrUniform(
-                    GlesDrawShadowState.KHR_SLOT_EMISSIVE,
-                    prog.uKhrEmissiveXformLoc,
-                    prog.uKhrEmissiveRotLoc,
-                    item.emissiveKhr,
-                )
-                uploadKhrUniform(
-                    GlesDrawShadowState.KHR_SLOT_OCCLUSION,
-                    prog.uKhrOcclusionXformLoc,
-                    prog.uKhrOcclusionRotLoc,
-                    item.occlusionKhr,
-                )
-                val legacyNormalUvLoc = prog.uLegacyNormalUvLoc
-                if (drawShadowState.shouldUploadLegacyNormalUv(legacyNormalUvLoc, item.legacyNormalUv)) {
-                    GLES20.glUniform1f(legacyNormalUvLoc, if (item.legacyNormalUv) 1f else 0f)
-                }
-                val legacySpecularModeLoc = prog.uLegacySpecularModeLoc
-                if (drawShadowState.shouldUploadLegacySpecularMode(legacySpecularModeLoc, item.legacySpecularMode)) {
-                    GLES20.glUniform1f(legacySpecularModeLoc, if (item.legacySpecularMode) 1f else 0f)
-                }
-                val specColorLoc = prog.uSpecColorLoc
-                if (drawShadowState.shouldUploadSpecColor(
-                        specColorLoc,
-                        item.specColorR,
-                        item.specColorG,
-                        item.specColorB,
-                    )
-                ) {
-                    GLES20.glUniform3f(specColorLoc, item.specColorR, item.specColorG, item.specColorB)
-                }
-                val specExpLoc = prog.uSpecExpLoc
-                if (drawShadowState.shouldUploadSpecExp(specExpLoc, item.specExp)) {
-                    GLES20.glUniform1f(specExpLoc, item.specExp)
-                }
-                val envIntensityLoc = prog.uEnvIntensityLoc
-                if (drawShadowState.shouldUploadEnvIntensity(envIntensityLoc, item.envIntensity)) {
-                    GLES20.glUniform1f(envIntensityLoc, item.envIntensity)
-                }
-            }
-            val itemUsesEs3Shader = isEs3 && prog.glslVersionLabel == "gles30"
-            val emissiveLoc = prog.uEmissiveFactorLoc
-            if (emissiveLoc >= 0) {
-                GlesPbrColorSpace.resolveEmissiveUniform(item, itemUsesEs3Shader, emissiveUniformBuf)
-                if (drawShadowState.shouldUploadEmissiveFactor(
-                        emissiveLoc,
-                        emissiveUniformBuf[0],
-                        emissiveUniformBuf[1],
-                        emissiveUniformBuf[2],
-                    )
-                ) {
-                    GLES20.glUniform3f(emissiveLoc, emissiveUniformBuf[0], emissiveUniformBuf[1], emissiveUniformBuf[2])
-                }
-            }
-            val emissiveMaskLoc = prog.uEmissiveMaskLoc
-            if (drawShadowState.shouldUploadEmissiveMask(emissiveMaskLoc, item.emissiveMask)) {
-                GLES20.glUniform1f(emissiveMaskLoc, if (item.emissiveMask) 1f else 0f)
-            }
-            val modelLoc = prog.uModelLoc
-            if (drawShadowState.shouldUploadModel(modelLoc, item.modelMatrix)) {
-                GLES20.glUniformMatrix4fv(modelLoc, 1, false, item.modelMatrix, 0)
-            }
-            val colorLoc = prog.uColorLoc
-            if (colorLoc >= 0) {
-                GlesPbrColorSpace.resolveColorUniform(item, itemUsesEs3Shader, colorUniformBuf)
-                if (drawShadowState.shouldUploadColor(
-                        colorLoc,
-                        colorUniformBuf[0],
-                        colorUniformBuf[1],
-                        colorUniformBuf[2],
-                        colorUniformBuf[3],
-                    )
-                ) {
-                    GLES20.glUniform4f(
-                        colorLoc,
-                        colorUniformBuf[0],
-                        colorUniformBuf[1],
-                        colorUniformBuf[2],
-                        colorUniformBuf[3],
-                    )
-                }
-            }
-            val uvTransformLoc = prog.uUvTransformLoc
-            val uvRotLoc = prog.uUvRotLoc
-            if (item.textureAnim != null) {
-                evaluateDrawItemUv(item, elapsedSeconds, uvAnimScratch, nowNanos = currentAnimNowNanos)
-                val repU = uvAnimScratch[DRAW_UV_REPEAT_U]
-                val repV = uvAnimScratch[DRAW_UV_REPEAT_V]
-                val offU = uvAnimScratch[DRAW_UV_OFFSET_U]
-                val offV = uvAnimScratch[DRAW_UV_OFFSET_V]
-                if (drawShadowState.shouldUploadUvTransform(uvTransformLoc, repU, repV, offU, offV)) {
-                    GLES20.glUniform4f(uvTransformLoc, repU, repV, offU, offV)
-                }
-                val cosR = uvAnimScratch[DRAW_UV_COS_ROT]
-                val sinR = uvAnimScratch[DRAW_UV_SIN_ROT]
-                if (drawShadowState.shouldUploadUvRot(uvRotLoc, cosR, sinR)) {
-                    GLES20.glUniform2f(uvRotLoc, cosR, sinR)
-                }
-            } else {
-                if (drawShadowState.shouldUploadUvTransform(
-                        uvTransformLoc,
-                        item.repeatU,
-                        item.repeatV,
-                        item.offsetU,
-                        item.offsetV,
-                    )
-                ) {
-                    GLES20.glUniform4f(uvTransformLoc, item.repeatU, item.repeatV, item.offsetU, item.offsetV)
-                }
-                if (drawShadowState.shouldUploadUvRot(uvRotLoc, item.cosRot, item.sinRot)) {
-                    GLES20.glUniform2f(uvRotLoc, item.cosRot, item.sinRot)
-                }
-            }
-            val texFlipLoc = prog.uTexFlipYLoc
-            val texFlip = item.textureGlId != 0 && item.textureFlipY
-            if (drawShadowState.shouldUploadTexFlipY(texFlipLoc, texFlip)) {
-                GLES20.glUniform1f(texFlipLoc, if (texFlip) 1f else 0f)
-            }
-            val colorTexLinearLoc = prog.uColorTexLinearLoc
-            val baseTexLinear = item.textureGlId != 0 && item.textureGlId != tex.whiteTextureId && !item.textureIsSrgb
-            val emissiveTexLinear = item.hasEmissiveMap && item.emissiveTexGlId != 0 && !item.emissiveTexIsSrgb
-            if (drawShadowState.shouldUploadColorTexLinear(colorTexLinearLoc, baseTexLinear, emissiveTexLinear)) {
-                GLES20.glUniform2f(
-                    colorTexLinearLoc,
-                    if (baseTexLinear) 1f else 0f,
-                    if (emissiveTexLinear) 1f else 0f,
-                )
-            }
-            val alphaCutoffLoc = prog.uAlphaCutoffLoc
-            if (drawShadowState.shouldUploadAlphaCutoff(alphaCutoffLoc, item.alphaCutoff)) {
-                GLES20.glUniform1f(alphaCutoffLoc, item.alphaCutoff)
-            }
-            val glowLoc = prog.uGlowLoc
-            if (drawShadowState.shouldUploadGlow(glowLoc, item.glow)) {
-                GLES20.glUniform1f(glowLoc, item.glow)
-            }
-            val fullbrightLoc = prog.uFullbrightLoc
-            if (drawShadowState.shouldUploadFullbright(fullbrightLoc, item.fullbright)) {
-                GLES20.glUniform1f(fullbrightLoc, if (item.fullbright) 1f else 0f)
-            }
-
-            GlesGeometryBuilder.drawMesh(prog, item.mesh)
-            counters?.recordIndexedTriangles(item.mesh.indexCount)
         }
 
         if (drawShadowState.shouldRestoreCullFace()) {
@@ -7382,6 +7672,24 @@ internal fun resolveEffectiveGlesRenderFilter(
 }
 
 /**
+ * Pure-Kotlin helper resolving the active GLES post-process [ResolvedCinematicGrade] while
+ * honoring press-and-hold [CinematicLookComparisonState.bypassActive] against the pinned
+ * reference look (or neutral [CinematicLookSettings.DEFAULT]).
+ */
+internal fun resolveEffectiveGlesCinematicGrade(
+    look: CinematicLookSettings,
+    comparison: CinematicLookComparisonState,
+): ResolvedCinematicGrade {
+    val safeComparison = comparison.sanitized()
+    val effectiveLook = if (safeComparison.bypassActive) {
+        safeComparison.referenceLook ?: CinematicLookSettings.DEFAULT
+    } else {
+        look
+    }
+    return CinematicLook.resolve(effectiveLook)
+}
+
+/**
  * Pure-Kotlin helper resolving `glClearColor` RGB for the active [StudioBackdropMode].
  * When [linearOutput] is true (ES 3.0 linear HDR offscreen `sceneFbo`), decodes the sRGB clear
  * color to linear so `POST_BLOOM` encodes it to display sRGB once during final composite.
@@ -7715,198 +8023,6 @@ internal fun shouldInvalidateDrawCacheForTextures(
 ): Boolean = textureUpdateRequiresRebuild ||
     (hasPendingDrawTextures && materialVersion != lastMaterialVersion) ||
     legacyMaterialVersion != lastLegacyMaterialVersion
-
-internal data class GlesSunShadowPrograms(
-    val depth: GlesProgram? = null,
-    val riggedDepth: GlesProgram? = null,
-    val maskedDepth: GlesProgram? = null,
-    val maskedRiggedDepth: GlesProgram? = null,
-)
-
-/**
- * Resolved OpenGL ES runtime capabilities that are gated off on software rasterizers
- * (SwiftShader/llvmpipe/Android emulators) to prevent synchronous main-thread wedges in
- * ES 3.0 uber-shader JIT compilation (`terrainEs3FragmentShader`, `litFragmentShader`),
- * synchronous `compileCore()` during `surfaceCreated`, `glGenerateMipmap(GL_TEXTURE_2D_ARRAY)`,
- * offscreen HDR/bloom/shadow passes, and eager deferred shader compilation while leaving real
- * hardware GPUs completely unchanged.
- */
-internal data class GlesSoftwareRendererCapabilities(
-    val allowGpuMipmapGeneration: Boolean,
-    val allowShadowMaps: Boolean,
-    val allowOffscreenPostProcessing: Boolean,
-    val allowShaderWarmup: Boolean,
-    val maxTerrainArrayDimension: Int,
-    val maxShaderCompilesPerFrame: Int = GlesShaderLibrary.DEFAULT_FRAME_COMPILE_BUDGET,
-    val maxTerrainChunksPerFrame: Int = Int.MAX_VALUE,
-    val allowTerrainPbrArrays: Boolean = true,
-    val allowEs3ShaderPipeline: Boolean = true,
-    val allowEagerCoreShaderCompile: Boolean = true,
-) {
-    companion object {
-        val HARDWARE_DEFAULT: GlesSoftwareRendererCapabilities =
-            GlesSoftwareRendererCapabilities(
-                allowGpuMipmapGeneration = true,
-                allowShadowMaps = true,
-                allowOffscreenPostProcessing = true,
-                allowShaderWarmup = true,
-                maxTerrainArrayDimension = Int.MAX_VALUE,
-                maxShaderCompilesPerFrame = GlesShaderLibrary.DEFAULT_FRAME_COMPILE_BUDGET,
-                maxTerrainChunksPerFrame = Int.MAX_VALUE,
-                allowTerrainPbrArrays = true,
-                allowEs3ShaderPipeline = true,
-                allowEagerCoreShaderCompile = true,
-            )
-    }
-}
-
-internal fun resolveGlesSoftwareRendererCapabilities(
-    isSoftwareRenderer: Boolean,
-    maxTextureSize: Int,
-): GlesSoftwareRendererCapabilities {
-    val safeMaxTex = maxTextureSize.coerceAtLeast(1)
-    if (!isSoftwareRenderer) {
-        return GlesSoftwareRendererCapabilities(
-            allowGpuMipmapGeneration = true,
-            allowShadowMaps = true,
-            allowOffscreenPostProcessing = true,
-            allowShaderWarmup = true,
-            maxTerrainArrayDimension = safeMaxTex,
-            maxShaderCompilesPerFrame = GlesShaderLibrary.DEFAULT_FRAME_COMPILE_BUDGET,
-            maxTerrainChunksPerFrame = Int.MAX_VALUE,
-            allowTerrainPbrArrays = true,
-            allowEs3ShaderPipeline = true,
-            allowEagerCoreShaderCompile = true,
-        )
-    }
-    return GlesSoftwareRendererCapabilities(
-        allowGpuMipmapGeneration = false,
-        allowShadowMaps = false,
-        allowOffscreenPostProcessing = false,
-        allowShaderWarmup = false,
-        maxTerrainArrayDimension = minOf(safeMaxTex, TERRAIN_PBR_ARRAY_DIMENSION_CONSTRAINED),
-        maxShaderCompilesPerFrame = 1,
-        maxTerrainChunksPerFrame = GlesTerrainChunkUpdater.CONSTRAINED_MAX_CHUNKS_PER_FRAME,
-        allowTerrainPbrArrays = false,
-        allowEs3ShaderPipeline = false,
-        allowEagerCoreShaderCompile = false,
-    )
-}
-
-/**
- * Pure-Kotlin helper deferring sun shadow shader lookups until [shouldRenderGlesSunShadowMap]
- * returns `true` so disabled shadow passes never consume per-frame compile budget.
- */
-internal fun resolveGlesSunShadowPrograms(
-    lib: GlesShaderLibrary,
-    isEs3: Boolean,
-    shadowDetail: Int,
-    batterySaverEnabled: Boolean,
-    sunCascadeReduction: Int = 0,
-    gpuOverloaded: Boolean = false,
-    deviceTier: DeviceTier = DeviceTier.STANDARD,
-): GlesSunShadowPrograms {
-    if (!shouldRenderGlesSunShadowMap(
-            isEs3 = isEs3,
-            shadowDetail = shadowDetail,
-            batterySaverEnabled = batterySaverEnabled,
-            sunCascadeReduction = sunCascadeReduction,
-            gpuOverloaded = gpuOverloaded,
-            deviceTier = deviceTier,
-        )
-    ) {
-        return GlesSunShadowPrograms()
-    }
-    return GlesSunShadowPrograms(
-        depth = lib[GlesShaderProgramId.SHADOW_DEPTH],
-        riggedDepth = lib[GlesShaderProgramId.SHADOW_RIGGED],
-        maskedDepth = lib[GlesShaderProgramId.SHADOW_DEPTH_MASKED],
-        maskedRiggedDepth = lib[GlesShaderProgramId.SHADOW_RIGGED_MASKED],
-    )
-}
-
-/**
- * Pure-Kotlin helper gating `POST_BLOOM` shader lookup behind ES 3.0 availability, FBO health,
- * and active optional post-processing so ES 2.0 and constrained devices never compile it.
- */
-internal fun resolveGlesOffscreenPostProgram(
-    lib: GlesShaderLibrary,
-    isEs3: Boolean,
-    fboBroken: Boolean = false,
-    bloomEnabled: Boolean,
-    gradeActive: Boolean,
-    allowOptionalPost: Boolean,
-): GlesProgram? {
-    if (!isEs3 || fboBroken || !(bloomEnabled || gradeActive) || !allowOptionalPost) {
-        return null
-    }
-    return lib[GlesShaderProgramId.POST_BLOOM]
-}
-
-/**
- * Pure-Kotlin gate deciding whether optional OpenGL ES passes (offscreen bloom, depth of field,
- * sky aurora, god rays, and weather precipitation) may execute on the active power mode,
- * [DeviceTier], governor budget, and GPU load state.
- */
-internal fun isGlesOptionalPostAllowed(
-    batterySaverEnabled: Boolean,
-    deviceTier: DeviceTier,
-    allowOptionalPostFx: Boolean = true,
-    gpuOverloaded: Boolean = false,
-): Boolean = !batterySaverEnabled && deviceTier != DeviceTier.CONSTRAINED && allowOptionalPostFx && !gpuOverloaded
-
-/**
- * Pure-Kotlin gate deciding whether OpenGL ES 3.0 water refraction (pre-water color and depth
- * snapshot in [GlesPostBloomPass]) may execute on the active context, [DeviceTier],
- * [AdaptiveFrameGovernor] budget, power mode, and scene debug filter.
- */
-internal fun shouldUseGlesWaterRefraction(
-    isEs3: Boolean,
-    fboBroken: Boolean,
-    allowOptionalPost: Boolean,
-    deviceTier: DeviceTier,
-    allowWaterRefractionBudget: Boolean,
-    showWater: Boolean,
-    isolatedLocalId: Long?,
-): Boolean = isEs3 &&
-    !fboBroken &&
-    allowOptionalPost &&
-    RenderTierPolicy.forTier(deviceTier).allowWaterRefraction &&
-    allowWaterRefractionBudget &&
-    showWater &&
-    isolatedLocalId == null
-
-internal const val GLES_GOD_RAYS_MIN_STRENGTH: Float = 0.004f
-
-/**
- * Pure-Kotlin gate deciding whether OpenGL ES screen-space crepuscular god rays may execute
- * for the active viewport pass. Screen-space overlays must be disabled in 360-degree cubemap
- * capture and side-by-side stereo preview passes so mono-projected sun coordinates do not
- * create phantom bursts or binocular mismatch.
- */
-internal fun shouldDrawGlesGodRays(
-    allowScreenSpaceOverlays: Boolean,
-    showSky: Boolean,
-    studioOverride: Boolean,
-    showGodRays: Boolean,
-    isolatedLocalId: Long?,
-    godRaysStrength: Float,
-    batterySaverEnabled: Boolean,
-    deviceTier: DeviceTier,
-    allowOptionalPostFx: Boolean = true,
-    gpuOverloaded: Boolean = false,
-): Boolean = allowScreenSpaceOverlays &&
-    showSky &&
-    !studioOverride &&
-    showGodRays &&
-    isolatedLocalId == null &&
-    isGlesOptionalPostAllowed(
-        batterySaverEnabled = batterySaverEnabled,
-        deviceTier = deviceTier,
-        allowOptionalPostFx = allowOptionalPostFx,
-        gpuOverloaded = gpuOverloaded,
-    ) &&
-    godRaysStrength > GLES_GOD_RAYS_MIN_STRENGTH
 
 /**
  * Resolve the OpenGL ES surface render scale factor from [RenderTierPolicy], Battery Saver,
