@@ -3,6 +3,8 @@ package app.linkpoint.viewer.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -24,12 +26,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,15 +42,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
+import app.linkpoint.viewer.theme.LocalLinkpointLayout
+import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.theme.NavChrome
 import app.linkpoint.viewer.ui.components.LocaleFormatters
+import app.linkpoint.viewer.ui.components.StargateChevronTelemetryAccent
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.ThemedVerticalDivider
 import app.linkpoint.viewer.ui.components.audioClickable
+import app.linkpoint.viewer.ui.components.resolveStargateTacticalColors
+import app.linkpoint.viewer.ui.components.stargateTacticalFrame
 
 internal const val NON_WORLD_SPLIT_PRIMARY_WEIGHT = 0.56f
 internal const val NON_WORLD_SPLIT_SECONDARY_WEIGHT = 0.44f
+internal const val PERSISTENT_BOTH_HORIZONTAL_MIN_WIDTH_DP = 520f
 
 /** Display mode for the persistent Radar and Map side pane on non-detail destinations. */
 enum class PersistentSidePaneMode {
@@ -78,22 +90,86 @@ internal val NON_WORLD_DETAIL_DESTINATIONS: Set<NavDestination> = setOf(
 internal fun NavDestination.isDetailSplitDestination(): Boolean = this in NON_WORLD_DETAIL_DESTINATIONS
 
 /**
+ * Resolves the active split mode for non-world destinations from the centralized
+ * [LinkpointWindowClass].
+ */
+internal fun resolveNonWorldSplitMode(
+    windowClass: LinkpointWindowClass,
+): SplitCockpitMode = if (windowClass.allowNonWorldSplit) windowClass.splitMode else SplitCockpitMode.NONE
+
+/**
+ * Returns `true` when [PersistentRadarMapPane] in [PersistentSidePaneMode.BOTH] has enough
+ * horizontal room (`availableWidthDp > availableHeightDp` and `availableWidthDp >= 520.dp`) to
+ * place Radar and Map side by side in a `Row` rather than stacked vertically in a `Column`.
+ */
+internal fun shouldStackPersistentBothHorizontally(
+    availableWidthDp: Float,
+    availableHeightDp: Float,
+): Boolean = availableWidthDp > availableHeightDp &&
+    availableWidthDp >= PERSISTENT_BOTH_HORIZONTAL_MIN_WIDTH_DP
+
+/**
+ * Returns the complementary default [PersistentSidePaneMode] when the primary destination is
+ * [NavDestination.RADAR] or [NavDestination.MAP], or `null` for all other destinations.
+ */
+internal fun complementaryDefaultSidePaneModeFor(
+    destination: NavDestination,
+): PersistentSidePaneMode? = when (destination) {
+    NavDestination.RADAR -> PersistentSidePaneMode.MAP
+    NavDestination.MAP -> PersistentSidePaneMode.RADAR
+    else -> null
+}
+
+/**
+ * Resolves the effective [PersistentSidePaneMode] for [destination], applying the complementary
+ * default on [NavDestination.RADAR] and [NavDestination.MAP] until the user explicitly selects
+ * or cycles a mode on that destination.
+ */
+internal fun resolveEffectiveSidePaneMode(
+    destination: NavDestination,
+    paneMode: PersistentSidePaneMode,
+    hasExplicitModeForDestination: Boolean,
+): PersistentSidePaneMode = if (hasExplicitModeForDestination) {
+    paneMode
+} else {
+    complementaryDefaultSidePaneModeFor(destination) ?: paneMode
+}
+
+/**
+ * Returns `true` when the switchable Radar/Map secondary pane is visible for [destination] in a
+ * non-world split layout (all 11 non-world destinations whenever split mode is active and the
+ * side pane is expanded).
+ */
+internal fun isSwitchableSecondaryPaneVisible(
+    destination: NavDestination,
+    availWidthDp: Float,
+    posture: WindowPostureState,
+    sidePaneVisible: Boolean,
+    availHeightDp: Float = COMPACT_HEIGHT_MIN_DP,
+): Boolean = destination != NavDestination.WORLD &&
+    sidePaneVisible &&
+    resolveNonWorldSplitMode(availWidthDp, posture, availHeightDp) != SplitCockpitMode.NONE
+
+/**
  * Resolves the active split mode for non-world destinations.
  *
  * Tabletop-posture foldables activate a vertical hinge-aligned split; book-posture foldables
- * (including `600..839.dp`) and wide flat viewports (`>= 840.dp`) activate the horizontal
- * split. Narrow phone layouts (`< 600.dp`) and flat portrait layouts below `840.dp` remain
+ * (including `600..839.dp`), portrait tablets (`>= 768.dp x >= 900.dp`), and wide landscape/square
+ * flat viewports (`>= 840.dp` wide and `>= 480.dp` tall) activate the horizontal split.
+ * Compact-height landscape phones (`< 480.dp` tall) and narrow phone layouts (`< 600.dp`) remain
  * single-pane.
  */
 internal fun resolveNonWorldSplitMode(
     availWidthDp: Float,
     posture: WindowPostureState,
-): SplitCockpitMode = when {
-    posture.isTabletop -> SplitCockpitMode.TABLETOP
-    posture.isBook -> SplitCockpitMode.BOOK
-    availWidthDp >= WIDE_SPLIT_MIN_WIDTH_DP -> SplitCockpitMode.WIDE_HORIZONTAL
-    else -> SplitCockpitMode.NONE
-}
+    availHeightDp: Float = COMPACT_HEIGHT_MIN_DP,
+): SplitCockpitMode = resolveNonWorldSplitMode(
+    classifyLinkpointWindowClass(
+        widthDp = availWidthDp,
+        heightDp = availHeightDp,
+        posture = posture,
+    ),
+)
 
 /**
  * Guards the `Ctrl+K` shortcut that cycles [PersistentSidePaneMode] so it never fires while
@@ -141,56 +217,108 @@ internal fun NonWorldSplitHost(
     // the historical visible default.
     sidePaneVisible: Boolean = true,
     onToggleSidePaneVisible: () -> Unit = {},
+    hasExplicitPaneMode: Boolean? = null,
     primaryContent: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val secondaryContent: @Composable (Modifier) -> Unit = { paneModifier ->
-        Box(
-            modifier = paneModifier.testTag("non_world_split_secondary_pane"),
-        ) {
-            if (destination.isDetailSplitDestination()) {
-                NonWorldDetailSidePane(
-                    host = host,
-                    destination = destination,
-                    modifier = Modifier.fillMaxSize(),
-                )
+    val pack = LocalLinkpointLayout.current
+    val look = LocalLinkpointLook.current
+    val cs = MaterialTheme.colorScheme
+    val isStargate = pack.navChrome == NavChrome.STARGATE_COMMAND
+    val stargateColors = if (isStargate) {
+        resolveStargateTacticalColors(
+            accentColor = cs.primary,
+            containerColor = look.panelSurface,
+            colorScheme = cs,
+        )
+    } else {
+        null
+    }
+    var localExplicitMode by remember(destination) { mutableStateOf(false) }
+    var lastObservedPaneMode by remember(destination) { mutableStateOf(paneMode) }
+    if (hasExplicitPaneMode == null && paneMode != lastObservedPaneMode) {
+        lastObservedPaneMode = paneMode
+        localExplicitMode = true
+    }
+    val effectiveHasExplicitMode = hasExplicitPaneMode ?: localExplicitMode
+    val effectivePaneMode = resolveEffectiveSidePaneMode(
+        destination = destination,
+        paneMode = paneMode,
+        hasExplicitModeForDestination = effectiveHasExplicitMode,
+    )
+    val handleCyclePaneMode: () -> Unit = {
+        if (hasExplicitPaneMode != null) {
+            onCyclePaneMode()
+        } else {
+            val nextMode = effectivePaneMode.next()
+            localExplicitMode = true
+            lastObservedPaneMode = nextMode
+            if (paneMode == effectivePaneMode) {
+                onCyclePaneMode()
             } else {
-                PersistentRadarMapPane(
-                    host = host,
-                    paneMode = paneMode,
-                    onCyclePaneMode = onCyclePaneMode,
-                    onSelectPaneMode = onSelectPaneMode,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                onSelectPaneMode(nextMode)
             }
         }
     }
-
+    val handleSelectPaneMode: (PersistentSidePaneMode) -> Unit = { selected ->
+        if (hasExplicitPaneMode == null) {
+            localExplicitMode = true
+            lastObservedPaneMode = selected
+        }
+        onSelectPaneMode(selected)
+    }
     val sidePaneToggleRail: @Composable () -> Unit = {
+        val railContainerColor = if (isStargate) look.panelSurface else cs.surfaceContainerLow
+        val railIconTint = stargateColors?.chevronActive ?: cs.onSurfaceVariant
+        val railModifier = Modifier
+            .width(48.dp)
+            .fillMaxHeight()
+            .background(railContainerColor)
+            .then(
+                if (stargateColors != null) {
+                    Modifier.stargateTacticalFrame(
+                        borderColor = stargateColors.border,
+                        chevronColor = stargateColors.chevronActive,
+                        chamferSize = 6.dp,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .audioClickable(role = Role.Button) { onToggleSidePaneVisible() }
+            .testTag("non_world_side_pane_toggle")
         Box(
-            modifier = Modifier
-                .width(48.dp)
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .audioClickable(role = Role.Button) { onToggleSidePaneVisible() }
-                .testTag("non_world_side_pane_toggle"),
+            modifier = railModifier,
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = if (sidePaneVisible) {
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight
-                } else {
-                    Icons.AutoMirrored.Filled.KeyboardArrowLeft
-                },
-                contentDescription = stringResource(
-                    if (sidePaneVisible) {
-                        R.string.shell_side_pane_hide
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing / 2),
+            ) {
+                if (isStargate) {
+                    StargateChevronTelemetryAccent(
+                        accentColor = cs.primary,
+                        containerColor = railContainerColor,
+                        chevronCount = 3,
+                        activeIndex = if (sidePaneVisible) 0 else 2,
+                        compact = true,
+                    )
+                }
+                Icon(
+                    imageVector = if (sidePaneVisible) {
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight
                     } else {
-                        R.string.shell_side_pane_show
+                        Icons.AutoMirrored.Filled.KeyboardArrowLeft
                     },
-                ),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                    contentDescription = stringResource(
+                        if (sidePaneVisible) {
+                            R.string.shell_side_pane_hide
+                        } else {
+                            R.string.shell_side_pane_show
+                        },
+                    ),
+                    tint = railIconTint,
+                )
+            }
         }
     }
 
@@ -222,173 +350,76 @@ internal fun NonWorldSplitHost(
         }
     }
 
-    if (!sidePaneVisible && splitMode != SplitCockpitMode.TABLETOP) {
-        Row(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("non_world_split_host"),
-        ) {
+    val verticalBorderColor = stargateColors?.border ?: Color.Unspecified
+    val horizontalHingeDividerColor = stargateColors?.border ?: cs.outlineVariant
+    val tabletopHingeCenter: (@Composable BoxScope.() -> Unit)? =
+        if (isStargate) {
+            {
+                StargateChevronTelemetryAccent(
+                    accentColor = cs.primary,
+                    containerColor = cs.background,
+                    chevronCount = 3,
+                    activeIndex = 1,
+                    compact = true,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+        } else {
+            null
+        }
+
+    FoldableTwoPaneScaffold(
+        splitMode = splitMode,
+        posture = posture,
+        containerOriginInWindow = containerOriginInWindow,
+        containerWidthPx = containerWidthPx,
+        containerHeightPx = containerHeightPx,
+        modifier = modifier.testTag("non_world_split_host"),
+        showSecondary = sidePaneVisible,
+        primaryWeight = NON_WORLD_SPLIT_PRIMARY_WEIGHT,
+        secondaryWeight = NON_WORLD_SPLIT_SECONDARY_WEIGHT,
+        tabletopFallbackPrimaryWeight = NON_WORLD_SPLIT_PRIMARY_WEIGHT,
+        tabletopFallbackSecondaryWeight = 1f,
+        bookFallbackPrimaryWeight = NON_WORLD_SPLIT_PRIMARY_WEIGHT,
+        bookFallbackSecondaryWeight = 1f,
+        horizontalHingeDividerColor = horizontalHingeDividerColor,
+        verticalHingeDividerColor = verticalBorderColor,
+        verticalDividerColor = verticalBorderColor,
+        tabletopHingeCenterContent = tabletopHingeCenter,
+        trailingHorizontalRail = sidePaneToggleRail,
+        trailingTabletopBar = sidePaneToggleBar,
+        primaryContent = { paneModifier ->
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .testTag("non_world_split_primary_pane"),
+                modifier = paneModifier.testTag("non_world_split_primary_pane"),
             ) {
                 primaryContent()
             }
-            ThemedVerticalDivider()
-            sidePaneToggleRail()
-        }
-        return
-    }
-
-    when (splitMode) {
-        SplitCockpitMode.TABLETOP -> {
-            val hingeBounds = posture.hingeBoundsPx
-            val geometry = hingeBounds?.let { bounds ->
-                with(density) {
-                    computeHingeSplitGeometry(
-                        containerOriginPx = containerOriginInWindow.y,
-                        containerSizePx = containerHeightPx,
-                        hingeStartPx = bounds.top.toFloat(),
-                        hingeEndPx = bounds.bottom.toFloat(),
-                        minHingeGapPx = DEFAULT_MIN_CREASE_GAP_DP.dp.toPx(),
-                        minPaneSizePx = DEFAULT_MIN_PANE_SIZE_DP.dp.toPx(),
-                    )
-                }
-            }
-            val hingeGapDp = with(density) {
-                geometry?.hingeGapPx?.toDp() ?: DEFAULT_MIN_CREASE_GAP_DP.dp
-            }
-            Column(
-                modifier = modifier
-                    .fillMaxSize()
-                    .testTag("non_world_split_host"),
+        },
+        secondaryContent = { paneModifier ->
+            Box(
+                modifier = paneModifier.testTag("non_world_split_secondary_pane"),
             ) {
-                val topModifier = when {
-                    geometry != null ->
-                        Modifier
-                            .fillMaxWidth()
-                            .height(with(density) { geometry.leadingSizePx.toDp() })
-
-                    sidePaneVisible ->
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(NON_WORLD_SPLIT_PRIMARY_WEIGHT)
-
-                    else ->
-                        Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                }
-                Box(
-                    modifier = topModifier.testTag("non_world_split_primary_pane"),
-                ) {
-                    primaryContent()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(hingeGapDp)
-                        .background(MaterialTheme.colorScheme.background)
-                        .testTag("posture_hinge_spacer"),
-                ) {
-                    ThemedHorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.align(Alignment.TopCenter),
+                if (destination.isDetailSplitDestination()) {
+                    NonWorldDetailSidePane(
+                        host = host,
+                        destination = destination,
+                        paneMode = effectivePaneMode,
+                        onCyclePaneMode = handleCyclePaneMode,
+                        onSelectPaneMode = handleSelectPaneMode,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    ThemedHorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-                if (sidePaneVisible) {
-                    secondaryContent(Modifier.weight(1f).fillMaxWidth())
-                    ThemedHorizontalDivider()
-                }
-                sidePaneToggleBar()
-            }
-        }
-
-        SplitCockpitMode.BOOK -> {
-            val hingeBounds = posture.hingeBoundsPx
-            val geometry = hingeBounds?.let { bounds ->
-                with(density) {
-                    computeHingeSplitGeometry(
-                        containerOriginPx = containerOriginInWindow.x,
-                        containerSizePx = containerWidthPx,
-                        hingeStartPx = bounds.left.toFloat(),
-                        hingeEndPx = bounds.right.toFloat(),
-                        minHingeGapPx = DEFAULT_MIN_CREASE_GAP_DP.dp.toPx(),
-                        minPaneSizePx = DEFAULT_MIN_PANE_SIZE_DP.dp.toPx(),
-                    )
-                }
-            }
-            val hingeGapDp = with(density) {
-                geometry?.hingeGapPx?.toDp() ?: DEFAULT_MIN_CREASE_GAP_DP.dp
-            }
-            Row(
-                modifier = modifier
-                    .fillMaxSize()
-                    .testTag("non_world_split_host"),
-            ) {
-                val leadingModifier = if (geometry != null) {
-                    Modifier
-                        .width(with(density) { geometry.leadingSizePx.toDp() })
-                        .fillMaxHeight()
                 } else {
-                    Modifier
-                        .weight(NON_WORLD_SPLIT_PRIMARY_WEIGHT)
-                        .fillMaxHeight()
-                }
-                Box(
-                    modifier = leadingModifier.testTag("non_world_split_primary_pane"),
-                ) {
-                    primaryContent()
-                }
-                Box(
-                    modifier = Modifier
-                        .width(hingeGapDp)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.background)
-                        .testTag("posture_hinge_spacer"),
-                ) {
-                    ThemedVerticalDivider(
-                        modifier = Modifier.align(Alignment.CenterStart),
-                    )
-                    ThemedVerticalDivider(
-                        modifier = Modifier.align(Alignment.CenterEnd),
+                    PersistentRadarMapPane(
+                        host = host,
+                        paneMode = effectivePaneMode,
+                        onCyclePaneMode = handleCyclePaneMode,
+                        onSelectPaneMode = handleSelectPaneMode,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
-                secondaryContent(Modifier.weight(1f).fillMaxHeight())
-                sidePaneToggleRail()
             }
-        }
-
-        SplitCockpitMode.WIDE_HORIZONTAL, SplitCockpitMode.NONE -> {
-            Row(
-                modifier = modifier
-                    .fillMaxSize()
-                    .testTag("non_world_split_host"),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(NON_WORLD_SPLIT_PRIMARY_WEIGHT)
-                        .fillMaxHeight()
-                        .testTag("non_world_split_primary_pane"),
-                ) {
-                    primaryContent()
-                }
-                ThemedVerticalDivider()
-                secondaryContent(
-                    Modifier
-                        .weight(NON_WORLD_SPLIT_SECONDARY_WEIGHT)
-                        .fillMaxHeight(),
-                )
-                sidePaneToggleRail()
-            }
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -398,6 +429,10 @@ internal fun NonWorldSplitHost(
 internal fun NonWorldDetailSidePane(
     host: ViewerHost,
     destination: NavDestination,
+    paneMode: PersistentSidePaneMode =
+        complementaryDefaultSidePaneModeFor(destination) ?: PersistentSidePaneMode.BOTH,
+    onCyclePaneMode: () -> Unit = {},
+    onSelectPaneMode: (PersistentSidePaneMode) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -493,11 +528,15 @@ internal fun NonWorldDetailSidePane(
                     modifier = Modifier.testTag("non_world_detail_summary"),
                 )
                 ThemedHorizontalDivider()
-                if (destination == NavDestination.RADAR) {
-                    MapScreen(host = host)
-                } else {
-                    RadarScreen(host = host)
-                }
+                PersistentRadarMapPane(
+                    host = host,
+                    paneMode = paneMode,
+                    onCyclePaneMode = onCyclePaneMode,
+                    onSelectPaneMode = onSelectPaneMode,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
             }
         }
     }
@@ -573,23 +612,55 @@ internal fun PersistentRadarMapPane(
         ThemedHorizontalDivider()
         when (paneMode) {
             PersistentSidePaneMode.BOTH -> {
-                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .testTag("persistent_pane_radar_section"),
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    if (shouldStackPersistentBothHorizontally(
+                            availableWidthDp = maxWidth.value,
+                            availableHeightDp = maxHeight.value,
+                        )
                     ) {
-                        RadarScreen(host = host)
-                    }
-                    ThemedHorizontalDivider()
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .testTag("persistent_pane_map_section"),
-                    ) {
-                        MapScreen(host = host)
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("persistent_pane_radar_section"),
+                            ) {
+                                RadarScreen(host = host)
+                            }
+                            ThemedVerticalDivider()
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("persistent_pane_map_section"),
+                            ) {
+                                MapScreen(host = host)
+                            }
+                        }
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("persistent_pane_radar_section"),
+                            ) {
+                                RadarScreen(host = host)
+                            }
+                            ThemedHorizontalDivider()
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("persistent_pane_map_section"),
+                            ) {
+                                MapScreen(host = host)
+                            }
+                        }
                     }
                 }
             }

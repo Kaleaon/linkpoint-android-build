@@ -186,6 +186,7 @@ enum class PreviewCardChrome {
     MAC_AQUA_PINSTRIPE,
     CRT_TERMINAL,
     METRO_FLAT,
+    PSP_XMB_FROSTED,
 }
 
 /**
@@ -197,6 +198,19 @@ enum class SurfaceTreatment {
     GLOSS,
     FROSTED,
     AQUA_PORCELAIN,
+}
+
+/**
+ * Semantic box/terminal chrome treatment resolved from [NavChrome] by [LookResolver.chromeProfileFor].
+ *
+ * Separates ornamented Terminal/CRT chrome (`BOTTOM_TERMINAL`, `PIP_BOY`) from raw flat Brutalist
+ * chrome (`BRUTALIST`) and standard box/default chrome (`COMPACT_DOCK` and all other packs) so
+ * `CardStyle.BOX` packs never conflate `uppercaseHeaders` with Terminal ornaments.
+ */
+enum class ChromeProfile {
+    TERMINAL_CRT,
+    BRUTALIST,
+    STANDARD,
 }
 
 /**
@@ -353,12 +367,16 @@ data class ResolvedLook(
     val viewportOverlayBorder: BorderStroke?,
     val cardAccentBarWidth: Dp,
     val cardAccentBarColor: Color,
+    val cardAccentOutlineWidth: Dp = 0.dp,
+    val cardAccentOutlineColor: Color = Color.Transparent,
     val cardTopRuleWidth: Dp,
     val cardBottomRuleWidth: Dp,
-    val cardElevation: Dp,
+    val cardTonalElevation: Dp,
+    val cardShadowElevation: Dp,
     val shadowPolicy: ShadowPolicy,
     val elevatedChrome: Boolean,
     val surfaceTreatment: SurfaceTreatment,
+    val chromeProfile: ChromeProfile,
     // Header tokens
     val headerBackground: Color,
     val headerForeground: Color,
@@ -416,6 +434,11 @@ data class ResolvedLook(
     val focusRingHaloColor: Color,
     val focusRingStyle: FocusRingStyle,
     val focusRingExtraInset: Dp,
+    // Liquid Glass translucent + damped AGSL contrast-verified tokens
+    val liquidGlassForeground: Color,
+    val liquidGlassSecondaryForeground: Color,
+    val liquidGlassRimBorder: Color,
+    val liquidGlassActivePillBorder: Color,
     // Profile, login, and preview card chrome tokens
     val avatarClipShape: Shape,
     val loginHeaderStyle: LoginHeaderStyle,
@@ -431,6 +454,7 @@ data class ResolvedLook(
     val controlBorderWidth: Dp,
     val uppercaseLabels: Boolean,
     val headerLetterSpacing: Float,
+    val segmentedDividerAlpha: Float = 0.45f,
     val monoFontFamily: FontFamily,
     val measure: Dp?,
     // Palette-level visual effects resolved from PaletteDef.effects (palette-schema.v2.json)
@@ -442,6 +466,12 @@ data class ResolvedLook(
     val paletteOverlayBlendMode: String? = null,
     val lcars: LcarsChromeTokens = LcarsChromeTokens(),
 ) {
+    /**
+     * Alias for [cardShadowElevation] for shell/chrome callers that read drop-shadow elevation.
+     */
+    val cardElevation: Dp
+        get() = cardShadowElevation
+
     /**
      * Constructs a semantic [BorderStroke] using this look's [controlBorderWidth] (or an optional
      * [width] override) and [color], avoiding raw `BorderStroke(1.dp, ...)` literals at call sites.
@@ -491,6 +521,40 @@ object LookResolver {
         NavChrome.SWISS_GRID,
         NavChrome.TOP_PIVOT,
         -> SurfaceTreatment.STANDARD
+    }
+
+    /**
+     * Resolves semantic box/terminal chrome profile from [LayoutPack.navChrome],
+     * separating ornamented Terminal/CRT chrome (`BOTTOM_TERMINAL`, `PIP_BOY`),
+     * raw flat Brutalist chrome (`BRUTALIST`), and standard chrome (`COMPACT_DOCK` and others).
+     */
+    fun chromeProfileFor(layout: LayoutPack): ChromeProfile = when (layout.navChrome) {
+        NavChrome.BOTTOM_TERMINAL,
+        NavChrome.PIP_BOY,
+        -> ChromeProfile.TERMINAL_CRT
+
+        NavChrome.BRUTALIST,
+        -> ChromeProfile.BRUTALIST
+
+        NavChrome.BOTTOM_DOCK,
+        NavChrome.BOTTOM_EDITORIAL,
+        NavChrome.COMPACT_DOCK,
+        NavChrome.CYBERPUNK,
+        NavChrome.FRUTIGER_AERO,
+        NavChrome.LCARS_SPLIT_FRAME,
+        NavChrome.LEFT_RAIL,
+        NavChrome.LIQUID_GLASS,
+        NavChrome.M3_EXPRESSIVE,
+        NavChrome.MAC_AQUA,
+        NavChrome.ORBITAL_HUD,
+        NavChrome.PSP_XMB,
+        NavChrome.SKEUOMORPH,
+        NavChrome.STARGATE_COMMAND,
+        NavChrome.SWISS_GRID,
+        NavChrome.TOP_PIVOT,
+        NavChrome.WIN95_CLASSIC,
+        NavChrome.WINAMP_CLASSIC,
+        -> ChromeProfile.STANDARD
     }
 
     /**
@@ -564,7 +628,7 @@ object LookResolver {
 
         CardStyle.FROSTED -> RoundedCornerShape(layout.cornerSmall.coerceAtLeast(10.dp))
 
-        CardStyle.SOFT -> if (layout.cornerSmall >= 10.dp) RoundedCornerShape(999.dp) else RoundedCornerShape(layout.cornerSmall.coerceAtLeast(8.dp))
+        CardStyle.SOFT -> if (layout.navChrome == NavChrome.MAC_AQUA || layout.cornerSmall >= 10.dp) RoundedCornerShape(999.dp) else RoundedCornerShape(layout.cornerSmall.coerceAtLeast(8.dp))
 
         CardStyle.TONAL -> RoundedCornerShape(999.dp)
     }
@@ -658,19 +722,41 @@ object LookResolver {
         )
     }
 
-    /** Convenience overload deriving [ResolvedDensityTokens] from [LayoutPack.densityProfile]. */
+    /**
+     * Resolves [ResolvedDensityTokens] from [layout], preserving the Swiss Grid 8dp / 16dp / 24dp
+     * modular rhythm when [LayoutPack.navChrome] is [NavChrome.SWISS_GRID], honoring
+     * [NavChrome.FRUTIGER_AERO] spacing overrides, and clamping positive [LayoutLook.gap] to
+     * `4.dp..6.dp` for [DensityProfile.COMPACT] packs (such as Brutalist `4.dp`).
+     */
     fun densityTokensFor(layout: LayoutPack): ResolvedDensityTokens {
         val base = densityTokensFor(layout.densityProfile)
-        return if (layout.navChrome == NavChrome.FRUTIGER_AERO) {
-            base.copy(
+        return when {
+            layout.navChrome == NavChrome.SWISS_GRID -> base.copy(
+                rowVerticalPadding = 16.dp,
+                listSpacing = 16.dp,
+                screenPadding = 16.dp,
+                cardPadding = 16.dp,
+                sectionSpacing = 24.dp,
+            )
+
+            layout.navChrome == NavChrome.FRUTIGER_AERO -> base.copy(
                 listSpacing = layout.look.gap,
                 screenPadding = layout.spacingUnit,
                 cardPadding = layout.spacingUnit,
             )
-        } else {
-            base
+
+            layout.densityProfile == DensityProfile.COMPACT && layout.look.gap > 0.dp ->
+                base.copy(listSpacing = layout.look.gap.coerceIn(4.dp, 6.dp))
+
+            else -> base
         }
     }
+
+    /**
+     * Resolves the bottom divider opacity for [SegStyle.TEXT] segmented sub-view bars:
+     * opaque (`1.0f`) for flat [NavChrome.BRUTALIST] chrome, `0.45f` otherwise.
+     */
+    fun segmentedDividerAlphaFor(layout: LayoutPack): Float = if (layout.navChrome == NavChrome.BRUTALIST) 1.0f else 0.45f
 
     /**
      * Resolves the navigation indicator shape from [LayoutPack.look] and
@@ -806,6 +892,7 @@ object LookResolver {
         extra: LinkpointColors? = null,
     ): Pair<Color, Color> {
         val look = layout.look
+        val chromeProfile = chromeProfileFor(layout)
         return when {
             (look.head == HeadStyle.SWEEP && look.card != CardStyle.CHAMFER) ||
                 look.head == HeadStyle.TITLEBAR -> {
@@ -831,10 +918,16 @@ object LookResolver {
                 fg to bg
             }
 
-            (look.card == CardStyle.BOX || look.card == CardStyle.CRT) && layout.uppercaseHeaders -> {
+            chromeProfile == ChromeProfile.TERMINAL_CRT -> {
                 val baseBg = if (layout.cornerSmall == 0.dp) colorScheme.surfaceContainerHighest else colorScheme.background
                 val bg = ColorContrast.blend(baseBg, accentColor, 0.14f)
                 val fg = ColorContrast.ensureMinContrast(accentColor, bg, ColorContrast.WCAG_AA_TEXT)
+                fg to bg
+            }
+
+            chromeProfile == ChromeProfile.BRUTALIST -> {
+                val bg = colorScheme.surfaceContainer
+                val fg = ColorContrast.ensureMinContrast(colorScheme.onSurface, bg, ColorContrast.WCAG_AA_TEXT)
                 fg to bg
             }
 
@@ -1015,7 +1108,6 @@ object LookResolver {
         NavChrome.TOP_PIVOT,
         NavChrome.WINAMP_CLASSIC,
         NavChrome.WIN95_CLASSIC,
-        NavChrome.PSP_XMB,
         -> SliderTrackStyle.SHARP
 
         NavChrome.SKEUOMORPH -> SliderTrackStyle.TACTILE_GROOVE
@@ -1030,6 +1122,7 @@ object LookResolver {
         NavChrome.FRUTIGER_AERO,
         NavChrome.MAC_AQUA,
         NavChrome.LIQUID_GLASS,
+        NavChrome.PSP_XMB,
         NavChrome.M3_EXPRESSIVE,
         -> SliderTrackStyle.ROUNDED
     }
@@ -1254,13 +1347,16 @@ object LookResolver {
 
     /** Resolves semantic profile & Appearance Studio preview card chrome for a [LayoutPack]. */
     fun previewCardChromeFor(layout: LayoutPack): PreviewCardChrome = when (layout.navChrome) {
-        NavChrome.LIQUID_GLASS -> PreviewCardChrome.LIQUID_GLASS
+        NavChrome.LIQUID_GLASS, NavChrome.BOTTOM_DOCK -> PreviewCardChrome.LIQUID_GLASS
 
         NavChrome.WINAMP_CLASSIC, NavChrome.WIN95_CLASSIC -> PreviewCardChrome.BEVEL_3D
 
         NavChrome.FRUTIGER_AERO -> PreviewCardChrome.FRUTIGER_AERO_GLOSS
 
-        NavChrome.SWISS_GRID, NavChrome.BOTTOM_EDITORIAL -> PreviewCardChrome.SWISS_HAIRLINE
+        NavChrome.SWISS_GRID,
+        NavChrome.BOTTOM_EDITORIAL,
+        NavChrome.BOTTOM_TERMINAL,
+        -> PreviewCardChrome.SWISS_HAIRLINE
 
         NavChrome.LEFT_RAIL -> PreviewCardChrome.ART_DECO_STEPPED
 
@@ -1276,15 +1372,15 @@ object LookResolver {
 
         NavChrome.MAC_AQUA -> PreviewCardChrome.MAC_AQUA_PINSTRIPE
 
-        NavChrome.PIP_BOY, NavChrome.BOTTOM_TERMINAL -> PreviewCardChrome.CRT_TERMINAL
+        NavChrome.PIP_BOY -> PreviewCardChrome.CRT_TERMINAL
 
         NavChrome.TOP_PIVOT -> PreviewCardChrome.METRO_FLAT
 
-        NavChrome.BOTTOM_DOCK,
+        NavChrome.PSP_XMB -> PreviewCardChrome.PSP_XMB_FROSTED
+
         NavChrome.ORBITAL_HUD,
         NavChrome.COMPACT_DOCK,
         NavChrome.M3_EXPRESSIVE,
-        NavChrome.PSP_XMB,
         -> PreviewCardChrome.STANDARD
     }
 
@@ -1347,7 +1443,7 @@ object LookResolver {
             CardStyle.BOX -> if (layout.cornerSmall == 0.dp) colorScheme.surfaceContainer else colorScheme.surfaceContainerLow
             CardStyle.CRT -> colorScheme.surfaceContainerLow
             CardStyle.FLAT -> colorScheme.surfaceContainerLow
-            CardStyle.SOFT -> colorScheme.surfaceContainerHigh
+            CardStyle.SOFT -> colorScheme.surfaceContainerLow
             CardStyle.BEVEL -> colorScheme.surfaceContainer
             CardStyle.GLOSS -> colorScheme.surfaceContainerLow
             CardStyle.FROSTED -> colorScheme.surfaceContainerLow
@@ -1361,7 +1457,7 @@ object LookResolver {
             CardStyle.BOX -> if (layout.cornerSmall == 0.dp) colorScheme.surfaceContainer else colorScheme.background
             CardStyle.CRT -> colorScheme.background
             CardStyle.FLAT -> colorScheme.surfaceContainerLow
-            CardStyle.SOFT -> colorScheme.surfaceContainer
+            CardStyle.SOFT -> colorScheme.surfaceContainerLow
             CardStyle.BEVEL -> colorScheme.surfaceContainer
             CardStyle.GLOSS -> colorScheme.surfaceContainerLow
             CardStyle.FROSTED -> colorScheme.surfaceContainerLow
@@ -1382,7 +1478,7 @@ object LookResolver {
             CardStyle.CRT -> colorScheme.background.copy(alpha = 0.95f)
             CardStyle.FLAT -> colorScheme.surface.copy(alpha = 0.97f)
             CardStyle.CHAMFER -> colorScheme.surfaceContainerLow.copy(alpha = 0.95f)
-            CardStyle.SOFT -> colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
+            CardStyle.SOFT -> colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
             CardStyle.BEVEL -> colorScheme.surfaceContainer.copy(alpha = 0.96f)
             CardStyle.GLOSS -> colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
             CardStyle.FROSTED -> colorScheme.surfaceContainerLow.copy(alpha = 0.86f)
@@ -1390,18 +1486,42 @@ object LookResolver {
             CardStyle.RULE, CardStyle.QUIET -> colorScheme.surfaceContainer.copy(alpha = 0.96f)
         }
         val surfaceTreatment = surfaceTreatmentFor(layout)
+        val chromeProfile = chromeProfileFor(layout)
         val isGloss = surfaceTreatment == SurfaceTreatment.GLOSS
         val glossHighlight = ColorContrast.specularHighlightFor(colorScheme, extra)
-        val cardContentColor = if (isGloss) {
-            ColorContrast.bestOnGlossedColor(
+        val frostedCardEnvelope = if (look.card == CardStyle.FROSTED) {
+            val frostedCardTint = ColorContrast.resolveLiquidGlassTint(
+                baseTint = cardContrastSurface,
+                alpha = ColorContrast.LIQUID_GLASS_CARD_ALPHA,
+                highlight = extra.specularHighlight,
+                isLight = extra.isLight,
+                refractionStrength = ColorContrast.LIQUID_GLASS_CARD_REFRACTION,
+            )
+            listOf(cardContrastSurface) + ColorContrast.liquidGlassCompositeEnvelope(
+                tint = frostedCardTint,
+                highlight = extra.specularHighlight,
+                isLight = extra.isLight,
+                refractionStrength = ColorContrast.LIQUID_GLASS_CARD_REFRACTION,
+            )
+        } else {
+            emptyList()
+        }
+        val cardContentColor = when {
+            look.card == CardStyle.FROSTED -> ColorContrast.ensureMinContrastAgainstAll(
+                colorScheme.onSurface,
+                frostedCardEnvelope,
+                ColorContrast.WCAG_AA_TEXT,
+            )
+
+            isGloss -> ColorContrast.bestOnGlossedColor(
                 base = cardContrastSurface,
                 highlight = glossHighlight,
                 preferred = colorScheme.onSurface,
                 alternate = colorScheme.onBackground,
                 minRatio = ColorContrast.WCAG_AA_TEXT,
             )
-        } else {
-            ColorContrast.ensureMinContrast(
+
+            else -> ColorContrast.ensureMinContrast(
                 colorScheme.onSurface,
                 cardContrastSurface,
                 ColorContrast.WCAG_AA_TEXT,
@@ -1409,26 +1529,31 @@ object LookResolver {
         }
 
         val borderWidth = layout.borderWidth.coerceAtLeast(
-            if (look.card in setOf(CardStyle.BOX, CardStyle.CRT, CardStyle.CHAMFER, CardStyle.BEVEL, CardStyle.GLOSS, CardStyle.FROSTED)) {
+            if (look.card in setOf(CardStyle.BOX, CardStyle.CRT, CardStyle.CHAMFER, CardStyle.SOFT, CardStyle.BEVEL, CardStyle.GLOSS, CardStyle.FROSTED)) {
                 1.dp
             } else {
                 0.dp
             },
         )
-        val rawBorderColor = when (look.card) {
-            CardStyle.CHAMFER -> colorScheme.primary
-            CardStyle.BOX, CardStyle.CRT -> if (layout.uppercaseHeaders) colorScheme.primary else colorScheme.outlineVariant
+        val rawBorderColor = when {
+            look.card == CardStyle.CHAMFER || chromeProfile == ChromeProfile.TERMINAL_CRT -> colorScheme.primary
             else -> colorScheme.outlineVariant
         }
-        val safeBorderColor = if (isGloss) {
-            ColorContrast.ensureMinContrastAgainstBoth(
+        val safeBorderColor = when {
+            look.card == CardStyle.FROSTED -> ColorContrast.ensureMinContrastAgainstAll(
+                rawBorderColor,
+                frostedCardEnvelope,
+                ColorContrast.WCAG_AA_CHROME,
+            )
+
+            isGloss -> ColorContrast.ensureMinContrastAgainstBoth(
                 rawBorderColor,
                 cardContrastSurface,
                 ColorContrast.aeroGlossCompositedSurface(cardContrastSurface, glossHighlight),
                 ColorContrast.WCAG_AA_CHROME,
             )
-        } else {
-            ColorContrast.ensureMinContrast(
+
+            else -> ColorContrast.ensureMinContrast(
                 rawBorderColor,
                 cardContrastSurface,
                 ColorContrast.WCAG_AA_CHROME,
@@ -1444,8 +1569,7 @@ object LookResolver {
                 if (borderWidth > 0.dp) BorderStroke(borderWidth, safeBorderColor) else null
         }
         val panelBorder = when (look.card) {
-            CardStyle.FLAT, CardStyle.CAP -> null
-            CardStyle.TONAL -> BorderStroke(1.dp, safeBorderColor.copy(alpha = 0.65f))
+            CardStyle.FLAT, CardStyle.CAP, CardStyle.TONAL -> null
             CardStyle.RULE, CardStyle.QUIET -> if (borderWidth > 0.dp) BorderStroke(borderWidth, safeBorderColor) else null
             else -> cardBorder
         }
@@ -1457,7 +1581,7 @@ object LookResolver {
         val viewportOverlayBorder = if (look.card == CardStyle.FLAT) {
             val overlayBorderColor = ColorContrast.ensureMinContrastAgainstBoth(
                 fg = rawBorderColor,
-                bg1 = Color.Black,
+                bg1 = colorScheme.scrim,
                 bg2 = viewportOverlaySurface.copy(alpha = 1f),
                 minRatio = ColorContrast.WCAG_AA_CHROME,
             )
@@ -1476,11 +1600,24 @@ object LookResolver {
             CardStyle.FLAT -> colorScheme.primary
             else -> Color.Transparent
         }
+        val cardAccentOutlineWidth = when (look.card) {
+            CardStyle.TONAL -> 2.dp
+            else -> 0.dp
+        }
+        val cardAccentOutlineColor = when (look.card) {
+            CardStyle.TONAL -> ColorContrast.ensureMinContrast(
+                colorScheme.primary,
+                cardContrastSurface,
+                ColorContrast.WCAG_AA_CHROME,
+            )
+
+            else -> Color.Transparent
+        }
         val cardTopRuleWidth = if (look.card == CardStyle.RULE) 1.dp else 0.dp
         val cardBottomRuleWidth = if (look.card == CardStyle.QUIET) 1.dp else 0.dp
         val shadowPolicy = layout.shadowPolicy
         val elevatedChrome = shadowPolicy == ShadowPolicy.ELEVATED
-        val cardElevation = if (shadowPolicy == ShadowPolicy.NONE) {
+        val cardShadowElevation = if (shadowPolicy == ShadowPolicy.NONE) {
             0.dp
         } else {
             when (look.card) {
@@ -1491,9 +1628,16 @@ object LookResolver {
                 else -> 0.dp
             }
         }
+        // Tonal containers already encode depth through surfaceContainer roles;
+        // applying tonalElevation on top double-tints surfaceContainerHigh.
+        val cardTonalElevation = if (look.card == CardStyle.TONAL) {
+            0.dp
+        } else {
+            cardShadowElevation
+        }
         val (headerFg, headerBg) = headerColorsFor(layout, colorScheme.primary, colorScheme, extra)
         val headerDividerColor = ColorContrast.ensureMinContrast(
-            if (look.card == CardStyle.BOX || look.card == CardStyle.CRT || look.card == CardStyle.CHAMFER) {
+            if (chromeProfile == ChromeProfile.TERMINAL_CRT || look.card == CardStyle.CHAMFER) {
                 colorScheme.primary
             } else {
                 colorScheme.outlineVariant
@@ -1527,20 +1671,128 @@ object LookResolver {
         } else {
             ColorContrast.bestOnColor(tonalBtnBg, colorScheme.onSecondaryContainer, colorScheme.onSurface, ColorContrast.WCAG_AA_TEXT)
         }
-        val outlinedBtnBorder = ColorContrast.ensureMinContrast(
-            if (look.card == CardStyle.CAP || look.card == CardStyle.CHAMFER) colorScheme.primary else colorScheme.outline,
-            cardContrastSurface,
-            ColorContrast.WCAG_AA_CHROME,
-        )
-        val outlinedBtnFg = ColorContrast.ensureMinContrast(
-            colorScheme.primary,
-            cardContrastSurface,
-            ColorContrast.WCAG_AA_TEXT,
-        )
+        val rawOutlinedBtnBorder = if (look.card == CardStyle.CAP || look.card == CardStyle.CHAMFER) {
+            colorScheme.primary
+        } else {
+            colorScheme.outline
+        }
+        val outlinedBtnSurfaces = if (surfaceTreatment == SurfaceTreatment.FROSTED) {
+            val frostedButtonTint = ColorContrast.resolveLiquidGlassTint(
+                baseTint = colorScheme.surfaceContainerHigh,
+                alpha = ColorContrast.LIQUID_GLASS_OUTLINED_BUTTON_ALPHA,
+                highlight = extra.specularHighlight,
+                isLight = extra.isLight,
+                refractionStrength = ColorContrast.LIQUID_GLASS_OUTLINED_BUTTON_REFRACTION,
+            )
+            listOf(cardContrastSurface) + ColorContrast.liquidGlassCompositeEnvelope(
+                tint = frostedButtonTint,
+                highlight = extra.specularHighlight,
+                isLight = extra.isLight,
+                refractionStrength = ColorContrast.LIQUID_GLASS_OUTLINED_BUTTON_REFRACTION,
+            )
+        } else {
+            listOf(cardContrastSurface)
+        }
+        val outlinedBtnBorder = if (surfaceTreatment == SurfaceTreatment.FROSTED) {
+            ColorContrast.ensureMinContrastAgainstAll(
+                rawOutlinedBtnBorder,
+                outlinedBtnSurfaces,
+                ColorContrast.WCAG_AA_CHROME,
+            )
+        } else {
+            ColorContrast.ensureMinContrast(
+                rawOutlinedBtnBorder,
+                cardContrastSurface,
+                ColorContrast.WCAG_AA_CHROME,
+            )
+        }
+        val outlinedBtnFg = if (surfaceTreatment == SurfaceTreatment.FROSTED) {
+            ColorContrast.ensureMinContrastAgainstAll(
+                colorScheme.primary,
+                outlinedBtnSurfaces,
+                ColorContrast.WCAG_AA_TEXT,
+            )
+        } else {
+            ColorContrast.ensureMinContrast(
+                colorScheme.primary,
+                cardContrastSurface,
+                ColorContrast.WCAG_AA_TEXT,
+            )
+        }
         val textBtnFg = ColorContrast.ensureMinContrast(
             colorScheme.primary,
             cardContrastSurface,
             ColorContrast.WCAG_AA_TEXT,
+        )
+
+        // Liquid Glass shell chrome translucent + damped AGSL contrast envelope
+        val liquidGlassChromeEnvelope = buildList {
+            add(colorScheme.surfaceContainerHigh.copy(alpha = 1f))
+            val railTint = ColorContrast.resolveLiquidGlassTint(
+                baseTint = colorScheme.surfaceContainerHigh,
+                alpha = ColorContrast.LIQUID_GLASS_RAIL_ALPHA,
+                highlight = extra.specularHighlight,
+                isLight = extra.isLight,
+                refractionStrength = ColorContrast.LIQUID_GLASS_RAIL_REFRACTION,
+            )
+            addAll(
+                ColorContrast.liquidGlassCompositeEnvelope(
+                    tint = railTint,
+                    highlight = extra.specularHighlight,
+                    isLight = extra.isLight,
+                    refractionStrength = ColorContrast.LIQUID_GLASS_RAIL_REFRACTION,
+                ),
+            )
+            val topBarTint = ColorContrast.resolveLiquidGlassTint(
+                baseTint = colorScheme.surfaceContainerHigh,
+                alpha = ColorContrast.LIQUID_GLASS_TOPBAR_ALPHA,
+                highlight = extra.specularHighlight,
+                isLight = extra.isLight,
+                refractionStrength = ColorContrast.LIQUID_GLASS_TOPBAR_REFRACTION,
+            )
+            addAll(
+                ColorContrast.liquidGlassCompositeEnvelope(
+                    tint = topBarTint,
+                    highlight = extra.specularHighlight,
+                    isLight = extra.isLight,
+                    refractionStrength = ColorContrast.LIQUID_GLASS_TOPBAR_REFRACTION,
+                ),
+            )
+            val dockTint = ColorContrast.resolveLiquidGlassTint(
+                baseTint = colorScheme.surfaceContainerHigh,
+                alpha = ColorContrast.LIQUID_GLASS_DOCK_ALPHA,
+                highlight = extra.specularHighlight,
+                isLight = extra.isLight,
+                refractionStrength = ColorContrast.LIQUID_GLASS_DOCK_REFRACTION,
+            )
+            addAll(
+                ColorContrast.liquidGlassCompositeEnvelope(
+                    tint = dockTint,
+                    highlight = extra.specularHighlight,
+                    isLight = extra.isLight,
+                    refractionStrength = ColorContrast.LIQUID_GLASS_DOCK_REFRACTION,
+                ),
+            )
+        }
+        val liquidGlassForeground = ColorContrast.ensureMinContrastAgainstAll(
+            colorScheme.onSurface,
+            liquidGlassChromeEnvelope,
+            ColorContrast.WCAG_AA_TEXT,
+        )
+        val liquidGlassSecondaryForeground = ColorContrast.ensureMinContrastAgainstAll(
+            colorScheme.onSurfaceVariant,
+            liquidGlassChromeEnvelope,
+            ColorContrast.WCAG_AA_TEXT,
+        )
+        val liquidGlassRimBorder = ColorContrast.ensureMinContrastAgainstAll(
+            colorScheme.outlineVariant,
+            liquidGlassChromeEnvelope,
+            ColorContrast.WCAG_AA_CHROME,
+        )
+        val liquidGlassActivePillBorder = ColorContrast.ensureMinContrast(
+            colorScheme.outlineVariant,
+            colorScheme.primaryContainer.copy(alpha = 1f),
+            ColorContrast.WCAG_AA_CHROME,
         )
 
         // Chip / segmented colors (WCAG 2.2 AA verified)
@@ -1675,12 +1927,16 @@ object LookResolver {
             viewportOverlayBorder = viewportOverlayBorder,
             cardAccentBarWidth = cardAccentBarWidth,
             cardAccentBarColor = cardAccentBarColor,
+            cardAccentOutlineWidth = cardAccentOutlineWidth,
+            cardAccentOutlineColor = cardAccentOutlineColor,
             cardTopRuleWidth = cardTopRuleWidth,
             cardBottomRuleWidth = cardBottomRuleWidth,
-            cardElevation = cardElevation,
+            cardTonalElevation = cardTonalElevation,
+            cardShadowElevation = cardShadowElevation,
             shadowPolicy = shadowPolicy,
             elevatedChrome = elevatedChrome,
             surfaceTreatment = surfaceTreatment,
+            chromeProfile = chromeProfile,
             headerBackground = headerBg,
             headerForeground = headerFg,
             headerDividerColor = headerDividerColor,
@@ -1730,6 +1986,10 @@ object LookResolver {
             focusRingHaloColor = focusRingHaloColor,
             focusRingStyle = focusRingStyleFor(layout),
             focusRingExtraInset = focusRingExtraInsetFor(layout),
+            liquidGlassForeground = liquidGlassForeground,
+            liquidGlassSecondaryForeground = liquidGlassSecondaryForeground,
+            liquidGlassRimBorder = liquidGlassRimBorder,
+            liquidGlassActivePillBorder = liquidGlassActivePillBorder,
             avatarClipShape = avatarClipShapeFor(layout),
             loginHeaderStyle = loginHeaderStyleFor(layout),
             previewCardChrome = previewCardChromeFor(layout),
@@ -1743,6 +2003,7 @@ object LookResolver {
             controlBorderWidth = layout.borderWidth.coerceAtLeast(1.dp),
             uppercaseLabels = layout.uppercaseHeaders,
             headerLetterSpacing = layout.headerLetterSpacing,
+            segmentedDividerAlpha = segmentedDividerAlphaFor(layout),
             monoFontFamily = layout.monoFontFamily,
             measure = look.measure,
             paletteBlurEnabled = paletteBlurEnabled,

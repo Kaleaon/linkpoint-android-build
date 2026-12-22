@@ -209,6 +209,38 @@ enum class ShadowPolicy(val label: String, @param:StringRes val labelRes: Int) {
 }
 
 /**
+ * Desktop floating Camera HUD geometry and shadow tokens matching
+ * `adaptation.desktopAdaptation.cameraHud` in `linkpoint-design/docs/layout-schema.v3.json`.
+ */
+@Immutable
+data class DesktopCameraHudTokens(
+    val panelRadius: Dp,
+    val buttonRadius: Dp,
+    val shadow: ShadowPolicy,
+) {
+    companion object {
+        /**
+         * Derives pack-consistent default [DesktopCameraHudTokens] from a layout pack's
+         * corner geometry and shadow policy.
+         */
+        fun defaultFor(
+            cornerSmall: Dp,
+            cornerMedium: Dp,
+            cornerProfile: CornerProfile,
+            shadowPolicy: ShadowPolicy,
+        ): DesktopCameraHudTokens {
+            val isSharp = cornerProfile == CornerProfile.SHARP ||
+                (cornerSmall == 0.dp && cornerMedium == 0.dp)
+            return DesktopCameraHudTokens(
+                panelRadius = if (isSharp) 0.dp else cornerMedium.coerceIn(4.dp, 16.dp),
+                buttonRadius = if (isSharp) 0.dp else cornerSmall.coerceIn(2.dp, 12.dp),
+                shadow = shadowPolicy,
+            )
+        }
+    }
+}
+
+/**
  * Immutable structural geometry & typography contract for a layout pack.
  * Every layout pack pairs orthogonally with every Ktheme palette.
  */
@@ -234,6 +266,12 @@ data class LayoutPack(
     val motionProfile: MotionProfile = MotionProfile.STANDARD,
     val shadowPolicy: ShadowPolicy = ShadowPolicy.ELEVATED,
     val look: LayoutLook,
+    val cameraHud: DesktopCameraHudTokens = DesktopCameraHudTokens.defaultFor(
+        cornerSmall = cornerSmall,
+        cornerMedium = cornerMedium,
+        cornerProfile = cornerProfile,
+        shadowPolicy = shadowPolicy,
+    ),
 ) {
     /** True when this layout pack defines a sharp corner profile (e.g. Metro, Windows 95, Winamp). */
     val isSharpCorners: Boolean
@@ -300,6 +338,20 @@ data class LayoutPack(
         isSharpCorners -> RoundedCornerShape(0.dp)
         else -> RoundedCornerShape(999.dp)
     }
+
+    /** Floating desktop camera HUD outer panel shape driven by [cameraHud] tokens. */
+    fun cameraHudPanelShape(): CornerBasedShape = when {
+        look.card == CardStyle.CHAMFER -> CutCornerShape(cameraHud.panelRadius.coerceAtLeast(4.dp))
+        cameraHud.panelRadius <= 0.dp -> RoundedCornerShape(0.dp)
+        else -> RoundedCornerShape(cameraHud.panelRadius)
+    }
+
+    /** Floating desktop camera HUD control button shape driven by [cameraHud] tokens. */
+    fun cameraHudButtonShape(): CornerBasedShape = when {
+        look.card == CardStyle.CHAMFER -> CutCornerShape(cameraHud.buttonRadius.coerceAtLeast(2.dp))
+        cameraHud.buttonRadius <= 0.dp -> RoundedCornerShape(0.dp)
+        else -> RoundedCornerShape(cameraHud.buttonRadius)
+    }
 }
 
 object LayoutPacks {
@@ -329,7 +381,7 @@ object LayoutPacks {
 
     /** All 21 canonical layout packs from linkpoint-design. */
     val ALL: List<LayoutPack> = CanonicalLayoutPacks.ALL
-    val DEFAULT: LayoutPack = POLISHED
+    val DEFAULT: LayoutPack = M3_EXPRESSIVE
 
     /** Canonical layout keys sourced from linkpoint-design. */
     val CANONICAL_KEYS: Set<String> = CanonicalLayoutPacks.CANONICAL_KEYS
@@ -402,11 +454,16 @@ object LayoutPacks {
         )
     }
 
+    /** Upper bound on `labelSmall` letter-spacing (sp) so compact badges and buttons never clip on 360dp viewports. */
+    internal const val MAX_LABEL_SMALL_LETTER_SPACING: Float = 1.0f
+
     fun typographyFor(pack: LayoutPack, largeTypeEnabled: Boolean = false): Typography {
         val base = Typography()
         val df = pack.displayFontFamily
         val bf = pack.bodyFontFamily
         val tracking = pack.headerLetterSpacing.sp
+        val hasPositiveTracking = pack.headerLetterSpacing > 0f
+        val labelSmallTracking = pack.headerLetterSpacing.coerceAtMost(MAX_LABEL_SMALL_LETTER_SPACING).sp
         val headlineWeight = when (pack.navChrome) {
             NavChrome.TOP_PIVOT, NavChrome.PSP_XMB -> FontWeight.Light
 
@@ -433,29 +490,120 @@ object LayoutPacks {
             else -> FontWeight.SemiBold
         }
         val minMetadataDp = LpLayoutModel.geometryFor(pack.key).minMetadataDp
+        val isEditorial = pack.navChrome == NavChrome.BOTTOM_EDITORIAL
+        val isTerminal = pack.navChrome == NavChrome.BOTTOM_TERMINAL
         val resolved = if (!largeTypeEnabled) {
             Typography(
-                displayLarge = base.displayLarge.copy(fontFamily = df, fontWeight = headlineWeight),
-                displayMedium = base.displayMedium.copy(fontFamily = df, fontWeight = headlineWeight),
-                displaySmall = base.displaySmall.copy(fontFamily = df, fontWeight = headlineWeight),
-                headlineLarge = base.headlineLarge.copy(fontFamily = df, fontWeight = headlineWeight, letterSpacing = tracking),
-                headlineMedium = base.headlineMedium.copy(fontFamily = df, fontWeight = headlineWeight, letterSpacing = tracking),
-                headlineSmall = base.headlineSmall.copy(fontFamily = df, fontWeight = headlineWeight, letterSpacing = tracking),
-                titleLarge = base.titleLarge.copy(fontFamily = df, fontWeight = FontWeight.SemiBold, letterSpacing = tracking),
-                titleMedium = base.titleMedium.copy(fontFamily = df, fontWeight = FontWeight.SemiBold, letterSpacing = tracking),
-                titleSmall = base.titleSmall.copy(fontFamily = df, fontWeight = FontWeight.SemiBold, letterSpacing = tracking),
-                bodyLarge = base.bodyLarge.copy(fontFamily = bf),
-                bodyMedium = base.bodyMedium.copy(fontFamily = bf),
-                bodySmall = base.bodySmall.copy(fontFamily = bf),
-                labelLarge = base.labelLarge.copy(fontFamily = df, fontWeight = FontWeight.SemiBold),
-                labelMedium = base.labelMedium.copy(fontFamily = bf, fontWeight = FontWeight.Medium),
-                labelSmall = base.labelSmall.copy(fontFamily = bf),
+                displayLarge = base.displayLarge.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.displayLarge.letterSpacing,
+                    lineHeight = if (isTerminal) 70.sp else base.displayLarge.lineHeight,
+                ),
+                displayMedium = base.displayMedium.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.displayMedium.letterSpacing,
+                    lineHeight = if (isTerminal) 56.sp else base.displayMedium.lineHeight,
+                ),
+                displaySmall = base.displaySmall.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.displaySmall.letterSpacing,
+                    lineHeight = if (isTerminal) 44.sp else base.displaySmall.lineHeight,
+                ),
+                headlineLarge = base.headlineLarge.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = tracking,
+                    lineHeight = if (isTerminal) 40.sp else base.headlineLarge.lineHeight,
+                ),
+                headlineMedium = base.headlineMedium.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = tracking,
+                    lineHeight = if (isTerminal) 35.sp else base.headlineMedium.lineHeight,
+                ),
+                headlineSmall = base.headlineSmall.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = tracking,
+                    lineHeight = if (isTerminal) 30.sp else base.headlineSmall.lineHeight,
+                ),
+                titleLarge = base.titleLarge.copy(
+                    fontFamily = df,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = tracking,
+                    lineHeight = if (isTerminal) 27.sp else base.titleLarge.lineHeight,
+                ),
+                titleMedium = base.titleMedium.copy(
+                    fontFamily = df,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = tracking,
+                    lineHeight = if (isTerminal) 20.sp else base.titleMedium.lineHeight,
+                ),
+                titleSmall = base.titleSmall.copy(
+                    fontFamily = df,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = tracking,
+                    lineHeight = if (isTerminal) 18.sp else base.titleSmall.lineHeight,
+                ),
+                bodyLarge = when {
+                    isEditorial -> base.bodyLarge.copy(fontFamily = bf, fontSize = 16.sp, lineHeight = 24.sp)
+                    isTerminal -> base.bodyLarge.copy(fontFamily = bf, lineHeight = 20.sp)
+                    else -> base.bodyLarge.copy(fontFamily = bf)
+                },
+                bodyMedium = when {
+                    isEditorial -> base.bodyMedium.copy(fontFamily = bf, fontSize = 14.sp, lineHeight = 21.sp)
+                    isTerminal -> base.bodyMedium.copy(fontFamily = bf, lineHeight = 18.sp)
+                    else -> base.bodyMedium.copy(fontFamily = bf)
+                },
+                bodySmall = when {
+                    isEditorial -> base.bodySmall.copy(fontFamily = bf, fontSize = 12.sp, lineHeight = 18.sp)
+                    isTerminal -> base.bodySmall.copy(fontFamily = bf, lineHeight = 15.sp)
+                    else -> base.bodySmall.copy(fontFamily = bf)
+                },
+                labelLarge = base.labelLarge.copy(
+                    fontFamily = df,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.labelLarge.letterSpacing,
+                    lineHeight = if (isTerminal) 18.sp else base.labelLarge.lineHeight,
+                ),
+                labelMedium = base.labelMedium.copy(
+                    fontFamily = bf,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.labelMedium.letterSpacing,
+                    lineHeight = if (isTerminal) 15.sp else base.labelMedium.lineHeight,
+                ),
+                labelSmall = base.labelSmall.copy(
+                    fontFamily = bf,
+                    letterSpacing = if (hasPositiveTracking) labelSmallTracking else base.labelSmall.letterSpacing,
+                    lineHeight = if (isTerminal) 14.sp else base.labelSmall.lineHeight,
+                ),
             )
         } else {
             Typography(
-                displayLarge = base.displayLarge.copy(fontFamily = df, fontWeight = headlineWeight, fontSize = 36.sp, lineHeight = 48.sp),
-                displayMedium = base.displayMedium.copy(fontFamily = df, fontWeight = headlineWeight, fontSize = 34.sp, lineHeight = 46.sp),
-                displaySmall = base.displaySmall.copy(fontFamily = df, fontWeight = headlineWeight, fontSize = 32.sp, lineHeight = 44.sp),
+                displayLarge = base.displayLarge.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.displayLarge.letterSpacing,
+                    fontSize = 36.sp,
+                    lineHeight = 48.sp,
+                ),
+                displayMedium = base.displayMedium.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.displayMedium.letterSpacing,
+                    fontSize = 34.sp,
+                    lineHeight = 46.sp,
+                ),
+                displaySmall = base.displaySmall.copy(
+                    fontFamily = df,
+                    fontWeight = headlineWeight,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.displaySmall.letterSpacing,
+                    fontSize = 32.sp,
+                    lineHeight = 44.sp,
+                ),
                 headlineLarge = base.headlineLarge.copy(
                     fontFamily = df,
                     fontWeight = headlineWeight,
@@ -501,12 +649,70 @@ object LayoutPacks {
                 bodyLarge = base.bodyLarge.copy(fontFamily = bf, fontSize = 18.sp, lineHeight = 29.sp),
                 bodyMedium = base.bodyMedium.copy(fontFamily = bf, fontSize = 18.sp, lineHeight = 29.sp),
                 bodySmall = base.bodySmall.copy(fontFamily = bf, fontSize = 16.sp, lineHeight = 26.sp),
-                labelLarge = base.labelLarge.copy(fontFamily = df, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp),
-                labelMedium = base.labelMedium.copy(fontFamily = bf, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 22.sp),
-                labelSmall = base.labelSmall.copy(fontFamily = bf, fontSize = 14.sp, lineHeight = 22.sp),
+                labelLarge = base.labelLarge.copy(
+                    fontFamily = df,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.labelLarge.letterSpacing,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                ),
+                labelMedium = base.labelMedium.copy(
+                    fontFamily = bf,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = if (hasPositiveTracking) tracking else base.labelMedium.letterSpacing,
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                ),
+                labelSmall = base.labelSmall.copy(
+                    fontFamily = bf,
+                    letterSpacing = if (hasPositiveTracking) labelSmallTracking else base.labelSmall.letterSpacing,
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                ),
             )
         }
         return resolved.clampToMinMetadataDp(minMetadataDp)
+    }
+
+    /**
+     * Resolves the shared editorial masthead title style for [HeadStyle.EDITORIAL] chrome:
+     * serif [LayoutPack.bodyFontFamily], [FontWeight.SemiBold], tight negative tracking (`-0.25.sp`),
+     * and `1.12x` line height derived from the active [Typography.titleLarge] scale.
+     */
+    fun editorialMastheadTitleStyle(
+        pack: LayoutPack,
+        typography: Typography,
+    ): TextStyle {
+        val base = typography.titleLarge
+        val fontSize = base.fontSize
+        return base.copy(
+            fontFamily = pack.bodyFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.25f).sp,
+            lineHeight = if (fontSize.isSp) (fontSize.value * 1.12f).sp else base.lineHeight,
+        )
+    }
+
+    /**
+     * Resolves the shared editorial masthead subtitle style for [HeadStyle.EDITORIAL] chrome:
+     * serif [LayoutPack.bodyFontFamily] with at least `1.5x` line height derived from the active
+     * [Typography.labelSmall] scale.
+     */
+    fun editorialMastheadSubtitleStyle(
+        pack: LayoutPack,
+        typography: Typography,
+    ): TextStyle {
+        val base = typography.labelSmall
+        val fontSize = base.fontSize
+        val minLineHeight = if (fontSize.isSp) {
+            maxOf(if (base.lineHeight.isSp) base.lineHeight.value else 0f, fontSize.value * 1.5f).sp
+        } else {
+            base.lineHeight
+        }
+        return base.copy(
+            fontFamily = pack.bodyFontFamily,
+            lineHeight = minLineHeight,
+        )
     }
 }
 
