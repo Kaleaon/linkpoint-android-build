@@ -29,6 +29,7 @@ buildCache {
 
 val hasLocalTestSuites =
     file("app/src/test").isDirectory ||
+        file("world/src/test").isDirectory ||
         file("core/src/test").isDirectory ||
         false
 val isImportBuild =
@@ -36,6 +37,7 @@ val isImportBuild =
         !hasLocalTestSuites
 include(":core")
 if (providers.gradleProperty("linkpoint.jvmOnly").orNull?.toBoolean() != true) {
+    include(":world")
     include(":app")
     if (!isImportBuild && file("wear/build.gradle.kts").isFile) {
         include(":wear")
