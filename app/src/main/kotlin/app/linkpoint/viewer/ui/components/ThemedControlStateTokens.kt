@@ -3,6 +3,8 @@ package app.linkpoint.viewer.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.MenuDefaults
@@ -16,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.linkpoint.viewer.theme.CardStyle
 import app.linkpoint.viewer.theme.ColorContrast
 import app.linkpoint.viewer.theme.NavChrome
 import app.linkpoint.viewer.theme.ResolvedLook
@@ -561,6 +564,24 @@ internal fun resolveThemedIconButtonContainerStyle(
     )
 }
 
+internal fun resolveThemedFilledButtonBorder(
+    enabled: Boolean,
+    isRetroBevel: Boolean,
+    look: ResolvedLook,
+    stateTokens: ThemedControlStateTokens,
+): BorderStroke? = if (isRetroBevel || look.look.card != CardStyle.BOX) {
+    null
+} else {
+    BorderStroke(
+        width = look.controlBorderWidth,
+        color = if (enabled) {
+            look.outlinedButtonBorder
+        } else {
+            stateTokens.buttonOutlinedDisabledBorderColor
+        },
+    )
+}
+
 internal fun resolveThemedOutlinedButtonBorder(
     enabled: Boolean,
     isRetroBevel: Boolean,
@@ -643,11 +664,33 @@ internal fun resolveThemedSurfaceBackdropPolicy(
     } else {
         resolvedContainerColor.copy(alpha = 1f)
     }
-    val defaultFrostedRimBorderColor = ColorContrast.ensureMinContrast(
-        fg = colorScheme.outlineVariant,
-        bg = contrastRef,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
-    )
+    val defaultFrostedRimBorderColor = if (surfaceTreatment == SurfaceTreatment.FROSTED) {
+        val isLightBackdrop = ColorContrast.relativeLuminance(contrastRef) >= 0.35
+        val highlight = ColorContrast.defaultLiquidGlassHighlight(colorScheme.onSurface, isLightBackdrop)
+        val frostedTint = ColorContrast.resolveLiquidGlassTint(
+            baseTint = contrastRef,
+            alpha = ColorContrast.LIQUID_GLASS_CARD_ALPHA,
+            highlight = highlight,
+            isLight = isLightBackdrop,
+            refractionStrength = ColorContrast.LIQUID_GLASS_CARD_REFRACTION,
+        )
+        ColorContrast.ensureMinContrastAgainstAll(
+            fg = colorScheme.outlineVariant,
+            backgrounds = listOf(contrastRef) + ColorContrast.liquidGlassCompositeEnvelope(
+                tint = frostedTint,
+                highlight = highlight,
+                isLight = isLightBackdrop,
+                refractionStrength = ColorContrast.LIQUID_GLASS_CARD_REFRACTION,
+            ),
+            minRatio = ColorContrast.WCAG_AA_CHROME,
+        )
+    } else {
+        ColorContrast.ensureMinContrast(
+            fg = colorScheme.outlineVariant,
+            bg = contrastRef,
+            minRatio = ColorContrast.WCAG_AA_CHROME,
+        )
+    }
     val isFrostedShader = useShaderBackdrop && surfaceTreatment == SurfaceTreatment.FROSTED
     val callerSolidColor = (callerBorder?.brush as? SolidColor)?.value
     val routeCallerBorderToFrostedRim = isFrostedShader && callerBorder != null && callerSolidColor != null
@@ -698,13 +741,13 @@ internal fun resolveThemedCardSurfacePolicy(
     useDefaultBorder = useDefaultBorder,
     tonalElevation = resolveThemedSurfaceTonalElevation(
         look = look,
-        styleElevation = look.cardElevation,
+        styleElevation = look.cardTonalElevation,
         tonalElevation = tonalElevation,
         useShaderBackdrop = false,
     ),
     shadowElevation = resolveThemedSurfaceShadowElevation(
         look = look,
-        styleElevation = look.cardElevation,
+        styleElevation = look.cardShadowElevation,
         shadowElevation = shadowElevation,
         useShaderBackdrop = false,
     ),
@@ -734,7 +777,8 @@ internal fun resolveThemedSurfacePolicy(
         contentColor = contentColor,
         border = effectiveBorder,
         useDefaultBorder = useDefaultBorder,
-        elevation = tonalElevation ?: shadowElevation,
+        tonalElevation = tonalElevation,
+        shadowElevation = shadowElevation,
     )
     val defaultBorder = when (role) {
         ThemedSurfaceRole.PANEL -> look.panelBorder
@@ -742,13 +786,13 @@ internal fun resolveThemedSurfacePolicy(
     }
     val resolvedTonalElevation = resolveThemedSurfaceTonalElevation(
         look = look,
-        styleElevation = style.elevation,
+        styleElevation = style.tonalElevation,
         tonalElevation = tonalElevation,
         useShaderBackdrop = false,
     )
     val resolvedShadowElevation = resolveThemedSurfaceShadowElevation(
         look = look,
-        styleElevation = style.elevation,
+        styleElevation = style.shadowElevation,
         shadowElevation = shadowElevation,
         useShaderBackdrop = false,
     )
@@ -765,6 +809,74 @@ internal fun resolveThemedSurfacePolicy(
         minBackdropAlpha = 0.7f,
     )
     return style to policy
+}
+
+@Composable
+internal fun resolveThemedButtonColors(
+    variant: ThemedButtonVariant,
+    look: ResolvedLook,
+    colorScheme: ColorScheme,
+    stateTokens: ThemedControlStateTokens = ThemedControlStateTokens.resolve(look, colorScheme),
+): ButtonColors {
+    val isGloss = look.surfaceTreatment == SurfaceTreatment.GLOSS
+    val glossHighlight = if (isGloss) {
+        if (ColorContrast.relativeLuminance(colorScheme.surface) > 0.35) {
+            colorScheme.surfaceContainerLowest
+        } else {
+            colorScheme.onSurface
+        }
+    } else {
+        Color.Transparent
+    }
+    return when (variant) {
+        ThemedButtonVariant.PRIMARY -> ButtonDefaults.buttonColors(
+            containerColor = look.primaryButtonContainer,
+            contentColor = if (isGloss) {
+                ColorContrast.bestOnGlossedColor(
+                    base = look.primaryButtonContainer,
+                    highlight = glossHighlight,
+                    preferred = look.primaryButtonContent,
+                    alternate = colorScheme.onSurface,
+                    minRatio = ColorContrast.WCAG_AA_TEXT,
+                )
+            } else {
+                look.primaryButtonContent
+            },
+            disabledContainerColor = stateTokens.buttonPrimaryDisabledContainerColor,
+            disabledContentColor = stateTokens.buttonPrimaryDisabledContentColor,
+        )
+
+        ThemedButtonVariant.TONAL -> ButtonDefaults.filledTonalButtonColors(
+            containerColor = look.tonalButtonContainer,
+            contentColor = if (isGloss) {
+                ColorContrast.bestOnGlossedColor(
+                    base = look.tonalButtonContainer,
+                    highlight = glossHighlight,
+                    preferred = look.tonalButtonContent,
+                    alternate = colorScheme.onSurface,
+                    minRatio = ColorContrast.WCAG_AA_TEXT,
+                )
+            } else {
+                look.tonalButtonContent
+            },
+            disabledContainerColor = stateTokens.buttonTonalDisabledContainerColor,
+            disabledContentColor = stateTokens.buttonTonalDisabledContentColor,
+        )
+
+        ThemedButtonVariant.OUTLINED -> ButtonDefaults.outlinedButtonColors(
+            containerColor = Color.Transparent,
+            contentColor = look.outlinedButtonContent,
+            disabledContainerColor = stateTokens.buttonOutlinedDisabledContainerColor,
+            disabledContentColor = stateTokens.buttonOutlinedDisabledContentColor,
+        )
+
+        ThemedButtonVariant.TEXT -> ButtonDefaults.textButtonColors(
+            containerColor = Color.Transparent,
+            contentColor = look.textButtonContent,
+            disabledContainerColor = stateTokens.buttonTextDisabledContainerColor,
+            disabledContentColor = stateTokens.buttonTextDisabledContentColor,
+        )
+    }
 }
 
 @Composable
