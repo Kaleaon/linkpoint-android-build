@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -89,13 +88,14 @@ import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedInlineStatusBanner
 import app.linkpoint.viewer.ui.components.ThemedModalDialog
-import app.linkpoint.viewer.ui.components.linkpointFocusable
+import app.linkpoint.viewer.ui.components.linkpointDpadCapture
 import app.linkpoint.viewer.ui.components.linkpointHeading
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.world.DressingRoomAssetAudit
 import app.linkpoint.viewer.world.DressingRoomCameraState
 import app.linkpoint.viewer.world.DressingRoomLightingPreset
 import app.linkpoint.viewer.world.DressingRoomPosePreset
+import app.linkpoint.viewer.world.DressingRoomRenderSettings
 import app.linkpoint.viewer.world.OfflineDressingRoomAssetLoader
 import app.linkpoint.viewer.world.OfflineDressingRoomRenderer
 import app.linkpoint.viewer.world.evaluateDressingRoomPreFlight
@@ -210,6 +210,17 @@ internal fun OfflineDressingRoomSheet(
 
     val requestedBackend by host.renderEngineBackend.collectAsStateWithLifecycle()
     val filamentApiPreference by host.filamentGraphicsApi.collectAsStateWithLifecycle()
+    val deviceTier by host.deviceTierState.collectAsStateWithLifecycle()
+    val batterySaverEnabled by host.batterySaverEnabled.collectAsStateWithLifecycle()
+    val frameRateCap by host.frameRateCap.collectAsStateWithLifecycle()
+    val vsyncMode by host.vsyncMode.collectAsStateWithLifecycle()
+    val renderSettings = remember(batterySaverEnabled, frameRateCap, vsyncMode) {
+        DressingRoomRenderSettings(
+            batterySaverEnabled = batterySaverEnabled,
+            frameRateCap = frameRateCap,
+            vsyncMode = vsyncMode,
+        )
+    }
     val preFlight = remember(context, requestedBackend, filamentApiPreference) {
         evaluateDressingRoomPreFlight(
             context = context,
@@ -237,6 +248,11 @@ internal fun OfflineDressingRoomSheet(
                     deviceTier = host.deviceTier,
                     memoryBudgetProfile = host.memoryBudgetProfile,
                     requestedFilamentApi = preFlight.activeFilamentApi,
+                    settings = DressingRoomRenderSettings(
+                        batterySaverEnabled = host.batterySaverEnabled.value,
+                        frameRateCap = host.frameRateCap.value,
+                        vsyncMode = host.vsyncMode.value,
+                    ),
                     gridCacheKeyResolver = gridCacheKeyResolver,
                     onAssetsLoaded = { audit -> liveAudit = audit },
                 )
@@ -248,6 +264,14 @@ internal fun OfflineDressingRoomSheet(
     }
     val activeRenderer = rendererHolder.first
     val rendererInitFailed = rendererHolder.second
+
+    LaunchedEffect(activeRenderer, deviceTier) {
+        activeRenderer?.applyDeviceTier(deviceTier)
+    }
+
+    LaunchedEffect(activeRenderer, renderSettings) {
+        activeRenderer?.updateSettings(renderSettings)
+    }
 
     DisposableEffect(activeRenderer) {
         onDispose {
@@ -564,46 +588,47 @@ private fun DressingRoomViewport(
                     modifier = Modifier
                         .fillMaxSize()
                         .semantics { contentDescription = viewportCd }
-                        .linkpointFocusable()
-                        .onKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) {
-                                false
-                            } else {
-                                when (event.key) {
-                                    Key.DirectionLeft -> {
-                                        onCameraChange(cameraState.orbit(-24f, 0f))
-                                        true
-                                    }
+                        .linkpointDpadCapture(
+                            onCapturedKeyEvent = { event ->
+                                if (event.type != KeyEventType.KeyDown) {
+                                    false
+                                } else {
+                                    when (event.key) {
+                                        Key.DirectionLeft -> {
+                                            onCameraChange(cameraState.orbit(-24f, 0f))
+                                            true
+                                        }
 
-                                    Key.DirectionRight -> {
-                                        onCameraChange(cameraState.orbit(24f, 0f))
-                                        true
-                                    }
+                                        Key.DirectionRight -> {
+                                            onCameraChange(cameraState.orbit(24f, 0f))
+                                            true
+                                        }
 
-                                    Key.DirectionUp -> {
-                                        onCameraChange(cameraState.orbit(0f, -24f))
-                                        true
-                                    }
+                                        Key.DirectionUp -> {
+                                            onCameraChange(cameraState.orbit(0f, -24f))
+                                            true
+                                        }
 
-                                    Key.DirectionDown -> {
-                                        onCameraChange(cameraState.orbit(0f, 24f))
-                                        true
-                                    }
+                                        Key.DirectionDown -> {
+                                            onCameraChange(cameraState.orbit(0f, 24f))
+                                            true
+                                        }
 
-                                    Key.Plus, Key.Equals -> {
-                                        onCameraChange(cameraState.zoom(1.1f))
-                                        true
-                                    }
+                                        Key.Plus, Key.Equals -> {
+                                            onCameraChange(cameraState.zoom(1.1f))
+                                            true
+                                        }
 
-                                    Key.Minus -> {
-                                        onCameraChange(cameraState.zoom(0.9f))
-                                        true
-                                    }
+                                        Key.Minus -> {
+                                            onCameraChange(cameraState.zoom(0.9f))
+                                            true
+                                        }
 
-                                    else -> false
+                                        else -> false
+                                    }
                                 }
-                            }
-                        }
+                            },
+                        )
                         .pointerInput(renderer, cameraState) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 val next = cameraState
