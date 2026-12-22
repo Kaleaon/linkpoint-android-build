@@ -3,15 +3,24 @@ package app.linkpoint.viewer.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
+import app.linkpoint.viewer.layout.LpLayoutModel
+import app.linkpoint.viewer.theme.LocalLargeTypeEnabled
+import app.linkpoint.viewer.theme.effectiveFontScale
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -57,6 +66,7 @@ enum class SplitCockpitMode {
     WIDE_HORIZONTAL,
     TABLETOP,
     BOOK,
+    DESKTOP_FLOATERS,
 }
 
 /**
@@ -69,11 +79,251 @@ data class HingeSplitGeometry(
     val trailingSizePx: Float,
 )
 
+/**
+ * Pixel rectangle inside the host container representing the hinge-safe placement pane for modal
+ * overlays (dialogs, bottom/side sheets, and system dialog sheets).
+ *
+ * When [isConstrained] is `false` (flat posture or unusable hinge geometry), the rectangle spans
+ * the full container `[0, 0, widthPx, heightPx]`.
+ */
+data class ModalSafePanePx(
+    val leftPx: Float,
+    val topPx: Float,
+    val widthPx: Float,
+    val heightPx: Float,
+    val isConstrained: Boolean,
+    val postureKind: DevicePostureKind = DevicePostureKind.FLAT,
+) {
+    val rightPx: Float get() = leftPx + widthPx
+    val bottomPx: Float get() = topPx + heightPx
+}
+
+internal const val MEDIUM_WIDTH_BREAKPOINT_DP = 600f
+internal val MEDIUM_WIDTH_BREAKPOINT: Dp = MEDIUM_WIDTH_BREAKPOINT_DP.dp
+internal const val COMPACT_PHONE_MAX_WIDTH_DP = MEDIUM_WIDTH_BREAKPOINT_DP
+internal const val TWO_PANE_MIN_WIDTH_DP = MEDIUM_WIDTH_BREAKPOINT_DP
+internal const val WIDE_RAIL_MIN_WIDTH_DP = LpLayoutModel.NARROW_BREAKPOINT_DP.toFloat()
+internal const val PORTRAIT_TABLET_SPLIT_MIN_WIDTH_DP = 768f
+internal const val PORTRAIT_TABLET_SPLIT_MIN_HEIGHT_DP = 900f
+internal const val TABLET_HUD_MIN_WIDTH_DP = 800f
 internal const val WIDE_SPLIT_MIN_WIDTH_DP = 840f
+internal const val DESKTOP_FLOATERS_MIN_WIDTH_DP = 1440f
+internal const val COMPACT_HEIGHT_MIN_DP = 480f
+internal const val DESKTOP_SHEET_MIN_WIDTH_DP = 1024f
+internal const val HEADER_COLLAPSE_FONT_SCALE_THRESHOLD = 1.3f
 internal const val DEFAULT_MIN_CREASE_GAP_DP = 16f
 internal const val DEFAULT_MIN_PANE_SIZE_DP = 120f
 
+/**
+ * Returns `true` when running in a ChromeOS, desktop PC, or Android freeform windowing
+ * environment where multi-window Desktop Floaters should default to enabled on `>= 1440dp`
+ * flat viewports.
+ */
+internal fun isDesktopFreeformEnvironment(context: Context): Boolean {
+    val pm = runCatching { context.packageManager }.getOrNull() ?: return false
+    return runCatching {
+        pm.hasSystemFeature(PackageManager.FEATURE_PC) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT) ||
+            pm.hasSystemFeature("org.chromium.arc") ||
+            pm.hasSystemFeature("org.chromium.arc.device_management")
+    }.getOrDefault(false)
+}
+
+/**
+ * Shared window-level adaptive layout classification combining window width, window height,
+ * and physical foldable [WindowPostureState].
+ *
+ * Height classification is derived from the top-level window container (`LocalWindowInfo`),
+ * never inner `BoxWithConstraints.maxHeight`, so opening the soft keyboard on a tablet does
+ * not collapse multi-pane screens mid-edit.
+ */
+data class WindowLayoutClass(
+    val widthDp: Float,
+    val heightDp: Float,
+    val posture: WindowPostureState = WindowPostureState.FLAT,
+) {
+    val isCompactHeight: Boolean
+        get() = heightDp < COMPACT_HEIGHT_MIN_DP
+
+    val supportsTwoPane: Boolean
+        get() = !isCompactHeight && widthDp >= TWO_PANE_MIN_WIDTH_DP
+
+    val supportsWideSplit: Boolean
+        get() = posture.isTabletop ||
+            posture.isBook ||
+            (!isCompactHeight && widthDp >= WIDE_SPLIT_MIN_WIDTH_DP)
+
+    val supportsSideSheet: Boolean
+        get() = !isCompactHeight && widthDp >= TWO_PANE_MIN_WIDTH_DP
+
+    /**
+     * Evaluates two-pane eligibility for a screen or panel with [containerWidthDp], combining
+     * the window-level compact-height guard with the container's available width.
+     */
+    fun supportsTwoPaneForContainer(containerWidthDp: Dp): Boolean = !isCompactHeight && containerWidthDp.value >= TWO_PANE_MIN_WIDTH_DP
+
+    companion object {
+        /** Safe flat-portrait phone default for isolated Compose tests that do not mount `Root`. */
+        val DEFAULT = WindowLayoutClass(
+            widthDp = 412f,
+            heightDp = 915f,
+            posture = WindowPostureState.FLAT,
+        )
+    }
+}
+
+/** Classifies window dimensions and [posture] into a shared [WindowLayoutClass]. */
+internal fun classifyWindowLayout(
+    widthDp: Float,
+    heightDp: Float,
+    posture: WindowPostureState = WindowPostureState.FLAT,
+): WindowLayoutClass = WindowLayoutClass(
+    widthDp = widthDp,
+    heightDp = heightDp,
+    posture = posture,
+)
+
+/** Geometric window orientation derived from container width and height in dp. */
+enum class WindowOrientation {
+    PORTRAIT,
+    LANDSCAPE,
+    SQUARE,
+}
+
+/** Semantic adaptive sheet presentation tier derived from window width in dp. */
+enum class AdaptiveSheetTier {
+    /** Compact phone (`< 600dp`): modal bottom sheet. */
+    COMPACT,
+
+    /** Tablet / foldable (`600..1023dp`): trailing side sheet. */
+    TABLET,
+
+    /** Large tablet / desktop (`>= 1024dp`): centered modal dialog. */
+    DESKTOP,
+}
+
+/**
+ * Centralized orientation-aware window classification replacing scattered raw width checks across
+ * Linkpoint's shell, split cockpit, non-world split host, World HUD, and login screen.
+ */
+data class LinkpointWindowClass(
+    val widthDp: Float,
+    val heightDp: Float,
+    val orientation: WindowOrientation,
+    val posture: WindowPostureState = WindowPostureState.FLAT,
+    val effectiveFontScale: Float = 1.0f,
+    val isCompactPhone: Boolean,
+    val useWideRail: Boolean,
+    val useTabletHud: Boolean,
+    val allowSplitCockpit: Boolean,
+    val allowNonWorldSplit: Boolean,
+    val allowLoginSplit: Boolean,
+    val collapseHeaderActions: Boolean,
+    val adaptiveSheetTier: AdaptiveSheetTier,
+    val splitMode: SplitCockpitMode,
+) {
+    val isPortrait: Boolean
+        get() = orientation == WindowOrientation.PORTRAIT
+
+    val isLandscape: Boolean
+        get() = orientation == WindowOrientation.LANDSCAPE
+
+    val isPortraitTablet: Boolean
+        get() = isPortrait &&
+            widthDp >= PORTRAIT_TABLET_SPLIT_MIN_WIDTH_DP &&
+            heightDp >= PORTRAIT_TABLET_SPLIT_MIN_HEIGHT_DP
+
+    companion object {
+        val COMPACT_DEFAULT: LinkpointWindowClass = classifyLinkpointWindowClass(
+            widthDp = 411f,
+            heightDp = 891f,
+            posture = WindowPostureState.FLAT,
+        )
+    }
+}
 val LocalWindowPosture = compositionLocalOf { WindowPostureState.FLAT }
+
+val LocalWindowLayoutClass = compositionLocalOf { WindowLayoutClass.DEFAULT }
+
+/**
+ * Ambient [LinkpointWindowClass] provided at the root of [LinkpointApp].
+ *
+ * Defaults to `null` so standalone composable tests that do not wrap content in [LinkpointApp]
+ * automatically compute a live window class via [currentLinkpointWindowClass].
+ */
+val LocalLinkpointWindowClass = compositionLocalOf<LinkpointWindowClass?> { null }
+
+/**
+ * Pure orientation-aware classifier mapping window dimensions, foldable [posture], and font scale
+ * into a [LinkpointWindowClass].
+ *
+ * - Wide rail activates at `>= 720dp` (aligned with [LpLayoutModel.NARROW_BREAKPOINT_DP]).
+ * - Tablet HUD activates at `>= 800dp`; compact phone HUD applies below `600dp`.
+ * - Split layouts activate for separating `TABLETOP`/`BOOK` postures, portrait tablets
+ *   (`>= 768dp` wide and `>= 900dp` tall), and landscape/square tablets (`>= 840dp` wide).
+ * - Header actions stay expanded on wide and portrait-tablet viewports (`>= 720dp`) unless
+ *   `effectiveFontScale(fontScale, largeTypeEnabled) > 1.3f`.
+ */
+internal fun classifyLinkpointWindowClass(
+    widthDp: Float,
+    heightDp: Float,
+    posture: WindowPostureState = WindowPostureState.FLAT,
+    fontScale: Float = 1.0f,
+    largeTypeEnabled: Boolean = false,
+    desktopFloatersEnabled: Boolean = false,
+): LinkpointWindowClass {
+    val safeWidth = widthDp.coerceAtLeast(0f)
+    val safeHeight = heightDp.coerceAtLeast(0f)
+    val orientation = when {
+        safeHeight > safeWidth -> WindowOrientation.PORTRAIT
+        safeWidth > safeHeight -> WindowOrientation.LANDSCAPE
+        else -> WindowOrientation.SQUARE
+    }
+    val isCompactHeight = safeHeight < COMPACT_HEIGHT_MIN_DP
+    val isPortraitTablet = orientation == WindowOrientation.PORTRAIT &&
+        safeWidth >= PORTRAIT_TABLET_SPLIT_MIN_WIDTH_DP &&
+        safeHeight >= PORTRAIT_TABLET_SPLIT_MIN_HEIGHT_DP
+    val splitMode = when {
+        posture.isTabletop -> SplitCockpitMode.TABLETOP
+
+        posture.isBook -> SplitCockpitMode.BOOK
+
+        desktopFloatersEnabled &&
+            !isCompactHeight &&
+            safeWidth >= DESKTOP_FLOATERS_MIN_WIDTH_DP -> SplitCockpitMode.DESKTOP_FLOATERS
+
+        isPortraitTablet || (!isCompactHeight && safeWidth >= WIDE_SPLIT_MIN_WIDTH_DP) -> SplitCockpitMode.WIDE_HORIZONTAL
+
+        else -> SplitCockpitMode.NONE
+    }
+    val effectiveScale = effectiveFontScale(fontScale, largeTypeEnabled)
+    val isCompactPhone = safeWidth < COMPACT_PHONE_MAX_WIDTH_DP
+    val useWideRail = safeWidth >= WIDE_RAIL_MIN_WIDTH_DP
+    val useTabletHud = safeWidth >= TABLET_HUD_MIN_WIDTH_DP && !isCompactHeight
+    val splitAllowed = splitMode != SplitCockpitMode.NONE
+    val collapseHeaderActions = !useWideRail || effectiveScale > HEADER_COLLAPSE_FONT_SCALE_THRESHOLD
+    val adaptiveSheetTier = when {
+        safeWidth < COMPACT_PHONE_MAX_WIDTH_DP -> AdaptiveSheetTier.COMPACT
+        safeWidth < DESKTOP_SHEET_MIN_WIDTH_DP -> AdaptiveSheetTier.TABLET
+        else -> AdaptiveSheetTier.DESKTOP
+    }
+    return LinkpointWindowClass(
+        widthDp = safeWidth,
+        heightDp = safeHeight,
+        orientation = orientation,
+        posture = posture,
+        effectiveFontScale = effectiveScale,
+        isCompactPhone = isCompactPhone,
+        useWideRail = useWideRail,
+        useTabletHud = useTabletHud,
+        allowSplitCockpit = splitAllowed,
+        allowNonWorldSplit = splitAllowed,
+        allowLoginSplit = splitAllowed,
+        collapseHeaderActions = collapseHeaderActions,
+        adaptiveSheetTier = adaptiveSheetTier,
+        splitMode = splitMode,
+    )
+}
 
 /**
  * Pure classification helper mapping folding-feature flags and window-coordinate hinge bounds
@@ -119,20 +369,46 @@ internal fun classifyWindowLayoutInfo(layoutInfo: WindowLayoutInfo): WindowPostu
 }
 
 /**
- * Resolves the active [SplitCockpitMode] from the container width and current [WindowPostureState].
+ * Resolves the active [SplitCockpitMode] from the centralized [LinkpointWindowClass] and whether
+ * Desktop Floaters mode is enabled.
+ */
+internal fun resolveSplitCockpitMode(
+    windowClass: LinkpointWindowClass,
+    desktopFloatersEnabled: Boolean = false,
+): SplitCockpitMode = when {
+    windowClass.posture.isTabletop -> SplitCockpitMode.TABLETOP
+
+    windowClass.posture.isBook -> SplitCockpitMode.BOOK
+
+    desktopFloatersEnabled &&
+        windowClass.heightDp >= COMPACT_HEIGHT_MIN_DP &&
+        windowClass.widthDp >= DESKTOP_FLOATERS_MIN_WIDTH_DP -> SplitCockpitMode.DESKTOP_FLOATERS
+
+    else -> windowClass.splitMode
+}
+
+/**
+ * Resolves the active [SplitCockpitMode] from container dimensions, current [WindowPostureState],
+ * and whether Desktop Floaters mode is enabled.
  *
- * Non-foldable devices and flat unfolded devices preserve the existing 840dp wide horizontal split.
- * Separating tabletop and book postures activate split mode regardless of the 840dp threshold.
+ * Separating tabletop and book postures take precedence regardless of flat-screen thresholds.
+ * On flat viewports with `availHeightDp >= 480dp`, widths `>= 1440dp` route to
+ * [SplitCockpitMode.DESKTOP_FLOATERS] when [desktopFloatersEnabled] is true; otherwise portrait
+ * tablets (`>= 768dp x >= 900dp`) and landscape/square tablets (`>= 840dp` wide and
+ * `>= 480dp` tall) activate [SplitCockpitMode.WIDE_HORIZONTAL], keeping compact-height landscape
+ * phones single-pane.
  */
 internal fun resolveSplitCockpitMode(
     availWidthDp: Float,
     posture: WindowPostureState,
-): SplitCockpitMode = when {
-    posture.isTabletop -> SplitCockpitMode.TABLETOP
-    posture.isBook -> SplitCockpitMode.BOOK
-    availWidthDp >= WIDE_SPLIT_MIN_WIDTH_DP -> SplitCockpitMode.WIDE_HORIZONTAL
-    else -> SplitCockpitMode.NONE
-}
+    availHeightDp: Float = COMPACT_HEIGHT_MIN_DP,
+    desktopFloatersEnabled: Boolean = false,
+): SplitCockpitMode = classifyLinkpointWindowClass(
+    widthDp = availWidthDp,
+    heightDp = availHeightDp,
+    posture = posture,
+    desktopFloatersEnabled = desktopFloatersEnabled,
+).splitMode
 
 /**
  * Converts window-coordinate hinge bounds (`[hingeStartPx, hingeEndPx]`) into local pane sizes
@@ -177,6 +453,95 @@ internal fun computeHingeSplitGeometry(
     )
 }
 
+/**
+ * Pure, JVM-testable resolver mapping [posture], window dimensions, and [layoutDirection] to the
+ * hinge-safe modal pane rectangle in container-local pixels.
+ *
+ * - In [DevicePostureKind.BOOK] posture, targets the trailing half-pane (physical right in
+ *   [LayoutDirection.Ltr], physical left in [LayoutDirection.Rtl]) clear of the vertical hinge.
+ * - In [DevicePostureKind.TABLETOP] posture, targets the lower half-pane below the horizontal
+ *   hinge.
+ * - In [DevicePostureKind.FLAT] posture, or whenever [computeHingeSplitGeometry] returns `null`
+ *   (out-of-bounds hinge, zero container size, or insufficient pane size), returns an unconstrained
+ *   full-window rectangle with [ModalSafePanePx.isConstrained] set to `false`.
+ */
+internal fun resolveHingeSafeModalPane(
+    posture: WindowPostureState,
+    windowWidthPx: Float,
+    windowHeightPx: Float,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    minHingeGapPx: Float = 0f,
+    minPaneSizePx: Float = 0f,
+    containerOriginX: Float = 0f,
+    containerOriginY: Float = 0f,
+): ModalSafePanePx {
+    val safeWidth = windowWidthPx.coerceAtLeast(0f)
+    val safeHeight = windowHeightPx.coerceAtLeast(0f)
+    val unconstrained = ModalSafePanePx(
+        leftPx = 0f,
+        topPx = 0f,
+        widthPx = safeWidth,
+        heightPx = safeHeight,
+        isConstrained = false,
+        postureKind = DevicePostureKind.FLAT,
+    )
+    if (safeWidth <= 0f || safeHeight <= 0f) return unconstrained
+    val bounds = posture.hingeBoundsPx ?: return unconstrained
+
+    return when {
+        posture.isBook -> {
+            val geometry = computeHingeSplitGeometry(
+                containerOriginPx = containerOriginX,
+                containerSizePx = safeWidth,
+                hingeStartPx = bounds.left.toFloat(),
+                hingeEndPx = bounds.right.toFloat(),
+                minHingeGapPx = minHingeGapPx,
+                minPaneSizePx = minPaneSizePx,
+            ) ?: return unconstrained
+            if (layoutDirection == LayoutDirection.Rtl) {
+                ModalSafePanePx(
+                    leftPx = 0f,
+                    topPx = 0f,
+                    widthPx = geometry.leadingSizePx,
+                    heightPx = safeHeight,
+                    isConstrained = true,
+                    postureKind = DevicePostureKind.BOOK,
+                )
+            } else {
+                ModalSafePanePx(
+                    leftPx = geometry.leadingSizePx + geometry.hingeGapPx,
+                    topPx = 0f,
+                    widthPx = geometry.trailingSizePx,
+                    heightPx = safeHeight,
+                    isConstrained = true,
+                    postureKind = DevicePostureKind.BOOK,
+                )
+            }
+        }
+
+        posture.isTabletop -> {
+            val geometry = computeHingeSplitGeometry(
+                containerOriginPx = containerOriginY,
+                containerSizePx = safeHeight,
+                hingeStartPx = bounds.top.toFloat(),
+                hingeEndPx = bounds.bottom.toFloat(),
+                minHingeGapPx = minHingeGapPx,
+                minPaneSizePx = minPaneSizePx,
+            ) ?: return unconstrained
+            ModalSafePanePx(
+                leftPx = 0f,
+                topPx = geometry.leadingSizePx + geometry.hingeGapPx,
+                widthPx = safeWidth,
+                heightPx = geometry.trailingSizePx,
+                isConstrained = true,
+                postureKind = DevicePostureKind.TABLETOP,
+            )
+        }
+
+        else -> unconstrained
+    }
+}
+
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -206,3 +571,35 @@ internal fun rememberWindowPosture(): WindowPostureState {
     val posture by postureFlow.collectAsStateWithLifecycle(initialValue = WindowPostureState.FLAT)
     return posture
 }
+
+/**
+ * Computes and remembers a live [LinkpointWindowClass] from the current window container size,
+ * foldable [posture], system font scale, and [largeTypeEnabled] preference.
+ */
+@Composable
+internal fun rememberLinkpointWindowClass(
+    posture: WindowPostureState = LocalWindowPosture.current,
+    largeTypeEnabled: Boolean = LocalLargeTypeEnabled.current,
+): LinkpointWindowClass {
+    val density = LocalDensity.current
+    val containerSize = LocalWindowInfo.current.containerSize
+    val widthDp = with(density) { containerSize.width.toDp().value }
+    val heightDp = with(density) { containerSize.height.toDp().value }
+    val fontScale = density.fontScale
+    return remember(widthDp, heightDp, posture, fontScale, largeTypeEnabled) {
+        classifyLinkpointWindowClass(
+            widthDp = widthDp,
+            heightDp = heightDp,
+            posture = posture,
+            fontScale = fontScale,
+            largeTypeEnabled = largeTypeEnabled,
+        )
+    }
+}
+
+/**
+ * Returns the ambient [LocalLinkpointWindowClass] provided by [LinkpointApp], or computes a live
+ * [LinkpointWindowClass] when rendered standalone (e.g. in isolated Compose tests or previews).
+ */
+@Composable
+internal fun currentLinkpointWindowClass(): LinkpointWindowClass = LocalLinkpointWindowClass.current ?: rememberLinkpointWindowClass()
