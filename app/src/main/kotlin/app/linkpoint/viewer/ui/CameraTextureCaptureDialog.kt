@@ -47,8 +47,6 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -106,6 +104,8 @@ import app.linkpoint.viewer.BoundedBitmapDecoder
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.ui.components.LocaleFormatters
+import app.linkpoint.viewer.ui.components.SkinSlider
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedChip
@@ -113,6 +113,7 @@ import app.linkpoint.viewer.ui.components.ThemedDialog
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
+import app.linkpoint.viewer.ui.components.ThemedSwitch
 import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointFocusable
 import app.linkpoint.viewer.ui.crystal.CrystalLoader
@@ -120,6 +121,7 @@ import app.linkpoint.viewer.ui.crystal.CrystalLoaderVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -871,6 +873,40 @@ internal fun CameraTextureCaptureDialog(
     }
 }
 
+internal data class PbrSliderReadouts(
+    val seamBlendText: String,
+    val normalStrengthText: String,
+    val roughnessBiasText: String,
+    val metallicFactorText: String,
+)
+
+internal fun formatPbrSliderReadouts(
+    params: PbrSynthesisParams,
+    locale: Locale = Locale.getDefault(),
+): PbrSliderReadouts = PbrSliderReadouts(
+    seamBlendText = LocaleFormatters.formatDecimal(
+        value = params.seamBlendWidth * 100f,
+        decimals = 0,
+        template = "%s%%",
+        locale = locale,
+    ),
+    normalStrengthText = LocaleFormatters.formatDecimal(
+        value = params.normalStrength,
+        decimals = 1,
+        locale = locale,
+    ),
+    roughnessBiasText = LocaleFormatters.formatDecimal(
+        value = params.roughnessBias,
+        decimals = 2,
+        locale = locale,
+    ),
+    metallicFactorText = LocaleFormatters.formatDecimal(
+        value = params.metallicFactor,
+        decimals = 2,
+        locale = locale,
+    ),
+)
+
 internal interface CameraColorSessionHandle {
     val hasTorch: Boolean
     fun setTorchEnabled(enabled: Boolean)
@@ -993,13 +1029,14 @@ private fun PbrScannerSliderControls(
     onParamsChange: (PbrSynthesisParams) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val readouts = formatPbrSliderReadouts(params)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         PbrParamSliderRow(
             label = stringResource(R.string.upload_pbr_seam_blend),
-            valueText = String.format(java.util.Locale.US, "%.0f%%", params.seamBlendWidth * 100f),
+            valueText = readouts.seamBlendText,
             value = params.seamBlendWidth,
             valueRange = 0f..0.5f,
             tag = "camera_pbr_seam_blend",
@@ -1007,7 +1044,7 @@ private fun PbrScannerSliderControls(
         )
         PbrParamSliderRow(
             label = stringResource(R.string.upload_pbr_normal_strength),
-            valueText = String.format(java.util.Locale.US, "%.1f", params.normalStrength),
+            valueText = readouts.normalStrengthText,
             value = params.normalStrength,
             valueRange = 0f..6f,
             tag = "camera_pbr_normal_strength",
@@ -1015,7 +1052,7 @@ private fun PbrScannerSliderControls(
         )
         PbrParamSliderRow(
             label = stringResource(R.string.upload_pbr_roughness_bias),
-            valueText = String.format(java.util.Locale.US, "%.2f", params.roughnessBias),
+            valueText = readouts.roughnessBiasText,
             value = params.roughnessBias,
             valueRange = 0f..1f,
             tag = "camera_pbr_roughness",
@@ -1023,7 +1060,7 @@ private fun PbrScannerSliderControls(
         )
         PbrParamSliderRow(
             label = stringResource(R.string.upload_pbr_metallic),
-            valueText = String.format(java.util.Locale.US, "%.2f", params.metallicFactor),
+            valueText = readouts.metallicFactorText,
             value = params.metallicFactor,
             valueRange = 0f..1f,
             tag = "camera_pbr_metallic",
@@ -1039,7 +1076,7 @@ private fun PbrScannerSliderControls(
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurface,
             )
-            Switch(
+            ThemedSwitch(
                 checked = params.invertNormalY,
                 onCheckedChange = { onParamsChange(params.copy(invertNormalY = it)) },
                 modifier = Modifier.testTag("camera_pbr_invert_normal_y"),
@@ -1075,7 +1112,7 @@ private fun PbrParamSliderRow(
                 color = cs.onSurfaceVariant,
             )
         }
-        Slider(
+        SkinSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
