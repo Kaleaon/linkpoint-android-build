@@ -1,0 +1,517 @@
+package app.linkpoint.viewer.world.shared
+
+import app.linkpoint.core.LookAtTargetState
+import app.linkpoint.core.ViewerSession
+import app.linkpoint.core.model.OverheadChatUtterance
+import app.linkpoint.core.model.ScriptDebugObjectGroup
+import app.linkpoint.core.scene.AvatarComplexity
+import app.linkpoint.core.scene.AvatarComplexityReport
+import app.linkpoint.core.scene.AvatarPose
+import app.linkpoint.core.scene.CameraPose
+import app.linkpoint.core.scene.MouselookSelfVisibilitySnapshot
+import app.linkpoint.core.scene.SceneStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.UUID
+
+/**
+ * Shared, backend-agnostic coordinator for 2D projected world labels (object hover text and avatar
+ * nameplates) composed by both Filament (`WorldRenderer`) and OpenGL ES (`GlesWorldRenderer`).
+ *
+ * Owns the [projectedWorldLabels] flow, visibility/policy toggles, immediate pruning on flag
+ * disable, update throttling, stereo left-eye viewport selection, and stop-time cleanup.
+ */
+class SharedProjectedWorldLabelCoordinator {
+    private val _projectedWorldLabels = MutableStateFlow<List<ProjectedWorldLabel>>(emptyList())
+    val projectedWorldLabels: StateFlow<List<ProjectedWorldLabel>> = _projectedWorldLabels.asStateFlow()
+
+    private val _projectedScriptErrorBadges = MutableStateFlow<List<ProjectedScriptErrorBadge>>(emptyList())
+    val projectedScriptErrorBadges: StateFlow<List<ProjectedScriptErrorBadge>> = _projectedScriptErrorBadges.asStateFlow()
+
+    private val _projectedLookAtCrosshairs = MutableStateFlow<List<ProjectedLookAtCrosshair>>(emptyList())
+    val projectedLookAtCrosshairs: StateFlow<List<ProjectedLookAtCrosshair>> = _projectedLookAtCrosshairs.asStateFlow()
+
+    @Volatile private var lastProjectedLabelsNanos = 0L
+
+    @Volatile var showHoverTextLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value) {
+                    pruneProjectedLabelsImmediate()
+                }
+            }
+        }
+
+    @Volatile var showAvatarNameplateLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value) {
+                    pruneProjectedLabelsImmediate()
+                }
+            }
+        }
+
+    @Volatile var allowAvatarNameplateLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value) {
+                    pruneProjectedLabelsImmediate()
+                    pruneLookAtNamesImmediate()
+                }
+            }
+        }
+
+    @Volatile var showComplexityXRay: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value) {
+                    pruneProjectedLabelsImmediate()
+                }
+            }
+        }
+
+    @Volatile var showLookAtCrosshairs: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value && _projectedLookAtCrosshairs.value.isNotEmpty()) {
+                    _projectedLookAtCrosshairs.value = emptyList()
+                }
+            }
+        }
+
+    @Volatile var showLookAtNames: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value) {
+                    pruneLookAtNamesImmediate()
+                }
+            }
+        }
+
+    @Volatile var hideOwnLookAtCrosshair: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (value && _projectedLookAtCrosshairs.value.any { it.isSelf }) {
+                    _projectedLookAtCrosshairs.value = _projectedLookAtCrosshairs.value.filterNot { it.isSelf }
+                }
+            }
+        }
+
+    @Volatile var showLookAtLines: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+            }
+        }
+
+    @Volatile var showChatBubbleLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value) {
+                    pruneProjectedLabelsImmediate()
+                }
+            }
+        }
+
+    @Volatile var allowChatBubbleLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+                if (!value) {
+                    pruneProjectedLabelsImmediate()
+                }
+            }
+        }
+
+    @Volatile var showObjectChatBubbleLabels: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                lastProjectedLabelsNanos = 0L
+            }
+        }
+
+    @Volatile var chatBubbleOpacity: Float = WorldLabelProjector.DEFAULT_CHAT_BUBBLE_OPACITY
+        set(value) {
+            field = value.coerceIn(
+                WorldLabelProjector.MIN_CHAT_BUBBLE_OPACITY,
+                WorldLabelProjector.MAX_CHAT_BUBBLE_OPACITY,
+            )
+        }
+
+    @Volatile var chatBubbleFadeDurationMs: Long = WorldLabelProjector.DEFAULT_CHAT_BUBBLE_FADE_DURATION_MS
+        set(value) {
+            val clamped = value.coerceAtLeast(1_000L)
+            if (field != clamped) {
+                field = clamped
+                lastProjectedLabelsNanos = 0L
+            }
+        }
+
+    /** Reset throttle state and clear any published projected labels (called when rendering stops). */
+    fun reset() {
+        lastProjectedLabelsNanos = 0L
+        if (_projectedWorldLabels.value.isNotEmpty()) {
+            _projectedWorldLabels.value = emptyList()
+        }
+        if (_projectedScriptErrorBadges.value.isNotEmpty()) {
+            _projectedScriptErrorBadges.value = emptyList()
+        }
+        if (_projectedLookAtCrosshairs.value.isNotEmpty()) {
+            _projectedLookAtCrosshairs.value = emptyList()
+        }
+    }
+
+    /**
+     * Project and publish nearby world labels from [session], honoring throttle intervals, stereo
+     * left-eye viewport half-width, cubemap suppression, and visibility flags.
+     */
+    fun update(
+        session: ViewerSession,
+        pose: CameraPose,
+        fovDegrees: Float,
+        nearPlane: Float,
+        farPlane: Float,
+        selfLocalId: Long?,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        nowNanos: Long,
+        destroyed: Boolean,
+        cubemapPoseOverride: CameraPose?,
+        stereoPreviewEnabled: Boolean,
+        lastStereoEyes: Pair<CameraPose, CameraPose>?,
+        derenderedIds: Set<UUID> = emptySet(),
+        hudHoverLabelsProvider: (() -> List<ProjectedWorldLabel>)? = null,
+        avatarPoseProvider: (Long) -> AvatarPose? = { null },
+        hideSelfAttachments: Boolean = false,
+        hideSelfHeadOnly: Boolean = false,
+        minUpdateIntervalNanos: Long = WorldLabelProjector.MIN_UPDATE_INTERVAL_NANOS,
+        maxLabels: Int = WorldLabelProjector.MAX_VISIBLE_LABELS,
+        maxScriptErrorBadges: Int = WorldLabelProjector.MAX_VISIBLE_SCRIPT_ERROR_BADGES,
+        maxDistanceMeters: Float = WorldLabelProjector.MAX_DISTANCE_METERS,
+        positionChangeThresholdPx: Float = WorldLabelProjector.POSITION_CHANGE_THRESHOLD_PX,
+        nowMs: Long = System.currentTimeMillis(),
+        mouselookSelfVisibility: MouselookSelfVisibilitySnapshot? = null,
+        avatarComplexityProvider: (Long) -> AvatarComplexityReport? = { null },
+        maxAvatarComplexity: Int = AvatarComplexity.DEFAULT_MAX_COMPLEXITY,
+    ) {
+        val includeBubbles = showChatBubbleLabels && allowChatBubbleLabels
+        val activeUtterances = if (includeBubbles) {
+            session.activeOverheadChatUtterances(
+                nowMs = nowMs,
+                maxAgeMs = chatBubbleFadeDurationMs,
+                includeObjects = showObjectChatBubbleLabels,
+            )
+        } else {
+            emptyMap()
+        }
+        update(
+            scene = session.scene,
+            selfAvatarId = session.selfId,
+            knownNameProvider = { id -> session.knownName(id) },
+            pose = pose,
+            fovDegrees = fovDegrees,
+            nearPlane = nearPlane,
+            farPlane = farPlane,
+            selfLocalId = selfLocalId,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            nowNanos = nowNanos,
+            destroyed = destroyed,
+            cubemapPoseOverride = cubemapPoseOverride,
+            stereoPreviewEnabled = stereoPreviewEnabled,
+            lastStereoEyes = lastStereoEyes,
+            derenderedIds = derenderedIds,
+            hudHoverLabelsProvider = hudHoverLabelsProvider,
+            avatarPoseProvider = avatarPoseProvider,
+            hideSelfAttachments = hideSelfAttachments,
+            hideSelfHeadOnly = hideSelfHeadOnly,
+            scriptDebugGroups = session.scriptDebugState.value.groups,
+            lookAtTargets = session.lookAtTargets.value,
+            regionHandle = session.region.value?.handle ?: 0L,
+            minUpdateIntervalNanos = minUpdateIntervalNanos,
+            maxLabels = maxLabels,
+            maxScriptErrorBadges = maxScriptErrorBadges,
+            maxDistanceMeters = maxDistanceMeters,
+            positionChangeThresholdPx = positionChangeThresholdPx,
+            overheadChatUtterances = activeUtterances,
+            nowMs = nowMs,
+            mouselookSelfVisibility = mouselookSelfVisibility,
+            avatarComplexityProvider = avatarComplexityProvider,
+            maxAvatarComplexity = maxAvatarComplexity,
+        )
+    }
+
+    /**
+     * Pure [SceneStore] overload of [update] for deterministic JVM testing without a live
+     * [ViewerSession].
+     */
+    fun update(
+        scene: SceneStore,
+        selfAvatarId: UUID?,
+        knownNameProvider: (UUID) -> String?,
+        pose: CameraPose,
+        fovDegrees: Float,
+        nearPlane: Float,
+        farPlane: Float,
+        selfLocalId: Long?,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        nowNanos: Long,
+        destroyed: Boolean,
+        cubemapPoseOverride: CameraPose?,
+        stereoPreviewEnabled: Boolean,
+        lastStereoEyes: Pair<CameraPose, CameraPose>?,
+        derenderedIds: Set<UUID> = emptySet(),
+        hudHoverLabelsProvider: (() -> List<ProjectedWorldLabel>)? = null,
+        avatarPoseProvider: (Long) -> AvatarPose? = { null },
+        hideSelfAttachments: Boolean = false,
+        hideSelfHeadOnly: Boolean = false,
+        scriptDebugGroups: List<ScriptDebugObjectGroup> = emptyList(),
+        lookAtTargets: List<LookAtTargetState> = emptyList(),
+        regionHandle: Long = 0L,
+        minUpdateIntervalNanos: Long = WorldLabelProjector.MIN_UPDATE_INTERVAL_NANOS,
+        maxLabels: Int = WorldLabelProjector.MAX_VISIBLE_LABELS,
+        maxScriptErrorBadges: Int = WorldLabelProjector.MAX_VISIBLE_SCRIPT_ERROR_BADGES,
+        maxDistanceMeters: Float = WorldLabelProjector.MAX_DISTANCE_METERS,
+        positionChangeThresholdPx: Float = WorldLabelProjector.POSITION_CHANGE_THRESHOLD_PX,
+        overheadChatUtterances: Map<UUID, List<OverheadChatUtterance>> = emptyMap(),
+        nowMs: Long = 0L,
+        mouselookSelfVisibility: MouselookSelfVisibilitySnapshot? = null,
+        avatarComplexityProvider: (Long) -> AvatarComplexityReport? = { null },
+        maxAvatarComplexity: Int = AvatarComplexity.DEFAULT_MAX_COMPLEXITY,
+    ) {
+        val allowHover = showHoverTextLabels
+        val showAvatars = showAvatarNameplateLabels
+        val allowAvatarNames = allowAvatarNameplateLabels
+        val xrayEnabled = showComplexityXRay
+        val allowAvatars = (showAvatars && allowAvatarNames) || xrayEnabled
+        val showBubbles = showChatBubbleLabels
+        val allowBubbles = allowChatBubbleLabels
+        val includeBubbles = showBubbles && allowBubbles
+        val hasScriptErrors = scriptDebugGroups.isNotEmpty()
+        val wantLookAt = showLookAtCrosshairs && lookAtTargets.isNotEmpty()
+        if (destroyed || cubemapPoseOverride != null || viewportWidth <= 0 || viewportHeight <= 0) {
+            if (_projectedWorldLabels.value.isNotEmpty()) {
+                _projectedWorldLabels.value = emptyList()
+            }
+            if (_projectedScriptErrorBadges.value.isNotEmpty()) {
+                _projectedScriptErrorBadges.value = emptyList()
+            }
+            if (_projectedLookAtCrosshairs.value.isNotEmpty()) {
+                _projectedLookAtCrosshairs.value = emptyList()
+            }
+            return
+        }
+        if (!allowHover && !allowAvatars && !includeBubbles) {
+            if (_projectedWorldLabels.value.isNotEmpty()) {
+                _projectedWorldLabels.value = emptyList()
+            }
+            if (!hasScriptErrors && !wantLookAt) {
+                if (_projectedScriptErrorBadges.value.isNotEmpty()) {
+                    _projectedScriptErrorBadges.value = emptyList()
+                }
+                if (_projectedLookAtCrosshairs.value.isNotEmpty()) {
+                    _projectedLookAtCrosshairs.value = emptyList()
+                }
+                return
+            }
+        }
+        val effectiveUpdateIntervalNanos = minUpdateIntervalNanos.coerceAtLeast(0L)
+        if (lastProjectedLabelsNanos != 0L &&
+            nowNanos - lastProjectedLabelsNanos < effectiveUpdateIntervalNanos
+        ) {
+            return
+        }
+        lastProjectedLabelsNanos = nowNanos
+        val isStereo = stereoPreviewEnabled && viewportWidth >= 2
+        val activePose = if (isStereo) lastStereoEyes?.first ?: pose else pose
+        val vpWidth = if (isStereo) (viewportWidth / 2).coerceAtLeast(1) else viewportWidth
+        if (allowHover || allowAvatars || includeBubbles) {
+            val worldLabels = WorldLabelProjector.projectLabels(
+                scene = scene,
+                selfAvatarId = selfAvatarId,
+                knownNameProvider = knownNameProvider,
+                pose = activePose,
+                fovDegrees = fovDegrees,
+                nearPlane = nearPlane,
+                farPlane = farPlane,
+                selfLocalId = selfLocalId,
+                width = viewportWidth,
+                height = viewportHeight,
+                showHoverText = allowHover,
+                showAvatarNameplates = showAvatars,
+                allowAvatarNames = allowAvatarNames,
+                nowNanos = nowNanos,
+                derenderedIds = derenderedIds,
+                maxLabels = maxLabels,
+                maxDistanceMeters = maxDistanceMeters,
+                viewportOffsetX = 0,
+                viewportWidth = vpWidth,
+                avatarPoseProvider = avatarPoseProvider,
+                hideSelfAttachments = hideSelfAttachments,
+                hideSelfHeadOnly = hideSelfHeadOnly,
+                showChatBubbles = showBubbles,
+                allowChatBubbles = allowBubbles,
+                showObjectChatBubbles = showObjectChatBubbleLabels,
+                chatBubbleFadeDurationMs = chatBubbleFadeDurationMs,
+                nowMs = nowMs,
+                overheadChatUtterances = overheadChatUtterances,
+                mouselookSelfVisibility = mouselookSelfVisibility,
+                showComplexityXRay = xrayEnabled,
+                avatarComplexityProvider = avatarComplexityProvider,
+                maxAvatarComplexity = maxAvatarComplexity,
+            )
+            val hudLabels = if (allowHover && !stereoPreviewEnabled && hudHoverLabelsProvider != null) {
+                hudHoverLabelsProvider()
+            } else {
+                emptyList()
+            }
+            val next = when {
+                hudLabels.isEmpty() -> worldLabels
+
+                worldLabels.isEmpty() -> hudLabels
+
+                else -> ArrayList<ProjectedWorldLabel>(hudLabels.size + worldLabels.size).apply {
+                    addAll(hudLabels)
+                    addAll(worldLabels)
+                }
+            }
+            if (WorldLabelProjector.labelsChanged(
+                    previous = _projectedWorldLabels.value,
+                    next = next,
+                    positionChangeThresholdPx = positionChangeThresholdPx,
+                )
+            ) {
+                _projectedWorldLabels.value = next
+            }
+        }
+        val nextBadges = if (hasScriptErrors) {
+            WorldLabelProjector.projectScriptErrorBadges(
+                scene = scene,
+                groups = scriptDebugGroups,
+                selfAvatarId = selfAvatarId,
+                pose = activePose,
+                fovDegrees = fovDegrees,
+                nearPlane = nearPlane,
+                farPlane = farPlane,
+                selfLocalId = selfLocalId,
+                width = viewportWidth,
+                height = viewportHeight,
+                nowNanos = nowNanos,
+                derenderedIds = derenderedIds,
+                maxBadges = maxScriptErrorBadges,
+                maxDistanceMeters = maxDistanceMeters,
+                viewportOffsetX = 0,
+                viewportWidth = vpWidth,
+                avatarPoseProvider = avatarPoseProvider,
+                hideSelfAttachments = hideSelfAttachments,
+                hideSelfHeadOnly = hideSelfHeadOnly,
+                mouselookSelfVisibility = mouselookSelfVisibility,
+            )
+        } else {
+            emptyList()
+        }
+        if (WorldLabelProjector.scriptErrorBadgesChanged(
+                previous = _projectedScriptErrorBadges.value,
+                next = nextBadges,
+                positionChangeThresholdPx = positionChangeThresholdPx,
+            )
+        ) {
+            _projectedScriptErrorBadges.value = nextBadges
+        }
+        val nextCrosshairs = if (wantLookAt) {
+            WorldLabelProjector.projectLookAtCrosshairs(
+                scene = scene,
+                targets = lookAtTargets,
+                selfAvatarId = selfAvatarId,
+                regionHandle = regionHandle,
+                knownNameProvider = knownNameProvider,
+                pose = activePose,
+                fovDegrees = fovDegrees,
+                nearPlane = nearPlane,
+                farPlane = farPlane,
+                width = viewportWidth,
+                height = viewportHeight,
+                showNames = showLookAtNames,
+                allowAvatarNames = allowAvatarNames,
+                hideOwnCrosshair = hideOwnLookAtCrosshair,
+                showTargetLines = showLookAtLines,
+                nowNanos = nowNanos,
+                viewportOffsetX = 0,
+                viewportWidth = vpWidth,
+            )
+        } else {
+            emptyList()
+        }
+        if (WorldLabelProjector.lookAtCrosshairsChanged(_projectedLookAtCrosshairs.value, nextCrosshairs)) {
+            _projectedLookAtCrosshairs.value = nextCrosshairs
+        }
+    }
+
+    private fun pruneLookAtNamesImmediate() {
+        val current = _projectedLookAtCrosshairs.value
+        if (current.isEmpty() || current.none { it.displayName != null }) return
+        _projectedLookAtCrosshairs.value = current.map { it.copy(displayName = null) }
+    }
+
+    private fun pruneProjectedLabelsImmediate() {
+        val current = _projectedWorldLabels.value
+        if (current.isEmpty()) return
+        val allowHover = showHoverTextLabels
+        val allowAvatars = (showAvatarNameplateLabels && allowAvatarNameplateLabels) || showComplexityXRay
+        val allowBubbles = showChatBubbleLabels && allowChatBubbleLabels
+        val filtered = if (!allowHover && !allowAvatars && !allowBubbles) {
+            emptyList()
+        } else {
+            current.mapNotNull { label ->
+                when (label.kind) {
+                    ProjectedWorldLabelKind.HOVER_TEXT -> label.takeIf { allowHover }
+
+                    ProjectedWorldLabelKind.AVATAR_NAMEPLATE -> {
+                        if (!allowAvatars) {
+                            null
+                        } else if (!allowAvatarNameplateLabels && label.arcScore == null) {
+                            null
+                        } else {
+                            val stripped = if (!showComplexityXRay && label.arcScore != null) {
+                                label.copy(arcScore = null, complexitySeverity = null, isJellyDoll = false)
+                            } else {
+                                label
+                            }
+                            if (!allowAvatarNameplateLabels && stripped.text.isNotEmpty()) {
+                                stripped.copy(text = "")
+                            } else {
+                                stripped
+                            }
+                        }
+                    }
+
+                    ProjectedWorldLabelKind.CHAT_BUBBLE -> label.takeIf { allowBubbles }
+                }
+            }
+        }
+        if (filtered != current) {
+            _projectedWorldLabels.value = filtered
+        }
+    }
+}
