@@ -1,4 +1,7 @@
 pluginManagement {
+    if (file("build-logic").isDirectory) {
+        includeBuild("build-logic")
+    }
     repositories {
         maven { url = java.net.URI("https://maven-central.storage-download.googleapis.com/maven2/") }
         google()
@@ -30,6 +33,8 @@ buildCache {
 val hasLocalTestSuites =
     file("app/src/test").isDirectory ||
         file("world/src/test").isDirectory ||
+        file("viewer-data/src/test").isDirectory ||
+        file("media-audio/src/test").isDirectory ||
         file("core/src/test").isDirectory ||
         false
 val isImportBuild =
@@ -38,6 +43,8 @@ val isImportBuild =
 include(":core")
 if (providers.gradleProperty("linkpoint.jvmOnly").orNull?.toBoolean() != true) {
     include(":world")
+    include(":viewer-data")
+    include(":media-audio")
     include(":app")
     if (!isImportBuild && file("wear/build.gradle.kts").isFile) {
         include(":wear")
