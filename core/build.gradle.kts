@@ -1,10 +1,11 @@
-import com.sun.management.OperatingSystemMXBean
+import app.linkpoint.buildlogic.BenchmarkReportDirArgProvider
+import app.linkpoint.buildlogic.configureAdaptiveMaxParallelForks
+import app.linkpoint.buildlogic.resolveConfiguredMaxTestForks
 import org.gradle.language.base.plugins.LifecycleBasePlugin
-import org.gradle.process.CommandLineArgumentProvider
-import java.lang.management.ManagementFactory
 import java.time.Duration
 
 plugins {
+    id("linkpoint.build-logic")
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -55,27 +56,9 @@ dependencies {
     api(libs.kotlinx.serialization.json)
 }
 
-fun resolveConfiguredMaxTestForks(moduleProp: String): Int? {
-    val raw =
-        providers.gradleProperty(moduleProp).orNull
-            ?: providers.gradleProperty("linkpoint.maxTestForks").orNull
-            ?: return null
-    val trimmed = raw.trim()
-    val parsed =
-        trimmed.toIntOrNull()
-            ?: throw org.gradle.api.GradleException(
-                "Invalid integer value '$raw' for $moduleProp / linkpoint.maxTestForks.",
-            )
-    if (parsed < 1) {
-        throw org.gradle.api.GradleException(
-            "$moduleProp / linkpoint.maxTestForks must be >= 1, got $parsed.",
-        )
-    }
-    return parsed
-}
-
 val coreTestDefaultMaxForksCap = 2
-val configuredCoreTestMaxParallelForks = resolveConfiguredMaxTestForks("linkpoint.coreTestMaxParallelForks")
+val configuredCoreTestMaxParallelForks =
+    resolveConfiguredMaxTestForks(providers, "linkpoint.coreTestMaxParallelForks")
 val coreTestMaxHeapSize =
     providers
         .gradleProperty("linkpoint.coreTestMaxHeapSize")
@@ -93,14 +76,5 @@ tasks.withType<Test>().configureEach {
 }
 
 
-
-class BenchmarkReportDirArgProvider(
-    @get:Internal
-    val reportDir: Provider<Directory>,
-) : CommandLineArgumentProvider {
-    override fun asArguments(): Iterable<String> = listOf(
-        "-Dlinkpoint.benchmark.reportDir=${reportDir.get().asFile.absolutePath}",
-    )
-}
 
 
