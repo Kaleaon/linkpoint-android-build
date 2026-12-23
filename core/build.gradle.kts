@@ -11,6 +11,7 @@ plugins {
 
 val hasLocalTestSuites =
     rootProject.layout.projectDirectory.dir("app/src/test").asFile.isDirectory ||
+        rootProject.layout.projectDirectory.dir("world/src/test").asFile.isDirectory ||
         rootProject.layout.projectDirectory.dir("core/src/test").asFile.isDirectory ||
         rootProject.layout.projectDirectory.dir("mockgrid").asFile.isDirectory
 val isImportBuild =
