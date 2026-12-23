@@ -1,3 +1,7 @@
+import app.linkpoint.buildlogic.BenchmarkReportDirArgProvider
+import org.gradle.api.tasks.Sync
+import java.time.Duration
+
 plugins {
     id("linkpoint.android-library")
     alias(libs.plugins.android.library)
@@ -22,9 +26,14 @@ val hasCoreTestFixtures =
     !isImportBuild && rootProject.layout.projectDirectory.dir("core/src/testFixtures").asFile.isDirectory
 val hasViewerDataTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
+val hasViewerDataBenchmarkTestSources =
+    !isImportBuild && layout.projectDirectory.dir("src/benchmarkTest/kotlin").asFile.isDirectory
+val hasAnyViewerDataUnitTestSources = hasViewerDataTestSources || hasViewerDataBenchmarkTestSources
 
 android {
     namespace = "app.linkpoint.viewer.data"
+
+
 }
 
 dependencies {
@@ -41,3 +50,4 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.datasource.okhttp)
 }
+

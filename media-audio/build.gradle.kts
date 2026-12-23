@@ -1,3 +1,7 @@
+import app.linkpoint.buildlogic.BenchmarkReportDirArgProvider
+import org.gradle.api.tasks.Sync
+import java.time.Duration
+
 plugins {
     id("linkpoint.android-library")
     alias(libs.plugins.android.library)
@@ -22,9 +26,14 @@ val hasCoreTestFixtures =
     !isImportBuild && rootProject.layout.projectDirectory.dir("core/src/testFixtures").asFile.isDirectory
 val hasMediaAudioTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
+val hasMediaAudioBenchmarkTestSources =
+    !isImportBuild && layout.projectDirectory.dir("src/benchmarkTest/kotlin").asFile.isDirectory
+val hasAnyMediaAudioUnitTestSources = hasMediaAudioTestSources || hasMediaAudioBenchmarkTestSources
 
 android {
     namespace = "app.linkpoint.viewer.mediaaudio"
+
+
 }
 
 dependencies {
@@ -45,3 +54,4 @@ dependencies {
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.session)
 }
+
