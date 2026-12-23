@@ -1,10 +1,12 @@
-import com.sun.management.OperatingSystemMXBean
-import org.gradle.process.CommandLineArgumentProvider
+import app.linkpoint.buildlogic.StampReleaseManifestTask
+import app.linkpoint.buildlogic.configureAdaptiveMaxParallelForks
+import app.linkpoint.buildlogic.resolveConfiguredMaxTestForks
 import java.io.File
-import java.lang.management.ManagementFactory
 import java.time.Duration
 
 plugins {
+    id("linkpoint.build-logic")
+    id("linkpoint.lint-limiter")
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
@@ -12,7 +14,6 @@ plugins {
 apply(from = rootProject.file("gradle/signing.gradle.kts"))
 
 val hasWearUnitTestSources = layout.projectDirectory.dir("src/test").asFile.isDirectory
-
 
 
 
@@ -110,32 +111,18 @@ android {
         }
     }
 
-    fun resolveConfiguredMaxTestForks(moduleProp: String): Int? {
-        val raw =
-            providers.gradleProperty(moduleProp).orNull
-                ?: providers.gradleProperty("linkpoint.maxTestForks").orNull
-                ?: return null
-        val trimmed = raw.trim()
-        val parsed =
-            trimmed.toIntOrNull()
-                ?: throw org.gradle.api.GradleException(
-                    "Invalid integer value '$raw' for $moduleProp / linkpoint.maxTestForks.",
-                )
-        if (parsed < 1) {
-            throw org.gradle.api.GradleException(
-                "$moduleProp / linkpoint.maxTestForks must be >= 1, got $parsed.",
-            )
-        }
-        return parsed
-    }
-
     // alongside the Gradle and Kotlin daemons. Default to 1 worker fork on
     // memory-constrained hosts (<= 10 GiB, evaluated at execution time so host
     // CPU/RAM values are not baked into the configuration cache), cap larger
     // hosts at defaultCap (2), and allow explicit override via
     // -Plinkpoint.wearTestMaxParallelForks=<N> or -Plinkpoint.maxTestForks=<N>.
     val wearTestDefaultMaxForksCap = 2
-    val configuredWearTestMaxParallelForks = resolveConfiguredMaxTestForks("linkpoint.wearTestMaxParallelForks")
+    val configuredWearTestMaxParallelForks =
+        resolveConfiguredMaxTestForks(
+            providers = providers,
+            moduleProp = "linkpoint.wearTestMaxParallelForks",
+            globalProp = "linkpoint.maxTestForks",
+        )
     val wearTestMaxHeapSize =
         providers
             .gradleProperty("linkpoint.wearTestMaxHeapSize")
@@ -152,74 +139,6 @@ android {
         informational += "LintBaseline"
         informational += "ObsoleteLintCustomCheck"
         error += "LintBaselineFixed"
-    }
-}
-
-abstract class LintAnalysisLimiter : BuildService<BuildServiceParameters.None>
-
-val lintAnalysisLimiter =
-    gradle.sharedServices.registrations.findByName("appLintAnalysisLimiter")?.service
-        ?: gradle.sharedServices.registerIfAbsent("appLintAnalysisLimiter", LintAnalysisLimiter::class.java) {
-            maxParallelUsages.set(1)
-        }
-
-tasks.matching { it.name.startsWith("lintAnalyze") || it.name.startsWith("lintReport") }.configureEach {
-    usesService(lintAnalysisLimiter)
-}
-
-abstract class StampReleaseManifestTask : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val mergedManifest: RegularFileProperty
-
-    @get:OutputFile
-    abstract val updatedManifest: RegularFileProperty
-
-    @get:Input
-    abstract val versionCode: Property<Int>
-
-    @get:Input
-    abstract val versionName: Property<String>
-
-    @TaskAction
-    fun stamp() {
-        val code = versionCode.get()
-        val name = versionName.get()
-        var manifest = mergedManifest.get().asFile.readText(Charsets.UTF_8)
-        manifest =
-            manifest.replace(
-                Regex("android:versionCode=\"[^\"]*\""),
-                "android:versionCode=\"$code\"",
-            )
-        manifest =
-            manifest.replace(
-                Regex("android:versionName=\"[^\"]*\""),
-                Regex.escapeReplacement("android:versionName=\"$name\""),
-            )
-        val outFile = updatedManifest.get().asFile
-        outFile.parentFile?.mkdirs()
-        outFile.writeText(manifest, Charsets.UTF_8)
-    }
-
-    companion object {
-        const val WEAR_VERSION_CODE_OFFSET = 100_000_000
-        const val MAX_PLAY_VERSION_CODE = 2_100_000_000
-
-        fun parseExplicitWearVersionCode(raw: String): Int = raw.trim().toIntOrNull()?.takeIf { it in 1..MAX_PLAY_VERSION_CODE }
-            ?: error(
-                "Invalid LINKPOINT_WEAR_VERSION_CODE/linkpointWearVersionCode '$raw' (expected 1..$MAX_PLAY_VERSION_CODE)",
-            )
-
-        fun deriveWearVersionCode(raw: String): Int {
-            val baseCode =
-                raw.trim().toIntOrNull()?.takeIf { it > 0 }
-                    ?: error("Invalid LINKPOINT_VERSION_CODE/linkpointVersionCode '$raw' (expected positive integer)")
-            val wearCode = baseCode.toLong() + WEAR_VERSION_CODE_OFFSET.toLong()
-            require(wearCode in 1L..MAX_PLAY_VERSION_CODE.toLong()) {
-                "Derived Wear OS versionCode $wearCode exceeds Google Play limit $MAX_PLAY_VERSION_CODE"
-            }
-            return wearCode.toInt()
-        }
     }
 }
 
