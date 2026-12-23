@@ -1,11 +1,5 @@
-import app.linkpoint.buildlogic.configureAdaptiveMaxParallelForks
-import app.linkpoint.buildlogic.resolveConfiguredMaxTestForks
-import app.linkpoint.buildlogic.resolveConfiguredUnitTestTimeoutMinutes
-import java.time.Duration
-
 plugins {
-    id("linkpoint.build-logic")
-    id("linkpoint.lint-limiter")
+    id("linkpoint.android-library")
     alias(libs.plugins.android.library)
     // AGP 9 has built-in Kotlin support; do NOT apply org.jetbrains.kotlin.android.
     // Intentionally omits alias(libs.plugins.kotlin.compose) so persistence and cache code
@@ -29,63 +23,8 @@ val hasCoreTestFixtures =
 val hasViewerDataTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
 
-
-
 android {
     namespace = "app.linkpoint.viewer.data"
-    compileSdk = 37
-
-    defaultConfig {
-        minSdk = 29
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    buildFeatures {
-        compose = false
-        buildConfig = false
-    }
-
-    val viewerDataTestDefaultMaxForksCap = 2
-    val configuredViewerDataTestMaxParallelForks =
-        resolveConfiguredMaxTestForks(
-            providers = providers,
-            moduleProp = "linkpoint.viewerDataTestMaxParallelForks",
-            globalProp = "linkpoint.maxTestForks",
-        )
-    val viewerDataUnitTestTimeoutMinutes = resolveConfiguredUnitTestTimeoutMinutes(providers, defaultMinutes = 10L)
-    val viewerDataTestMaxHeapSize =
-        providers
-            .gradleProperty("linkpoint.viewerDataTestMaxHeapSize")
-            .orNull
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: providers
-                .gradleProperty("linkpoint.appTestMaxHeapSize")
-                .orNull
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-            ?: "1536m"
-
-
-    lint {
-        abortOnError = true
-        warningsAsErrors = true
-        checkReleaseBuilds = false // build-only mirror: no lint tasks run here
-        ignoreTestSources = true
-        informational += "LintBaseline"
-        informational += "ObsoleteLintCustomCheck"
-        error += "LintBaselineFixed"
-    }
-}
-
-if (isImportBuild) {
-    tasks.matching { it.name.startsWith("lint") }.configureEach {
-        enabled = false
-    }
 }
 
 dependencies {
@@ -101,12 +40,4 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.datasource.okhttp)
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-        allWarningsAsErrors.set(true)
-        freeCompilerArgs.add("-Xreturn-value-checker=check")
-    }
 }
