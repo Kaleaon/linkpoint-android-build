@@ -26,11 +26,23 @@ val hasCoreTestFixtures =
     !isImportBuild && rootProject.layout.projectDirectory.dir("core/src/testFixtures").asFile.isDirectory
 val hasWorldTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
+val hasWorldBenchmarkTestSources =
+    !isImportBuild && layout.projectDirectory.dir("src/benchmarkTest/kotlin").asFile.isDirectory
 val hasWorldTestFixtures =
     !isImportBuild && layout.projectDirectory.dir("src/testFixtures").asFile.isDirectory
+val hasAnyWorldUnitTestSources = hasWorldTestSources || hasWorldBenchmarkTestSources
 
 
 
+
+class WorldBenchmarkReportDirArgProvider(
+    @get:Internal
+    val reportDir: Provider<Directory>,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf(
+        "-Dlinkpoint.benchmark.reportDir=${reportDir.get().asFile.absolutePath}",
+    )
+}
 
 android {
     namespace = "app.linkpoint.viewer.world"
@@ -53,6 +65,7 @@ android {
     testFixtures {
         enable = hasWorldTestFixtures
     }
+
 
     fun resolveConfiguredMaxTestForks(moduleProp: String): Int? {
         val raw =
@@ -177,3 +190,4 @@ kotlin {
         freeCompilerArgs.add("-Xreturn-value-checker=check")
     }
 }
+
