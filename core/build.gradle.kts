@@ -1,6 +1,7 @@
 import app.linkpoint.buildlogic.BenchmarkReportDirArgProvider
 import app.linkpoint.buildlogic.configureAdaptiveMaxParallelForks
 import app.linkpoint.buildlogic.resolveConfiguredMaxTestForks
+import org.gradle.jvm.tasks.Jar
 import org.gradle.language.base.plugins.LifecycleBasePlugin
 import java.time.Duration
 
@@ -13,6 +14,8 @@ plugins {
 val hasLocalTestSuites =
     rootProject.layout.projectDirectory.dir("app/src/test").asFile.isDirectory ||
         rootProject.layout.projectDirectory.dir("world/src/test").asFile.isDirectory ||
+        rootProject.layout.projectDirectory.dir("viewer-data/src/test").asFile.isDirectory ||
+        rootProject.layout.projectDirectory.dir("media-audio/src/test").asFile.isDirectory ||
         rootProject.layout.projectDirectory.dir("core/src/test").asFile.isDirectory ||
         rootProject.layout.projectDirectory.dir("mockgrid").asFile.isDirectory
 val isImportBuild =
@@ -43,6 +46,48 @@ kotlin {
     }
 }
 
+val mcpSchema = sourceSets.create("mcpSchema")
+
+sourceSets.named("main") {
+    compileClasspath += mcpSchema.output
+    runtimeClasspath += mcpSchema.output
+}
+
+
+
+kotlin.target.compilations.getByName("main").associateWith(
+    kotlin.target.compilations.getByName("mcpSchema"),
+)
+
+
+tasks.named<Jar>("jar") {
+    from(mcpSchema.output)
+}
+
+configurations.named("apiElements") {
+    outgoing.variants.matching { it.name == "classes" }.configureEach {
+        mcpSchema.output.classesDirs.forEach { classesDir ->
+            artifact(classesDir) {
+                builtBy(mcpSchema.classesTaskName)
+            }
+        }
+    }
+}
+
+val mcpSchemaJar =
+    tasks.register<Jar>("mcpSchemaJar") {
+        archiveClassifier.set("mcp-schema")
+        from(mcpSchema.output)
+    }
+
+configurations.create("mcpSchemaRuntimeElements") {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+    extendsFrom(configurations.getByName(mcpSchema.implementationConfigurationName))
+    extendsFrom(configurations.getByName(mcpSchema.runtimeOnlyConfigurationName))
+    outgoing.artifact(mcpSchemaJar)
+}
+
 
 
 
@@ -52,6 +97,7 @@ kotlin {
 tasks.withType<JavaCompile> { options.release.set(17) }
 
 dependencies {
+    "mcpSchemaImplementation"(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
 }
