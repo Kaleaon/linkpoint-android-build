@@ -235,30 +235,101 @@ object AvatarLayerCompositor {
     )
 
     /**
+     * Return true when [paramId] matches one of the RGB tint parameter IDs for
+     * [wearableType] in [VisualParams.WEARABLE_TINT_SPECS].
+     */
+    fun isWearableTintParam(wearableType: WearableType, paramId: Int): Boolean {
+        val spec = VisualParams.tintSpecFor(wearableType) ?: return false
+        return paramId == spec.redParamId || paramId == spec.greenParamId || paramId == spec.blueParamId
+    }
+
+    /**
      * Extract normalized RGB tint multipliers (`0f..1f`) for [wearableType] from parsed `LLWearable`
-     * [parameters], matching `VisualParams` clothing/tattoo/universal tint slider IDs.
+     * [parameters], using the canonical [VisualParams.WEARABLE_TINT_SPECS] table.
      */
     fun extractWearableTint(wearableType: WearableType, parameters: Map<Int, Float>): Triple<Float, Float, Float> {
-        val ids = when (wearableType) {
-            WearableType.SHIRT -> Triple(803, 804, 805)
-            WearableType.PANTS -> Triple(806, 807, 808)
-            WearableType.SHOES -> Triple(812, 813, 817)
-            WearableType.SOCKS -> Triple(818, 819, 820)
-            WearableType.JACKET -> Triple(834, 835, 836)
-            WearableType.GLOVES -> Triple(827, 829, 830)
-            WearableType.UNDERSHIRT -> Triple(821, 822, 823)
-            WearableType.UNDERPANTS -> Triple(824, 825, 826)
-            WearableType.SKIRT -> Triple(921, 922, 923)
-            WearableType.TATTOO -> Triple(1071, 1072, 1073)
-            WearableType.UNIVERSAL -> Triple(1200, 1201, 1202)
-            else -> return Triple(1f, 1f, 1f)
-        }
+        val spec = VisualParams.tintSpecFor(wearableType) ?: return Triple(1f, 1f, 1f)
         fun channel(id: Int): Float {
             val value = parameters[id] ?: return 1f
             return if (value.isFinite()) value.coerceIn(0f, 1f) else 1f
         }
-        return Triple(channel(ids.first), channel(ids.second), channel(ids.third))
+        return Triple(channel(spec.redParamId), channel(spec.greenParamId), channel(spec.blueParamId))
     }
+
+    /**
+     * Incremental streaming compositor that blends wearable textures one at a time onto a single
+     * bounded RGBA canvas so callers never retain an in-memory batch of decoded [LayerInput]s.
+     */
+    class StreamingCompositor(
+        layer: BakedTextureLayer,
+        bakeSize: Int = DEFAULT_BAKE_SIZE,
+    ) {
+        val size: Int = bakeSize.coerceIn(16, MAX_BAKE_SIZE)
+        private val canvas: ByteArray = ByteArray(size * size * 4)
+        var blendedCount: Int = 0
+            private set
+
+        init {
+            val br = layer.baseRgba[0].toByte()
+            val bg = layer.baseRgba[1].toByte()
+            val bb = layer.baseRgba[2].toByte()
+            val ba = layer.baseRgba[3].toByte()
+            var p = 0
+            while (p < canvas.size) {
+                canvas[p] = br
+                canvas[p + 1] = bg
+                canvas[p + 2] = bb
+                canvas[p + 3] = ba
+                p += 4
+            }
+        }
+
+        fun blend(
+            image: J2kImage,
+            isAlphaMask: Boolean = false,
+            tintR: Float = 1f,
+            tintG: Float = 1f,
+            tintB: Float = 1f,
+        ) {
+            blendedCount++
+            if (image.width <= 0 || image.height <= 0 || image.components !in 1..4) return
+            blendImage(
+                dst = canvas,
+                dstSize = size,
+                src = image,
+                isAlphaMask = isAlphaMask,
+                tintR = tintR,
+                tintG = tintG,
+                tintB = tintB,
+            )
+        }
+
+        fun blend(input: LayerInput) {
+            blend(
+                image = input.image,
+                isAlphaMask = input.isAlphaMask,
+                tintR = input.tintR,
+                tintG = input.tintG,
+                tintB = input.tintB,
+            )
+        }
+
+        fun toRgba(): ByteArray = canvas
+
+        fun encodeToJ2k(): ByteArray = J2kEncoder.encode(
+            width = size,
+            height = size,
+            components = 4,
+            pixels = canvas,
+            options = app.linkpoint.core.image.J2kEncodeOptions(resizeToPowerOfTwo = false),
+        ).bytes
+    }
+
+    /** Create an incremental [StreamingCompositor] initialized with [layer]'s base RGBA color. */
+    fun startStreaming(
+        layer: BakedTextureLayer,
+        bakeSize: Int = DEFAULT_BAKE_SIZE,
+    ): StreamingCompositor = StreamingCompositor(layer, bakeSize)
 
     /**
      * Composite [inputs] in order onto a bounded `size x size` RGBA canvas for [layer]
@@ -269,15 +340,11 @@ object AvatarLayerCompositor {
         inputs: List<LayerInput>,
         bakeSize: Int = DEFAULT_BAKE_SIZE,
     ): ByteArray {
-        val size = bakeSize.coerceIn(16, MAX_BAKE_SIZE)
-        val rgba = compositeToRgba(layer, inputs, size)
-        return J2kEncoder.encode(
-            width = size,
-            height = size,
-            components = 4,
-            pixels = rgba,
-            options = app.linkpoint.core.image.J2kEncodeOptions(resizeToPowerOfTwo = false),
-        ).bytes
+        val compositor = startStreaming(layer, bakeSize)
+        for (input in inputs) {
+            compositor.blend(input)
+        }
+        return compositor.encodeToJ2k()
     }
 
     /** Composite [inputs] in order onto a bounded `size x size` top-row-first RGBA byte buffer. */
@@ -286,49 +353,35 @@ object AvatarLayerCompositor {
         inputs: List<LayerInput>,
         bakeSize: Int = DEFAULT_BAKE_SIZE,
     ): ByteArray {
-        val size = bakeSize.coerceIn(16, MAX_BAKE_SIZE)
-        val canvas = ByteArray(size * size * 4)
-        val br = layer.baseRgba[0].toByte()
-        val bg = layer.baseRgba[1].toByte()
-        val bb = layer.baseRgba[2].toByte()
-        val ba = layer.baseRgba[3].toByte()
-        var p = 0
-        while (p < canvas.size) {
-            canvas[p] = br
-            canvas[p + 1] = bg
-            canvas[p + 2] = bb
-            canvas[p + 3] = ba
-            p += 4
-        }
-
+        val compositor = startStreaming(layer, bakeSize)
         for (input in inputs) {
-            val img = input.image
-            if (img.width <= 0 || img.height <= 0 || img.components !in 1..4) continue
-            blendImage(
-                dst = canvas,
-                dstSize = size,
-                src = img,
-                isAlphaMask = input.isAlphaMask,
-                tintR = input.tintR,
-                tintG = input.tintG,
-                tintB = input.tintB,
-            )
+            compositor.blend(input)
         }
-        return canvas
+        return compositor.toRgba()
     }
 
-    /** Choose J2K discard levels from the SIZ header so decoded wearable textures stay near [targetSize] in a single decode pass. */
+    /**
+     * Choose J2K discard levels from the SIZ header so decoded wearable textures stay bounded in a
+     * single decode pass. When [strictBound] is `true`, discard levels increase until the decoded
+     * max dimension is `<= targetSize`; otherwise `<= targetSize * 2`.
+     */
     fun decodeBounded(
         j2kBytes: ByteArray,
         targetSize: Int = DEFAULT_BAKE_SIZE,
+        strictBound: Boolean = false,
         decoder: (ByteArray, Int) -> J2kImage = J2kDecoder::decode,
     ): J2kImage? = runCatching {
         val safeTarget = targetSize.coerceAtLeast(1)
+        val maxDecodedDim = if (strictBound) {
+            safeTarget
+        } else {
+            (safeTarget.toLong() * 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
         val dims = J2kDecoder.probeDimensions(j2kBytes)
         val discard = if (dims != null) {
             var d = 0
             var dim = max(dims.first, dims.second)
-            while (dim > safeTarget * 2 && d < 4) {
+            while (dim > maxDecodedDim && d < 4) {
                 dim = (dim + 1) / 2
                 d++
             }
