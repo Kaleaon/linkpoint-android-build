@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,14 +38,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FindReplace
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -91,7 +86,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.linkpoint.core.DeviceTier
 import app.linkpoint.core.lsl.LslPreprocessorConfig
+import app.linkpoint.core.lsl.LslPreprocessorDiagnostic
+import app.linkpoint.core.lsl.LslPreprocessorDiagnosticCode
+import app.linkpoint.core.lsl.LslPreprocessorDiagnosticSeverity
 import app.linkpoint.core.lsl.LslPreprocessorResult
 import app.linkpoint.core.lsl.LslUnprocessedBlockCodec
 import app.linkpoint.core.model.ConnectionState
@@ -99,6 +98,8 @@ import app.linkpoint.core.model.InventoryItem
 import app.linkpoint.core.model.ScriptLanguage
 import app.linkpoint.core.model.ScriptTarget
 import app.linkpoint.core.model.TaskInventoryItem
+import app.linkpoint.core.scene.AvatarTextureSlots
+import app.linkpoint.core.scene.FaceAppearance
 import app.linkpoint.core.script.ScriptAssistantEngine
 import app.linkpoint.core.script.ScriptDictationFormatter
 import app.linkpoint.core.script.ScriptLintDiagnostic
@@ -112,10 +113,11 @@ import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointColors
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.currentEffectiveFontScale
 import app.linkpoint.viewer.theme.effectiveFontScale
-import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.theme.themedSubtleContainerTint
 import app.linkpoint.viewer.ui.components.ConfirmDestructiveDialog
 import app.linkpoint.viewer.ui.components.HapticEffect
 import app.linkpoint.viewer.ui.components.LinkpointLoadingLayout
@@ -135,6 +137,7 @@ import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
+import app.linkpoint.viewer.ui.components.linkpointFocusRing
 import app.linkpoint.viewer.ui.components.linkpointHeading
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.rememberHapticPerformer
@@ -147,6 +150,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -190,57 +194,282 @@ internal data class ScriptSnippet(
     val body: String,
 )
 
+internal data class ScriptEditHistoryLimits(
+    val maxEntries: Int,
+    val maxTotalBytes: Int,
+)
+
+internal data class RestoredScriptSource(
+    val source: String,
+    val hasLoadedSource: Boolean,
+)
+
 /**
  * Bounded undo/redo history for cursor-aware [TextFieldValue] edits (typing, symbol insertion,
- * indentation, snippet insertion, and Find & Replace operations).
+ * indentation, snippet insertion, and Find & Replace operations) with device-tier byte caps,
+ * rapid single-character typing coalescing, and memory-trim pruning.
  */
 internal class ScriptEditHistory(
-    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    maxTotalBytes: Int = DEFAULT_MAX_TOTAL_BYTES,
+    private val coalesceWindowMs: Long = DEFAULT_COALESCE_WINDOW_MS,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
+    private enum class EditKind {
+        NONE,
+        INSERT,
+        DELETE,
+    }
+
+    private var maxEntriesLimit: Int = maxEntries.coerceAtLeast(1)
+    private var maxTotalBytesLimit: Int = maxTotalBytes.coerceAtLeast(0)
     private val undoStack = ArrayDeque<TextFieldValue>()
     private val redoStack = ArrayDeque<TextFieldValue>()
+    private var totalRetainedBytes: Int = 0
+    private var lastEditKind: EditKind = EditKind.NONE
+    private var lastEditCursor: Int = -1
+    private var lastEditTimestampMs: Long = Long.MIN_VALUE
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
     val canRedo: Boolean get() = redoStack.isNotEmpty()
     val undoDepth: Int get() = undoStack.size
     val redoDepth: Int get() = redoStack.size
+    val retainedBytes: Int get() = totalRetainedBytes
+    val maxEntries: Int get() = maxEntriesLimit
+    val maxTotalBytes: Int get() = maxTotalBytesLimit
 
-    fun record(previous: TextFieldValue, next: TextFieldValue) {
+    fun record(
+        previous: TextFieldValue,
+        next: TextFieldValue,
+        coalesce: Boolean = true,
+        timestampMs: Long = clockMs(),
+    ) {
         if (previous.text == next.text) return
-        if (undoStack.size >= maxEntries) {
-            undoStack.removeFirst()
+        clearRedoStack()
+
+        val editKind = classifySingleCharEdit(previous, next)
+        val withinWindow = timestampMs >= lastEditTimestampMs &&
+            (timestampMs - lastEditTimestampMs) <= coalesceWindowMs
+        if (coalesce &&
+            editKind != EditKind.NONE &&
+            undoStack.isNotEmpty() &&
+            lastEditKind == editKind &&
+            previous.selection.start == lastEditCursor &&
+            withinWindow
+        ) {
+            lastEditCursor = next.selection.start
+            lastEditTimestampMs = timestampMs
+            return
         }
+
         undoStack.addLast(previous)
-        redoStack.clear()
+        totalRetainedBytes += estimateEntryBytes(previous)
+        if (coalesce && editKind != EditKind.NONE) {
+            lastEditKind = editKind
+            lastEditCursor = next.selection.start
+            lastEditTimestampMs = timestampMs
+        } else {
+            resetCoalescing()
+        }
+        val _ = evictToBudget(preferRedoFirst = true)
     }
 
     fun undo(current: TextFieldValue): TextFieldValue? {
         if (undoStack.isEmpty()) return null
+        resetCoalescing()
         val restored = undoStack.removeLast()
-        if (redoStack.size >= maxEntries) {
-            redoStack.removeFirst()
-        }
+        totalRetainedBytes = (totalRetainedBytes - estimateEntryBytes(restored)).coerceAtLeast(0)
         redoStack.addLast(current)
+        totalRetainedBytes += estimateEntryBytes(current)
+        val _ = evictToBudget(preferRedoFirst = false)
         return restored
     }
 
     fun redo(current: TextFieldValue): TextFieldValue? {
         if (redoStack.isEmpty()) return null
+        resetCoalescing()
         val restored = redoStack.removeLast()
-        if (undoStack.size >= maxEntries) {
-            undoStack.removeFirst()
-        }
+        totalRetainedBytes = (totalRetainedBytes - estimateEntryBytes(restored)).coerceAtLeast(0)
         undoStack.addLast(current)
+        totalRetainedBytes += estimateEntryBytes(current)
+        val _ = evictToBudget(preferRedoFirst = true)
         return restored
+    }
+
+    /**
+     * Prunes retained snapshots in response to a system memory trim event.
+     *
+     * - Under normal trim (`aggressive = false`), clears `redoStack` and prunes `undoStack`
+     *   to at most half of its current entries and half of `maxTotalBytes`.
+     * - Under aggressive trim (`aggressive = true`), drops all remaining non-essential snapshots.
+     *
+     * Returns the number of evicted snapshots.
+     */
+    fun trim(aggressive: Boolean): Int {
+        resetCoalescing()
+        var evicted = clearRedoStack()
+        if (aggressive) {
+            evicted += undoStack.size
+            undoStack.clear()
+            totalRetainedBytes = 0
+            return evicted
+        }
+        if (undoStack.isEmpty()) return evicted
+        val targetEntries = (undoStack.size / 2)
+            .coerceAtLeast(1)
+            .coerceAtMost((maxEntriesLimit / 2).coerceAtLeast(1))
+        val targetBytes = maxTotalBytesLimit / 2
+        while (undoStack.size > targetEntries || (totalRetainedBytes > targetBytes && undoStack.isNotEmpty())) {
+            removeOldestUndo()
+            evicted += 1
+        }
+        return evicted
+    }
+
+    fun applyDeviceTier(tier: DeviceTier): Int {
+        val limits = limitsFor(tier)
+        maxEntriesLimit = limits.maxEntries.coerceAtLeast(1)
+        maxTotalBytesLimit = limits.maxTotalBytes.coerceAtLeast(0)
+        val evicted = evictToBudget(preferRedoFirst = true)
+        if (evicted > 0) {
+            resetCoalescing()
+        }
+        return evicted
     }
 
     fun clear() {
         undoStack.clear()
         redoStack.clear()
+        totalRetainedBytes = 0
+        resetCoalescing()
+    }
+
+    private fun clearRedoStack(): Int {
+        val removed = redoStack.size
+        if (removed == 0) return 0
+        for (entry in redoStack) {
+            totalRetainedBytes = (totalRetainedBytes - estimateEntryBytes(entry)).coerceAtLeast(0)
+        }
+        redoStack.clear()
+        return removed
+    }
+
+    private fun evictToBudget(preferRedoFirst: Boolean): Int {
+        var evicted = 0
+        while (undoStack.size > maxEntriesLimit) {
+            removeOldestUndo()
+            evicted += 1
+        }
+        while (redoStack.size > maxEntriesLimit) {
+            removeOldestRedo()
+            evicted += 1
+        }
+        while (totalRetainedBytes > maxTotalBytesLimit) {
+            if (preferRedoFirst && redoStack.isNotEmpty()) {
+                removeOldestRedo()
+                evicted += 1
+            } else if (undoStack.isNotEmpty()) {
+                removeOldestUndo()
+                evicted += 1
+            } else if (redoStack.isNotEmpty()) {
+                removeOldestRedo()
+                evicted += 1
+            } else {
+                break
+            }
+        }
+        return evicted
+    }
+
+    private fun removeOldestUndo() {
+        val removed = undoStack.removeFirst()
+        totalRetainedBytes = (totalRetainedBytes - estimateEntryBytes(removed)).coerceAtLeast(0)
+    }
+
+    private fun removeOldestRedo() {
+        val removed = redoStack.removeFirst()
+        totalRetainedBytes = (totalRetainedBytes - estimateEntryBytes(removed)).coerceAtLeast(0)
+    }
+
+    private fun resetCoalescing() {
+        lastEditKind = EditKind.NONE
+        lastEditCursor = -1
+        lastEditTimestampMs = Long.MIN_VALUE
+    }
+
+    private fun classifySingleCharEdit(previous: TextFieldValue, next: TextFieldValue): EditKind {
+        if (!previous.selection.collapsed || !next.selection.collapsed) return EditKind.NONE
+        val delta = next.text.length - previous.text.length
+        return when (delta) {
+            1 -> {
+                val insertPos = previous.selection.start
+                if (next.selection.start == insertPos + 1 &&
+                    insertPos in next.text.indices &&
+                    next.text[insertPos] != '\n'
+                ) {
+                    EditKind.INSERT
+                } else {
+                    EditKind.NONE
+                }
+            }
+
+            -1 -> {
+                val prevCursor = previous.selection.start
+                val nextCursor = next.selection.start
+                if (nextCursor == prevCursor - 1 || nextCursor == prevCursor) {
+                    EditKind.DELETE
+                } else {
+                    EditKind.NONE
+                }
+            }
+
+            else -> EditKind.NONE
+        }
     }
 
     companion object {
         const val DEFAULT_MAX_ENTRIES = 100
+        const val DEFAULT_MAX_TOTAL_BYTES = 6 * 1024 * 1024
+        const val CONSTRAINED_MAX_ENTRIES = 30
+        const val CONSTRAINED_MAX_TOTAL_BYTES = 1 * 1024 * 1024
+        const val STANDARD_MAX_ENTRIES = 60
+        const val STANDARD_MAX_TOTAL_BYTES = 3 * 1024 * 1024
+        const val HIGH_END_MAX_ENTRIES = DEFAULT_MAX_ENTRIES
+        const val HIGH_END_MAX_TOTAL_BYTES = DEFAULT_MAX_TOTAL_BYTES
+        const val DEFAULT_COALESCE_WINDOW_MS = 750L
+
+        fun limitsFor(tier: DeviceTier): ScriptEditHistoryLimits = when (tier) {
+            DeviceTier.CONSTRAINED -> ScriptEditHistoryLimits(
+                maxEntries = CONSTRAINED_MAX_ENTRIES,
+                maxTotalBytes = CONSTRAINED_MAX_TOTAL_BYTES,
+            )
+
+            DeviceTier.STANDARD -> ScriptEditHistoryLimits(
+                maxEntries = STANDARD_MAX_ENTRIES,
+                maxTotalBytes = STANDARD_MAX_TOTAL_BYTES,
+            )
+
+            DeviceTier.HIGH_END -> ScriptEditHistoryLimits(
+                maxEntries = HIGH_END_MAX_ENTRIES,
+                maxTotalBytes = HIGH_END_MAX_TOTAL_BYTES,
+            )
+        }
+
+        fun forDeviceTier(
+            tier: DeviceTier,
+            coalesceWindowMs: Long = DEFAULT_COALESCE_WINDOW_MS,
+            clockMs: () -> Long = System::currentTimeMillis,
+        ): ScriptEditHistory {
+            val limits = limitsFor(tier)
+            return ScriptEditHistory(
+                maxEntries = limits.maxEntries,
+                maxTotalBytes = limits.maxTotalBytes,
+                coalesceWindowMs = coalesceWindowMs,
+                clockMs = clockMs,
+            )
+        }
+
+        internal fun estimateEntryBytes(value: TextFieldValue): Int = value.text.length * 2
     }
 }
 
@@ -464,12 +693,54 @@ internal object LslScriptEditorLogic {
         readOnly: Boolean = false,
     ): Boolean = !readOnly && hasLoadedSource && !saving && !loading && loadError == null
 
+    const val INLINE_SAVEABLE_SOURCE_MAX_CHARS: Int = 16 * 1024
+    private const val HEX_DIGITS: String = "0123456789abcdef"
+
+    fun sourceFingerprint(source: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(source.toByteArray(Charsets.UTF_8))
+        val hex = buildString(digest.size * 2) {
+            for (byte in digest) {
+                val value = byte.toInt() and 0xFF
+                append(HEX_DIGITS[value ushr 4])
+                append(HEX_DIGITS[value and 0x0F])
+            }
+        }
+        return "${source.length}:$hex"
+    }
+
+    fun matchesFingerprint(source: String, fingerprint: String): Boolean {
+        val separatorIndex = fingerprint.indexOf(':')
+        if (separatorIndex <= 0) return false
+        val expectedLength = fingerprint.substring(0, separatorIndex).toIntOrNull() ?: return false
+        if (source.length != expectedLength) return false
+        return sourceFingerprint(source) == fingerprint
+    }
+
+    fun resolveRestoredSource(
+        hasLoadedSource: Boolean,
+        savedInlineSource: String,
+        savedDraftToken: String?,
+        sessionDraft: String?,
+    ): RestoredScriptSource {
+        if (!hasLoadedSource) {
+            return RestoredScriptSource(source = "", hasLoadedSource = false)
+        }
+        if (savedDraftToken != null) {
+            return if (sessionDraft != null) {
+                RestoredScriptSource(source = sessionDraft, hasLoadedSource = true)
+            } else {
+                RestoredScriptSource(source = "", hasLoadedSource = false)
+            }
+        }
+        return RestoredScriptSource(source = savedInlineSource, hasLoadedSource = true)
+    }
+
     fun isDirty(
         hasLoadedSource: Boolean,
         loadError: String?,
         source: String,
-        initialSource: String,
-    ): Boolean = hasLoadedSource && loadError == null && source != initialSource
+        baselineFingerprint: String,
+    ): Boolean = hasLoadedSource && loadError == null && !matchesFingerprint(source, baselineFingerprint)
 
     fun dismissAction(saving: Boolean, isDirty: Boolean): LslEditorDismissAction = when {
         saving -> LslEditorDismissAction.BLOCK
@@ -479,7 +750,15 @@ internal object LslScriptEditorLogic {
 
     fun shouldFetchSource(hasLoadedSource: Boolean, loadAttempt: Int): Boolean = !hasLoadedSource || loadAttempt > 0
 
-    fun isMaskedOrMissingAssetId(assetId: UUID?): Boolean = assetId == null || (assetId.mostSignificantBits == 0L && assetId.leastSignificantBits == 0L)
+    // Null/blank/invisible/default-avatar/BoM sentinel asset IDs name no
+    // readable script asset:
+    // task scripts must load via task transfer, never a ViewerAsset fetch.
+    fun isMaskedOrMissingAssetId(assetId: UUID?): Boolean = assetId == null ||
+        (assetId.mostSignificantBits == 0L && assetId.leastSignificantBits == 0L) ||
+        assetId == FaceAppearance.BLANK_ID ||
+        AvatarTextureSlots.isInvisibleTexture(assetId) ||
+        assetId == AvatarTextureSlots.IMG_DEFAULT_AVATAR ||
+        AvatarTextureSlots.isBomSentinel(assetId)
 
     fun resolveLoadMode(
         isTaskScript: Boolean,
@@ -761,8 +1040,14 @@ private fun LslScriptEditorDialogContent(
     val capabilityProfile by host.session.gridCapabilityProfile.collectAsStateWithLifecycle()
     val supportsSlua = capabilityProfile.supportsSlua
 
-    var source by rememberSaveable(itemId) { mutableStateOf("") }
-    var initialSource by rememberSaveable(itemId) { mutableStateOf("") }
+    val deviceTier by host.deviceTierState.collectAsStateWithLifecycle()
+    val scriptEditorTrimEvent by host.scriptEditorTrimEvent.collectAsStateWithLifecycle()
+
+    var savedInlineSource by rememberSaveable(itemId) { mutableStateOf("") }
+    var savedDraftToken by rememberSaveable(itemId) { mutableStateOf<String?>(null) }
+    var baselineFingerprint by rememberSaveable(itemId) {
+        mutableStateOf(LslScriptEditorLogic.sourceFingerprint(""))
+    }
     var hasLoadedSource by rememberSaveable(itemId) { mutableStateOf(false) }
     var scriptTarget by rememberSaveable(itemId) {
         mutableStateOf(
@@ -775,9 +1060,55 @@ private fun LslScriptEditorDialogContent(
     }
     var running by rememberSaveable(itemId) { mutableStateOf(runState?.running ?: true) }
 
+    val initialDraftResolution = remember(itemId) {
+        LslScriptEditorLogic.resolveRestoredSource(
+            hasLoadedSource = hasLoadedSource,
+            savedInlineSource = savedInlineSource,
+            savedDraftToken = savedDraftToken,
+            sessionDraft = host.scriptEditorDrafts.get(itemId),
+        )
+    }
+    // Only a failed initial restoration is missing source. Once this editor owns live text,
+    // the bounded draft cache is a backup, not authority over the loaded/dirty state.
+    var missingRestoredDraft by remember(itemId) {
+        mutableStateOf(hasLoadedSource && !initialDraftResolution.hasLoadedSource)
+    }
+    var source by remember(itemId) { mutableStateOf(initialDraftResolution.source) }
+    val updateSource: (String) -> Unit = { nextSource ->
+        source = nextSource
+        if (nextSource.length <= LslScriptEditorLogic.INLINE_SAVEABLE_SOURCE_MAX_CHARS) {
+            savedInlineSource = nextSource
+            savedDraftToken = null
+            host.scriptEditorDrafts.remove(itemId)
+        } else {
+            savedInlineSource = ""
+            savedDraftToken = itemId.toString()
+            host.scriptEditorDrafts.put(itemId, nextSource)
+        }
+    }
+
     var editorValue by remember(itemId) { mutableStateOf(TextFieldValue(source)) }
-    val editHistory = remember(itemId) { ScriptEditHistory() }
+    val editHistory = remember(itemId) { ScriptEditHistory.forDeviceTier(deviceTier) }
     var historyVersion by remember(itemId) { mutableIntStateOf(0) }
+    LaunchedEffect(editHistory, deviceTier) {
+        if (editHistory.applyDeviceTier(deviceTier) > 0) {
+            historyVersion += 1
+        }
+    }
+    var lastHandledTrimSeq by remember(itemId) { mutableLongStateOf(scriptEditorTrimEvent.sequence) }
+    LaunchedEffect(scriptEditorTrimEvent.sequence) {
+        if (scriptEditorTrimEvent.sequence > lastHandledTrimSeq) {
+            lastHandledTrimSeq = scriptEditorTrimEvent.sequence
+            val evicted = editHistory.trim(aggressive = scriptEditorTrimEvent.tier.isAggressive)
+            host.scriptEditorDrafts.trim(
+                aggressive = scriptEditorTrimEvent.tier.isAggressive,
+                protectedItemId = itemId,
+            )
+            if (evicted > 0) {
+                historyVersion += 1
+            }
+        }
+    }
     val vScroll = rememberScrollState()
     val hScroll = rememberScrollState()
     var textLayoutResult by remember(itemId) { mutableStateOf<TextLayoutResult?>(null) }
@@ -790,11 +1121,14 @@ private fun LslScriptEditorDialogContent(
     var activeMatchIndex by rememberSaveable(itemId) { mutableIntStateOf(0) }
     var goToLineInput by rememberSaveable(itemId) { mutableStateOf("") }
 
-    var loading by remember(itemId) { mutableStateOf(!hasLoadedSource && !isRestrictedTaskReadOnly) }
+    var loading by remember(itemId) {
+        mutableStateOf(!initialDraftResolution.hasLoadedSource && !isRestrictedTaskReadOnly)
+    }
     var saving by remember(itemId) { mutableStateOf(false) }
     var loadError by remember(itemId) { mutableStateOf<String?>(null) }
     var loadAttempt by remember(itemId) { mutableIntStateOf(0) }
     var compileErrors by remember(itemId) { mutableStateOf<List<String>>(emptyList()) }
+    var compilePreprocessorDiagnostics by remember(itemId) { mutableStateOf<List<LslPreprocessorDiagnostic>>(emptyList()) }
     var lintDiagnostics by remember(itemId) { mutableStateOf<List<ScriptLintDiagnostic>>(emptyList()) }
     var showLocalLintBanner by remember(itemId) { mutableStateOf(false) }
     var pendingUploadConfirm by remember(itemId) { mutableStateOf(false) }
@@ -846,6 +1180,7 @@ private fun LslScriptEditorDialogContent(
     val dictationState by dictationController.state.collectAsStateWithLifecycle()
     var dictationBaseValue by remember(itemId) { mutableStateOf(TextFieldValue("")) }
     var dictationHasPreview by remember(itemId) { mutableStateOf(false) }
+    var dictationSessionActive by remember(itemId, dictationController) { mutableStateOf(false) }
     var lastHandledDictationSeq by remember(dictationController) { mutableLongStateOf(0L) }
     val micPermissionDeniedMsg = stringResource(R.string.world_world_chat_bar_dictate_permission_denied)
     val dictateMicRequester = rememberMicrophonePermissionRequester(
@@ -958,16 +1293,46 @@ private fun LslScriptEditorDialogContent(
         }
     }
 
-    val applyEditorEdit: (TextFieldValue) -> Unit = { next ->
+    fun cancelActiveDictation() {
+        val hasActiveDictation = dictationSessionActive ||
+            dictationState is DictationState.Listening ||
+            dictationHasPreview
+        if (!hasActiveDictation) return
+        dictationSessionActive = false
+        dictationController.cancel()
+        if (dictationHasPreview && !readOnly) {
+            editorValue = dictationBaseValue
+            updateSource(dictationBaseValue.text)
+        }
+        dictationHasPreview = false
+        if (!statusIsError) {
+            statusText = null
+        }
+    }
+
+    val applyEditorEdit: (TextFieldValue, Boolean) -> Unit = { next, coalesce ->
         if (!readOnly) {
-            if (next.text != editorValue.text) {
-                editHistory.record(editorValue, next)
-                historyVersion += 1
-                pendingUploadConfirm = false
+            val textChangedFromCurrent = next.text != editorValue.text
+            val hadDictation = dictationSessionActive ||
+                dictationState is DictationState.Listening ||
+                dictationHasPreview
+            if (hadDictation) {
+                cancelActiveDictation()
             }
-            editorValue = next
-            if (next.text != source) {
-                source = next.text
+            if (!textChangedFromCurrent && hadDictation) {
+                val clampedStart = next.selection.start.coerceIn(0, editorValue.text.length)
+                val clampedEnd = next.selection.end.coerceIn(clampedStart, editorValue.text.length)
+                editorValue = editorValue.copy(selection = TextRange(clampedStart, clampedEnd))
+            } else {
+                if (next.text != editorValue.text) {
+                    editHistory.record(editorValue, next, coalesce = coalesce)
+                    historyVersion += 1
+                    pendingUploadConfirm = false
+                }
+                editorValue = next
+                if (next.text != source) {
+                    updateSource(next.text)
+                }
             }
         }
     }
@@ -986,6 +1351,7 @@ private fun LslScriptEditorDialogContent(
     fun startScriptDictation() {
         dictationBaseValue = editorValue
         dictationHasPreview = false
+        dictationSessionActive = true
         performHaptic(HapticEffect.TOGGLE_ON)
         dictationController.startListening()
     }
@@ -993,6 +1359,7 @@ private fun LslScriptEditorDialogContent(
     LaunchedEffect(dictationState) {
         when (val ds = dictationState) {
             is DictationState.Listening -> {
+                if (!dictationSessionActive) return@LaunchedEffect
                 statusIsError = false
                 statusText = if (ds.voiceMicTemporarilyMuted) {
                     context.getString(R.string.world_lsl_script_editor_dictate_listening_muted)
@@ -1003,27 +1370,28 @@ private fun LslScriptEditorDialogContent(
                     val preview = formatAndInsertDictation(dictationBaseValue, ds.partialText)
                     dictationHasPreview = true
                     editorValue = preview
-                    source = preview.text
+                    updateSource(preview.text)
                 }
             }
 
             is DictationState.Result -> {
                 if (ds.sequence != lastHandledDictationSeq) {
                     lastHandledDictationSeq = ds.sequence
-                    if (!readOnly) {
+                    if (dictationSessionActive && !readOnly) {
                         val finalValue = formatAndInsertDictation(dictationBaseValue, ds.finalText)
                         if (finalValue.text != dictationBaseValue.text) {
-                            editHistory.record(dictationBaseValue, finalValue)
+                            editHistory.record(dictationBaseValue, finalValue, coalesce = false)
                             historyVersion += 1
                             pendingUploadConfirm = false
                         }
                         editorValue = finalValue
-                        source = finalValue.text
+                        updateSource(finalValue.text)
+                        statusText = null
+                        statusIsError = false
+                        performHaptic(HapticEffect.CONFIRM)
                     }
+                    dictationSessionActive = false
                     dictationHasPreview = false
-                    statusText = null
-                    statusIsError = false
-                    performHaptic(HapticEffect.CONFIRM)
                     dictationController.acknowledgeOutcome()
                 }
             }
@@ -1031,33 +1399,38 @@ private fun LslScriptEditorDialogContent(
             is DictationState.Error -> {
                 if (ds.sequence != lastHandledDictationSeq) {
                     lastHandledDictationSeq = ds.sequence
-                    if (dictationHasPreview && !readOnly) {
-                        editorValue = dictationBaseValue
-                        source = dictationBaseValue.text
+                    if (dictationSessionActive) {
+                        if (dictationHasPreview && !readOnly) {
+                            editorValue = dictationBaseValue
+                            updateSource(dictationBaseValue.text)
+                        }
+                        performHaptic(HapticEffect.REJECT)
+                        statusText = ds.message.asString(context)
+                        statusIsError = true
                     }
+                    dictationSessionActive = false
                     dictationHasPreview = false
-                    performHaptic(HapticEffect.REJECT)
-                    statusText = ds.message.asString(context)
-                    statusIsError = true
                     dictationController.acknowledgeOutcome()
                 }
             }
 
             DictationState.Idle -> {
-                if (dictationHasPreview && !readOnly) {
+                if (dictationSessionActive && dictationHasPreview && !readOnly) {
                     editorValue = dictationBaseValue
-                    source = dictationBaseValue.text
-                    dictationHasPreview = false
+                    updateSource(dictationBaseValue.text)
                 }
+                dictationSessionActive = false
+                dictationHasPreview = false
             }
         }
     }
 
     val performUndo: () -> Unit = {
         if (!readOnly) {
+            cancelActiveDictation()
             editHistory.undo(editorValue)?.let { restored ->
                 editorValue = restored
-                source = restored.text
+                updateSource(restored.text)
                 historyVersion += 1
             }
         }
@@ -1065,9 +1438,10 @@ private fun LslScriptEditorDialogContent(
 
     val performRedo: () -> Unit = {
         if (!readOnly) {
+            cancelActiveDictation()
             editHistory.redo(editorValue)?.let { restored ->
                 editorValue = restored
-                source = restored.text
+                updateSource(restored.text)
                 historyVersion += 1
             }
         }
@@ -1110,25 +1484,39 @@ private fun LslScriptEditorDialogContent(
         }
     }
 
-    val isDirty = !readOnly && LslScriptEditorLogic.isDirty(
-        hasLoadedSource = hasLoadedSource,
-        loadError = loadError,
-        source = source,
-        initialSource = initialSource,
+    val experienceController = rememberTaskScriptExperienceController(
+        host = host,
+        objectId = objectId,
+        itemId = itemId,
+        isConnected = isConnected,
     )
+    val effectiveHasLoadedSource = hasLoadedSource && !missingRestoredDraft
+    val isDirty = !readOnly && (
+        LslScriptEditorLogic.isDirty(
+            hasLoadedSource = effectiveHasLoadedSource,
+            loadError = loadError,
+            source = source,
+            baselineFingerprint = baselineFingerprint,
+        ) || experienceController.state.isDirty
+        )
     val canSave = LslScriptEditorLogic.canSave(
         saving = saving,
         loading = loading,
         loadError = loadError,
-        hasLoadedSource = hasLoadedSource,
+        hasLoadedSource = effectiveHasLoadedSource,
         readOnly = readOnly,
-    )
+    ) && !experienceController.state.blocksSave
     val dismissAction = LslScriptEditorLogic.dismissAction(saving = saving, isDirty = isDirty)
     val requestDismiss = {
         when (dismissAction) {
             LslEditorDismissAction.BLOCK -> Unit
+
             LslEditorDismissAction.CONFIRM_DISCARD -> showDiscardConfirm = true
-            LslEditorDismissAction.DISMISS -> onDismiss()
+
+            LslEditorDismissAction.DISMISS -> {
+                host.scriptEditorDrafts.remove(itemId)
+                onDismiss()
+            }
         }
     }
 
@@ -1163,6 +1551,11 @@ private fun LslScriptEditorDialogContent(
             loading = false
             return@LaunchedEffect
         }
+        if (missingRestoredDraft) {
+            hasLoadedSource = false
+            savedDraftToken = null
+            missingRestoredDraft = false
+        }
         if (!LslScriptEditorLogic.shouldFetchSource(hasLoadedSource = hasLoadedSource, loadAttempt = loadAttempt)) {
             loading = false
             return@LaunchedEffect
@@ -1170,8 +1563,8 @@ private fun LslScriptEditorDialogContent(
         when (loadMode) {
             LslScriptLoadMode.NEW_SCRIPT_TEMPLATE -> {
                 val starter = LslScriptEditorLogic.defaultSourceFor(scriptTarget)
-                source = starter
-                initialSource = starter
+                updateSource(starter)
+                baselineFingerprint = LslScriptEditorLogic.sourceFingerprint(starter)
                 editorValue = TextFieldValue(starter)
                 editHistory.clear()
                 historyVersion += 1
@@ -1220,8 +1613,8 @@ private fun LslScriptEditorDialogContent(
                     } else {
                         rawText
                     }
-                    source = text
-                    initialSource = text
+                    updateSource(text)
+                    baselineFingerprint = LslScriptEditorLogic.sourceFingerprint(text)
                     editorValue = TextFieldValue(text)
                     editHistory.clear()
                     historyVersion += 1
@@ -1295,8 +1688,8 @@ private fun LslScriptEditorDialogContent(
                 LslScriptEditorLogic.isStarterTemplate(source)
             ) {
                 val starter = LslScriptEditorLogic.defaultSourceFor(nextTarget)
-                source = starter
-                initialSource = starter
+                updateSource(starter)
+                baselineFingerprint = LslScriptEditorLogic.sourceFingerprint(starter)
                 editorValue = TextFieldValue(starter)
                 editHistory.clear()
                 historyVersion += 1
@@ -1333,16 +1726,10 @@ private fun LslScriptEditorDialogContent(
                 } else {
                     when (val decoded = ScriptFileTransferLogic.decodeImportedScript(bytes)) {
                         is ScriptFileDecodeResult.Success -> {
-                            if (dictationState is DictationState.Listening || dictationHasPreview) {
-                                dictationController.cancel()
-                                if (dictationHasPreview && !readOnly) {
-                                    editorValue = dictationBaseValue
-                                    source = dictationBaseValue.text
-                                }
-                                dictationHasPreview = false
-                            }
-                            applyEditorEdit(TextFieldValue(text = decoded.text, selection = TextRange(0)))
+                            cancelActiveDictation()
+                            applyEditorEdit(TextFieldValue(text = decoded.text, selection = TextRange(0)), false)
                             compileErrors = emptyList()
+                            compilePreprocessorDiagnostics = emptyList()
                             val label = displayName?.takeIf { it.isNotBlank() }
                                 ?: ScriptFileTransferLogic.suggestedExportFileName(
                                     scriptName = scriptName,
@@ -1548,7 +1935,7 @@ private fun LslScriptEditorDialogContent(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (running) Icons.Filled.PlayArrow else Icons.Filled.Stop,
+                            imageVector = if (running) LinkpointIcons.Media.Play else LinkpointIcons.Media.Stop,
                             contentDescription = if (running) {
                                 stringResource(R.string.world_lsl_script_editor_running)
                             } else {
@@ -1576,761 +1963,829 @@ private fun LslScriptEditorDialogContent(
                     onSelectTarget = selectScriptTarget,
                 )
             }
+            if (objectId != null) {
+                LslExperienceHeaderChip(
+                    state = experienceController.state,
+                    cachedSummaries = experienceController.cachedSummaries,
+                    onClick = experienceController.onToggleStrip,
+                )
+            }
         },
     ) {
-        Column(Modifier.fillMaxSize().imePadding()) {
-            if (!isConnected) {
-                SimulatorReconnectingBanner(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    testTag = "lsl_reconnecting_banner",
-                )
-            }
-
-            // Persistent language label strip (WCAG 2.2 SC 3.3.2) + Undo/Redo/Snippets/Find toolbar
-            val canUndo = remember(historyVersion) { editHistory.canUndo }
-            val canRedo = remember(historyVersion) { editHistory.canRedo }
-            val availableSnippets = remember(scriptTarget.language) {
-                LslScriptEditorLogic.snippetsFor(scriptTarget.language)
-            }
-            ScriptEditorToolbar(
-                activeLanguageLabel = activeLanguageLabel,
-                canShowEditorTools = canShowEditorTools,
-                readOnly = readOnly || activeTab == LslEditorTab.PREPROCESSED,
-                canUndo = canUndo,
-                canRedo = canRedo,
-                availableSnippets = availableSnippets,
-                showSearchToolbar = showSearchToolbar,
-                lintIssueCount = lintDiagnostics.size,
-                lintBannerExpanded = showLocalLintBanner && lintDiagnostics.isNotEmpty(),
-                showDictateButton = !readOnly && speechRecognitionAvailable,
-                isDictating = dictationState is DictationState.Listening,
-                onToggleLintBanner = {
-                    if (lintDiagnostics.isNotEmpty()) {
-                        showLocalLintBanner = !showLocalLintBanner
-                    } else {
-                        showLocalLintBanner = false
-                    }
+        BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+            val useCompactBodyScroll = shouldUseCompactScriptEditorBodyScroll(maxHeight)
+            Column(
+                modifier = if (useCompactBodyScroll) {
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                } else {
+                    Modifier.fillMaxSize()
                 },
-                onToggleDictation = {
-                    if (dictationState is DictationState.Listening) {
-                        dictationController.stopListening()
-                    } else {
-                        dictateMicRequester.request(
-                            onGranted = { startScriptDictation() },
-                            onDenied = {
-                                statusText = micPermissionDeniedMsg
-                                statusIsError = true
-                            },
-                        )
-                    }
-                },
-                onUndo = performUndo,
-                onRedo = performRedo,
-                onInsertSnippet = { snippet ->
-                    applyEditorEdit(LslScriptEditorLogic.insertAtCursor(editorValue, snippet.body))
-                },
-                onToggleSearch = { showSearchToolbar = !showSearchToolbar },
-                showPreprocessorControl = canShowEditorTools && isLslTarget,
-                preprocConfig = preprocConfig,
-                preprocStripVisible = showPreprocStrip || activeTab == LslEditorTab.PREPROCESSED,
-                onTogglePreprocStrip = { showPreprocStrip = !showPreprocStrip },
-                onUpdatePreprocConfig = { host.updateLslPreprocessorConfig(it) },
-                canLoadFromFile = filePermissions.canLoadFromFile,
-                canSaveToFile = filePermissions.canSaveToFile,
-                showSavePreprocessed = filePermissions.showSavePreprocessed,
-                canSavePreprocessed = filePermissions.canSavePreprocessed,
-                onLoadFromFile = requestLoadFromFile,
-                onSaveToFile = { requestSaveToFile(ScriptExportKind.SOURCE) },
-                onSavePreprocessedLsl = { requestSaveToFile(ScriptExportKind.PREPROCESSED) },
-            )
-
-            if (canShowEditorTools && isLslTarget) {
-                LslEditorSegmentedTabs(
-                    activeTab = activeTab,
-                    onSelectTab = { activeTab = it },
-                )
-                AnimatedVisibility(visible = showPreprocStrip || activeTab == LslEditorTab.PREPROCESSED) {
-                    LslPreprocessorSummaryStrip(
-                        config = preprocConfig,
-                        resolvedIncludesCount = preprocResult?.resolvedIncludes?.size ?: 0,
-                        onUpdateConfig = { host.updateLslPreprocessorConfig(it) },
+            ) {
+                if (!isConnected) {
+                    SimulatorReconnectingBanner(
+                        modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
+                        testTag = "lsl_reconnecting_banner",
                     )
                 }
-            }
 
-            AnimatedVisibility(visible = showSearchToolbar && canShowEditorTools) {
-                LslSearchAndReplaceToolbar(
-                    host = host,
-                    readOnly = readOnly,
-                    searchQuery = searchQuery,
-                    onSearchQueryChange = { next ->
-                        searchQuery = next
-                        activeMatchIndex = 0
-                        val nextMatches = LslScriptEditorLogic.findMatches(source, next, matchCase)
-                        if (nextMatches.isNotEmpty()) {
-                            val first = nextMatches.first()
-                            scrollToOffset(first.first, first.last + 1)
-                        }
-                    },
-                    matchCase = matchCase,
-                    onToggleMatchCase = {
-                        matchCase = !matchCase
-                        activeMatchIndex = 0
-                    },
-                    resolvedMatchIndex = resolvedMatchIndex,
-                    matchCount = searchMatches.size,
-                    onPrevMatch = {
-                        val prevIdx = LslScriptEditorLogic.stepMatchIndex(
-                            currentIndex = resolvedMatchIndex,
-                            matchCount = searchMatches.size,
-                            delta = -1,
-                        )
-                        jumpToMatch(prevIdx)
-                    },
-                    onNextMatch = {
-                        val nextIdx = LslScriptEditorLogic.stepMatchIndex(
-                            currentIndex = resolvedMatchIndex,
-                            matchCount = searchMatches.size,
-                            delta = 1,
-                        )
-                        jumpToMatch(nextIdx)
-                    },
-                    showReplaceRow = showReplaceRow,
-                    onToggleReplaceRow = { showReplaceRow = !showReplaceRow },
-                    onCloseSearch = { showSearchToolbar = false },
-                    replaceQuery = replaceQuery,
-                    onReplaceQueryChange = { replaceQuery = it },
-                    onReplaceCurrent = {
-                        val result = LslScriptEditorLogic.replaceMatch(
-                            source = source,
-                            matches = searchMatches,
-                            activeIndex = resolvedMatchIndex,
-                            replacement = replaceQuery,
-                        )
-                        if (result.replacedCount > 0) {
-                            val remaining = LslScriptEditorLogic.findMatches(result.text, searchQuery, matchCase)
-                            val nextIdx = if (remaining.isEmpty()) 0 else resolvedMatchIndex.coerceIn(0, remaining.lastIndex)
-                            activeMatchIndex = nextIdx
-                            applyEditorEdit(
-                                TextFieldValue(
-                                    text = result.text,
-                                    selection = TextRange(result.cursorOffset.coerceIn(0, result.text.length)),
-                                ),
-                            )
-                        }
-                    },
-                    onReplaceAll = {
-                        val result = LslScriptEditorLogic.replaceAll(
-                            source = source,
-                            query = searchQuery,
-                            replacement = replaceQuery,
-                            matchCase = matchCase,
-                        )
-                        if (result.replacedCount > 0) {
-                            activeMatchIndex = 0
-                            applyEditorEdit(
-                                TextFieldValue(
-                                    text = result.text,
-                                    selection = TextRange(result.cursorOffset.coerceIn(0, result.text.length)),
-                                ),
-                            )
-                        }
-                    },
-                    goToLineInput = goToLineInput,
-                    onGoToLineInputChange = { raw ->
-                        goToLineInput = raw.filter(Char::isDigit).take(7)
-                    },
-                    onGoToLine = performGoToLine,
-                )
-            }
-
-            // Code editor body with tabular line numbers or non-destructive load recovery
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(cs.surfaceContainerLowest),
-            ) {
-                val currentLoadError = loadError
-                when {
-                    isRestrictedTaskReadOnly -> {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .widthIn(max = 340.dp)
-                                .padding(horizontal = 24.dp, vertical = 16.dp)
-                                .testTag("lsl_read_only_state"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(LocalLinkpointLook.current.badgeShape)
-                                    .background(cs.surfaceContainerHigh),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = LinkpointIcons.System.Locked,
-                                    contentDescription = null,
-                                    tint = cs.onSurfaceVariant,
-                                )
-                            }
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                text = stringResource(R.string.world_lsl_script_editor_read_only_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = cs.onSurface,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.linkpointHeading(),
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.world_lsl_script_editor_read_only_body),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = cs.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-
-                    loading -> {
-                        LinkpointLoadingState(
-                            label = stringResource(R.string.world_lsl_script_editor_loading),
-                            layout = LinkpointLoadingLayout.Block,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-
-                    currentLoadError != null -> {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .widthIn(max = 320.dp)
-                                .padding(horizontal = 24.dp, vertical = 16.dp)
-                                .testTag("lsl_load_error_state"),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(LocalLinkpointLook.current.badgeShape)
-                                    .background(cs.subtleContainerTint(ContainerTone.ERROR)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = LinkpointIcons.Status.Warning,
-                                    contentDescription = null,
-                                    tint = cs.error,
-                                )
-                            }
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                text = stringResource(R.string.world_lsl_script_editor_load_error_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = cs.onSurface,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.linkpointHeading(),
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(
-                                    R.string.world_lsl_script_editor_load_error_body,
-                                    currentLoadError.trimEnd('.'),
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = cs.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(20.dp))
-                            ThemedButton(
-                                onClick = {
-                                    loadError = null
-                                    statusText = null
-                                    statusIsError = false
-                                    loading = true
-                                    loadAttempt += 1
-                                },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("lsl_retry_button"),
-                            ) {
-                                Icon(
-                                    imageVector = LinkpointIcons.Action.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                )
-                                Text(stringResource(R.string.world_lsl_script_editor_retry))
-                            }
-                        }
-                    }
-
-                    else -> {
-                        if (isLslTarget && activeTab == LslEditorTab.PREPROCESSED) {
-                            LslPreprocessedPreviewPane(
-                                config = preprocConfig,
-                                result = preprocResult,
-                                isRunning = preprocRunning,
-                                lslTransformation = lslTransformation,
-                            )
+                // Persistent language label strip (WCAG 2.2 SC 3.3.2) + Undo/Redo/Snippets/Find toolbar
+                val canUndo = remember(historyVersion) { editHistory.canUndo }
+                val canRedo = remember(historyVersion) { editHistory.canRedo }
+                val availableSnippets = remember(scriptTarget.language) {
+                    LslScriptEditorLogic.snippetsFor(scriptTarget.language)
+                }
+                ScriptEditorToolbar(
+                    activeLanguageLabel = activeLanguageLabel,
+                    canShowEditorTools = canShowEditorTools,
+                    readOnly = readOnly || activeTab == LslEditorTab.PREPROCESSED,
+                    canUndo = canUndo,
+                    canRedo = canRedo,
+                    availableSnippets = availableSnippets,
+                    showSearchToolbar = showSearchToolbar,
+                    lintIssueCount = lintDiagnostics.size,
+                    lintBannerExpanded = showLocalLintBanner && lintDiagnostics.isNotEmpty(),
+                    showDictateButton = !readOnly && speechRecognitionAvailable,
+                    isDictating = dictationState is DictationState.Listening,
+                    onToggleLintBanner = {
+                        if (lintDiagnostics.isNotEmpty()) {
+                            showLocalLintBanner = !showLocalLintBanner
                         } else {
-                            val lineNumbersText = remember(lineCount) {
-                                (1..lineCount).joinToString("\n")
-                            }
-                            val editorCodeStyle = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = LocalLinkpointLook.current.monoFontFamily,
+                            showLocalLintBanner = false
+                        }
+                    },
+                    onToggleDictation = {
+                        if (dictationState is DictationState.Listening) {
+                            dictationController.stopListening()
+                        } else {
+                            dictateMicRequester.request(
+                                onGranted = { startScriptDictation() },
+                                onDenied = {
+                                    statusText = micPermissionDeniedMsg
+                                    statusIsError = true
+                                },
                             )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(vScroll)
-                                    .padding(vertical = 8.dp),
-                            ) {
-                                Text(
-                                    text = lineNumbersText,
-                                    style = editorCodeStyle.copy(
-                                        fontFeatureSettings = "tnum",
-                                        color = lp.mutedOnSurface,
+                        }
+                    },
+                    onUndo = performUndo,
+                    onRedo = performRedo,
+                    onInsertSnippet = { snippet ->
+                        cancelActiveDictation()
+                        applyEditorEdit(LslScriptEditorLogic.insertAtCursor(editorValue, snippet.body), false)
+                    },
+                    onToggleSearch = { showSearchToolbar = !showSearchToolbar },
+                    showPreprocessorControl = canShowEditorTools && isLslTarget,
+                    preprocConfig = preprocConfig,
+                    preprocStripVisible = showPreprocStrip || activeTab == LslEditorTab.PREPROCESSED,
+                    onTogglePreprocStrip = { showPreprocStrip = !showPreprocStrip },
+                    onUpdatePreprocConfig = { host.updateLslPreprocessorConfig(it) },
+                    canLoadFromFile = filePermissions.canLoadFromFile,
+                    canSaveToFile = filePermissions.canSaveToFile,
+                    showSavePreprocessed = filePermissions.showSavePreprocessed,
+                    canSavePreprocessed = filePermissions.canSavePreprocessed,
+                    onLoadFromFile = requestLoadFromFile,
+                    onSaveToFile = { requestSaveToFile(ScriptExportKind.SOURCE) },
+                    onSavePreprocessedLsl = { requestSaveToFile(ScriptExportKind.PREPROCESSED) },
+                )
+
+                if (canShowEditorTools && isLslTarget) {
+                    LslEditorSegmentedTabs(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                    )
+                    AnimatedVisibility(visible = showPreprocStrip || activeTab == LslEditorTab.PREPROCESSED) {
+                        LslPreprocessorSummaryStrip(
+                            config = preprocConfig,
+                            resolvedIncludesCount = preprocResult?.resolvedIncludes?.size ?: 0,
+                            onUpdateConfig = { host.updateLslPreprocessorConfig(it) },
+                        )
+                    }
+                }
+
+                if (objectId != null) {
+                    LslExperienceBindingStrip(
+                        state = experienceController.state,
+                        cachedSummaries = experienceController.cachedSummaries,
+                        readOnly = readOnly,
+                        isConnected = isConnected,
+                        onToggleUseExperience = experienceController.onToggleUseExperience,
+                        onSelectExperience = experienceController.onSelectExperience,
+                        onOpenProfile = experienceController.onOpenProfile,
+                        onRetryMetadata = experienceController.onRetryMetadata,
+                    )
+                }
+
+                AnimatedVisibility(visible = showSearchToolbar && canShowEditorTools) {
+                    LslSearchAndReplaceToolbar(
+                        host = host,
+                        readOnly = readOnly,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = { next ->
+                            searchQuery = next
+                            activeMatchIndex = 0
+                            val nextMatches = LslScriptEditorLogic.findMatches(source, next, matchCase)
+                            if (nextMatches.isNotEmpty()) {
+                                val first = nextMatches.first()
+                                scrollToOffset(first.first, first.last + 1)
+                            }
+                        },
+                        matchCase = matchCase,
+                        onToggleMatchCase = {
+                            matchCase = !matchCase
+                            activeMatchIndex = 0
+                        },
+                        resolvedMatchIndex = resolvedMatchIndex,
+                        matchCount = searchMatches.size,
+                        onPrevMatch = {
+                            val prevIdx = LslScriptEditorLogic.stepMatchIndex(
+                                currentIndex = resolvedMatchIndex,
+                                matchCount = searchMatches.size,
+                                delta = -1,
+                            )
+                            jumpToMatch(prevIdx)
+                        },
+                        onNextMatch = {
+                            val nextIdx = LslScriptEditorLogic.stepMatchIndex(
+                                currentIndex = resolvedMatchIndex,
+                                matchCount = searchMatches.size,
+                                delta = 1,
+                            )
+                            jumpToMatch(nextIdx)
+                        },
+                        showReplaceRow = showReplaceRow,
+                        onToggleReplaceRow = { showReplaceRow = !showReplaceRow },
+                        onCloseSearch = { showSearchToolbar = false },
+                        replaceQuery = replaceQuery,
+                        onReplaceQueryChange = { replaceQuery = it },
+                        onReplaceCurrent = {
+                            cancelActiveDictation()
+                            val result = LslScriptEditorLogic.replaceMatch(
+                                source = source,
+                                matches = searchMatches,
+                                activeIndex = resolvedMatchIndex,
+                                replacement = replaceQuery,
+                            )
+                            if (result.replacedCount > 0) {
+                                val remaining = LslScriptEditorLogic.findMatches(result.text, searchQuery, matchCase)
+                                val nextIdx = if (remaining.isEmpty()) 0 else resolvedMatchIndex.coerceIn(0, remaining.lastIndex)
+                                activeMatchIndex = nextIdx
+                                applyEditorEdit(
+                                    TextFieldValue(
+                                        text = result.text,
+                                        selection = TextRange(result.cursorOffset.coerceIn(0, result.text.length)),
                                     ),
-                                    modifier = Modifier
-                                        .width(44.dp)
-                                        .padding(horizontal = 8.dp),
+                                    false,
                                 )
+                            }
+                        },
+                        onReplaceAll = {
+                            cancelActiveDictation()
+                            val result = LslScriptEditorLogic.replaceAll(
+                                source = source,
+                                query = searchQuery,
+                                replacement = replaceQuery,
+                                matchCase = matchCase,
+                            )
+                            if (result.replacedCount > 0) {
+                                activeMatchIndex = 0
+                                applyEditorEdit(
+                                    TextFieldValue(
+                                        text = result.text,
+                                        selection = TextRange(result.cursorOffset.coerceIn(0, result.text.length)),
+                                    ),
+                                    false,
+                                )
+                            }
+                        },
+                        goToLineInput = goToLineInput,
+                        onGoToLineInputChange = { raw ->
+                            goToLineInput = raw.filter(Char::isDigit).take(7)
+                        },
+                        onGoToLine = performGoToLine,
+                    )
+                }
+
+                // Code editor body with tabular line numbers or non-destructive load recovery
+                Box(
+                    modifier = (if (useCompactBodyScroll) Modifier.heightIn(min = 160.dp) else Modifier.weight(1f))
+                        .fillMaxWidth()
+                        .background(cs.surfaceContainerLowest),
+                ) {
+                    val currentLoadError = loadError
+                    when {
+                        isRestrictedTaskReadOnly -> {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .widthIn(max = 340.dp)
+                                    .padding(horizontal = LocalLinkpointDensity.current.controlHorizontalPadding, vertical = LocalLinkpointDensity.current.sectionSpacing)
+                                    .testTag("lsl_read_only_state"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .width(1.dp)
-                                        .fillMaxHeight()
-                                        .background(cs.outlineVariant.copy(alpha = 0.4f)),
-                                )
-                                val lslSourceCd = stringResource(R.string.world_lsl_source_code_cd)
-                                val editorBringIntoViewRequester = remember { BringIntoViewRequester() }
-                                var editorHasFocus by remember { mutableStateOf(false) }
-                                LaunchedEffect(editorHasFocus, editorValue.selection, textLayoutResult) {
-                                    if (!editorHasFocus) return@LaunchedEffect
-                                    val layout = textLayoutResult
-                                    if (layout != null) {
-                                        val cursorOffset = editorValue.selection.end.coerceIn(0, layout.layoutInput.text.length)
-                                        val cursorRect = layout.getCursorRect(cursorOffset)
-                                        editorBringIntoViewRequester.bringIntoView(cursorRect)
-                                    } else {
-                                        editorBringIntoViewRequester.bringIntoView()
-                                    }
+                                        .size(48.dp)
+                                        .clip(LocalLinkpointLook.current.badgeShape)
+                                        .background(cs.surfaceContainerHigh),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = LinkpointIcons.System.Locked,
+                                        contentDescription = null,
+                                        tint = cs.onSurfaceVariant,
+                                    )
                                 }
-                                BasicTextField(
-                                    value = editorValue,
-                                    onValueChange = { next ->
-                                        if (!readOnly) {
-                                            applyEditorEdit(next)
-                                        } else {
-                                            editorValue = next.copy(text = source)
-                                        }
-                                    },
-                                    readOnly = readOnly,
-                                    onTextLayout = { textLayoutResult = it },
-                                    textStyle = editorCodeStyle.copy(
-                                        color = cs.onSurface,
-                                    ),
-                                    cursorBrush = SolidColor(cs.primary),
-                                    visualTransformation = lslTransformation,
+                                Spacer(Modifier.height(LocalLinkpointDensity.current.sectionSpacing))
+                                Text(
+                                    text = stringResource(R.string.world_lsl_script_editor_read_only_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = cs.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.linkpointHeading(),
+                                )
+                                Spacer(Modifier.height(LocalLinkpointDensity.current.itemSpacing))
+                                Text(
+                                    text = stringResource(R.string.world_lsl_script_editor_read_only_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+
+                        loading -> {
+                            LinkpointLoadingState(
+                                label = stringResource(R.string.world_lsl_script_editor_loading),
+                                layout = LinkpointLoadingLayout.Block,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+
+                        currentLoadError != null -> {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .widthIn(max = 360.dp)
+                                    .fillMaxWidth()
+                                    .then(if (useCompactBodyScroll) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                                    .padding(horizontal = LocalLinkpointDensity.current.controlHorizontalPadding, vertical = LocalLinkpointDensity.current.sectionSpacing)
+                                    .testTag("lsl_load_error_state"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalScroll(hScroll)
-                                        .bringIntoViewRequester(editorBringIntoViewRequester)
-                                        .onFocusChanged { focusState ->
-                                            editorHasFocus = focusState.hasFocus
-                                            if (focusState.hasFocus) {
-                                                val _ = scope.launch {
-                                                    val layout = textLayoutResult
-                                                    if (layout != null) {
-                                                        val cursorOffset = editorValue.selection.end
-                                                            .coerceIn(0, layout.layoutInput.text.length)
-                                                        editorBringIntoViewRequester.bringIntoView(
-                                                            layout.getCursorRect(cursorOffset),
-                                                        )
-                                                    } else {
-                                                        editorBringIntoViewRequester.bringIntoView()
+                                        .size(48.dp)
+                                        .clip(LocalLinkpointLook.current.badgeShape)
+                                        .background(cs.themedSubtleContainerTint(ContainerTone.ERROR)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = LinkpointIcons.Status.Warning,
+                                        contentDescription = null,
+                                        tint = cs.error,
+                                    )
+                                }
+                                Spacer(Modifier.height(LocalLinkpointDensity.current.sectionSpacing))
+                                Text(
+                                    text = stringResource(R.string.world_lsl_script_editor_load_error_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = cs.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .linkpointHeading(),
+                                )
+                                Spacer(Modifier.height(LocalLinkpointDensity.current.itemSpacing))
+                                Text(
+                                    text = stringResource(
+                                        R.string.world_lsl_script_editor_load_error_body,
+                                        currentLoadError.trimEnd('.'),
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(LocalLinkpointDensity.current.sectionSpacing))
+                                ThemedButton(
+                                    onClick = {
+                                        loadError = null
+                                        statusText = null
+                                        statusIsError = false
+                                        loading = true
+                                        loadAttempt += 1
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("lsl_retry_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = LinkpointIcons.Action.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                    )
+                                    Text(stringResource(R.string.world_lsl_script_editor_retry))
+                                }
+                            }
+                        }
+
+                        else -> {
+                            if (isLslTarget && activeTab == LslEditorTab.PREPROCESSED) {
+                                LslPreprocessedPreviewPane(
+                                    config = preprocConfig,
+                                    result = preprocResult,
+                                    isRunning = preprocRunning,
+                                    lslTransformation = lslTransformation,
+                                )
+                            } else {
+                                val lineNumbersText = remember(lineCount) {
+                                    (1..lineCount).joinToString("\n")
+                                }
+                                val editorCodeStyle = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = LocalLinkpointLook.current.monoFontFamily,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(vScroll)
+                                        .padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
+                                ) {
+                                    Text(
+                                        text = lineNumbersText,
+                                        style = editorCodeStyle.copy(
+                                            fontFeatureSettings = "tnum",
+                                            color = lp.mutedOnSurface,
+                                        ),
+                                        modifier = Modifier
+                                            .width(44.dp)
+                                            .padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(cs.outlineVariant.copy(alpha = 0.4f)),
+                                    )
+                                    val lslSourceCd = stringResource(R.string.world_lsl_source_code_cd)
+                                    val editorBringIntoViewRequester = remember { BringIntoViewRequester() }
+                                    var editorHasFocus by remember { mutableStateOf(false) }
+                                    LaunchedEffect(editorHasFocus, editorValue.selection, textLayoutResult) {
+                                        if (!editorHasFocus) return@LaunchedEffect
+                                        val layout = textLayoutResult
+                                        if (layout != null) {
+                                            val cursorOffset = editorValue.selection.end.coerceIn(0, layout.layoutInput.text.length)
+                                            val cursorRect = layout.getCursorRect(cursorOffset)
+                                            editorBringIntoViewRequester.bringIntoView(cursorRect)
+                                        } else {
+                                            editorBringIntoViewRequester.bringIntoView()
+                                        }
+                                    }
+                                    val editorInteractionSource = remember { MutableInteractionSource() }
+                                    BasicTextField(
+                                        value = editorValue,
+                                        onValueChange = { next ->
+                                            if (!readOnly) {
+                                                applyEditorEdit(next, true)
+                                            } else {
+                                                editorValue = next.copy(text = source)
+                                            }
+                                        },
+                                        readOnly = readOnly,
+                                        interactionSource = editorInteractionSource,
+                                        onTextLayout = { textLayoutResult = it },
+                                        textStyle = editorCodeStyle.copy(
+                                            color = cs.onSurface,
+                                        ),
+                                        cursorBrush = SolidColor(cs.primary),
+                                        visualTransformation = lslTransformation,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .linkpointFocusRing(interactionSource = editorInteractionSource)
+                                            .horizontalScroll(hScroll)
+                                            .bringIntoViewRequester(editorBringIntoViewRequester)
+                                            .onFocusChanged { focusState ->
+                                                editorHasFocus = focusState.hasFocus
+                                                if (focusState.hasFocus) {
+                                                    val _ = scope.launch {
+                                                        val layout = textLayoutResult
+                                                        if (layout != null) {
+                                                            val cursorOffset = editorValue.selection.end
+                                                                .coerceIn(0, layout.layoutInput.text.length)
+                                                            editorBringIntoViewRequester.bringIntoView(
+                                                                layout.getCursorRect(cursorOffset),
+                                                            )
+                                                        } else {
+                                                            editorBringIntoViewRequester.bringIntoView()
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
-                                        .padding(horizontal = 10.dp)
-                                        .worldTextInputFocus(host.worldInput)
-                                        .semantics {
-                                            contentDescription = lslSourceCd
-                                        }
-                                        .testTag("lsl_source_input"),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // IME-docked assistant bars (signature hint + autocomplete) & symbol accessory bar
-            if (canShowEditorTools && !readOnly && activeTab == LslEditorTab.SOURCE) {
-                activeSignatureHint?.let { hint ->
-                    ScriptSignatureHintBar(hint = hint)
-                }
-                if (autocompleteSuggestions.isNotEmpty()) {
-                    ScriptAutocompleteStrip(
-                        suggestions = autocompleteSuggestions,
-                        onSelectSuggestion = { item ->
-                            val applied = ScriptAssistantEngine.applyCompletion(editorValue.text, item)
-                            applyEditorEdit(
-                                TextFieldValue(
-                                    text = applied.text,
-                                    selection = TextRange(applied.cursorOffset),
-                                ),
-                            )
-                        },
-                    )
-                }
-                ScriptSymbolAccessoryBar(
-                    onIndent = { applyEditorEdit(LslScriptEditorLogic.indentSelection(editorValue)) },
-                    onOutdent = { applyEditorEdit(LslScriptEditorLogic.outdentSelection(editorValue)) },
-                    onInsertSymbol = { symbol ->
-                        applyEditorEdit(LslScriptEditorLogic.insertAtCursor(editorValue, symbol))
-                    },
-                )
-            }
-
-            val performSimulatorSave: () -> Unit = {
-                if (dictationState is DictationState.Listening) {
-                    dictationController.cancel()
-                }
-                pendingUploadConfirm = false
-                showLocalLintBanner = false
-                saving = true
-                compileErrors = emptyList()
-                statusText = context.getString(R.string.world_lsl_script_editor_status_compiling)
-                statusIsError = false
-                scope.launch {
-                    try {
-                        val res = if (objectId != null) {
-                            host.session.saveTaskScript(
-                                taskId = objectId,
-                                itemId = itemId,
-                                source = source,
-                                target = scriptTarget,
-                                running = running,
-                                scriptName = scriptName,
-                                preprocess = isLslTarget,
-                                preprocessorConfig = preprocConfig,
-                            )
-                        } else {
-                            host.session.saveAgentScript(
-                                itemId = itemId,
-                                source = source,
-                                target = scriptTarget,
-                                scriptName = scriptName,
-                                preprocess = isLslTarget,
-                                preprocessorConfig = preprocConfig,
-                            )
-                        }
-                        compileErrors = res.errors
-                        if (res.compiled) {
-                            initialSource = source
-                            statusIsError = false
-                            statusText = when {
-                                isTaskScript && res.running ->
-                                    context.getString(R.string.world_lsl_script_editor_status_compiled_running)
-
-                                isTaskScript ->
-                                    context.getString(R.string.world_lsl_script_editor_status_compiled_stopped)
-
-                                else ->
-                                    context.getString(R.string.world_lsl_script_editor_status_compiled_inventory)
-                            }
-                        } else {
-                            statusIsError = true
-                            statusText = context.resources.getQuantityString(
-                                R.plurals.world_lsl_script_editor_status_compile_failed,
-                                res.errors.size,
-                                res.errors.size,
-                            )
-                        }
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (err: Exception) {
-                        statusIsError = true
-                        statusText = if (err is IllegalStateException) {
-                            disconnectedMsg
-                        } else {
-                            err.message?.takeIf { it.isNotBlank() }
-                                ?: context.getString(R.string.world_lsl_script_editor_status_save_failed)
-                        }
-                    } finally {
-                        saving = false
-                    }
-                }
-            }
-
-            val previewDiagnostics = if (isLslTarget && preprocConfig.enabled && activeTab == LslEditorTab.PREPROCESSED) {
-                preprocResult?.diagnostics.orEmpty().map { it.formatForCompilerBanner() }
-            } else {
-                emptyList()
-            }
-            val displayedErrors = if (compileErrors.isNotEmpty()) compileErrors else previewDiagnostics
-            val showingLocalLint = showLocalLintBanner && lintDiagnostics.isNotEmpty() && displayedErrors.isEmpty()
-            if (displayedErrors.isNotEmpty() || !statusText.isNullOrBlank() || showingLocalLint) {
-                val hasErrorStatus = statusIsError || displayedErrors.isNotEmpty() || showingLocalLint
-                ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 180.dp)
-                        .verticalScroll(rememberScrollState())
-                        .background(
-                            if (hasErrorStatus) cs.errorContainer.copy(alpha = 0.4f) else cs.surfaceContainerLow, // guardrail-allow-container-alpha: legacy LSL error banner verified by LslScriptEditorLogicTest
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .then(
-                            if (hasErrorStatus) {
-                                Modifier.linkpointAssertiveAlert()
-                            } else {
-                                Modifier.linkpointPoliteStatus()
-                            },
-                        )
-                        .testTag("lsl_status_banner"),
-                ) {
-                    statusText?.let { status ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (hasErrorStatus) {
-                                Icon(
-                                    imageVector = Icons.Filled.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = cs.error,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                            Text(
-                                text = status,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (hasErrorStatus) cs.error else cs.primary,
-                            )
-                        }
-                    }
-                    if (showingLocalLint) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(
-                                    imageVector = LinkpointIcons.Status.BadgeAlert,
-                                    contentDescription = null,
-                                    tint = cs.error,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = pluralStringResource(
-                                        R.plurals.world_lsl_script_editor_local_lint_banner_title,
-                                        lintDiagnostics.size,
-                                        lintDiagnostics.size,
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = cs.error,
-                                )
-                            }
-                            if (pendingUploadConfirm && !readOnly && isConnected && canSave) {
-                                ThemedButton(
-                                    onClick = performSimulatorSave,
-                                    variant = ThemedButtonVariant.OUTLINED,
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("lsl_upload_anyway_button"),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.world_lsl_script_editor_upload_anyway),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                            .padding(horizontal = LocalLinkpointDensity.current.listSpacing)
+                                            .worldTextInputFocus(host.worldInput)
+                                            .semantics {
+                                                contentDescription = lslSourceCd
+                                            }
+                                            .testTag("lsl_source_input"),
                                     )
                                 }
                             }
                         }
-                        lintDiagnostics.forEachIndexed { index, diag ->
-                            val jumpLabel = stringResource(
-                                R.string.world_lsl_script_editor_jump_to_error_action,
-                                diag.line,
-                                diag.column,
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .audioClickable(
-                                        role = Role.Button,
-                                        onClickLabel = jumpLabel,
-                                    ) {
-                                        activeTab = LslEditorTab.SOURCE
-                                        val offset = LslScriptEditorLogic.lineColToOffset(
-                                            source = source,
-                                            line = diag.line,
-                                            col = diag.column,
-                                        )
-                                        scrollToOffset(offset, offset)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                                    .testTag("lsl_local_lint_row_$index"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-                            ) {
-                                Text(
-                                    text = formatScriptLintDiagnostic(context, diag),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalLinkpointLook.current.monoFontFamily),
-                                    color = cs.error,
-                                    modifier = Modifier.weight(1f),
+                    }
+                }
+
+                // IME-docked assistant bars (signature hint + autocomplete) & symbol accessory bar
+                if (canShowEditorTools && !readOnly && activeTab == LslEditorTab.SOURCE) {
+                    activeSignatureHint?.let { hint ->
+                        ScriptSignatureHintBar(hint = hint)
+                    }
+                    if (autocompleteSuggestions.isNotEmpty()) {
+                        ScriptAutocompleteStrip(
+                            suggestions = autocompleteSuggestions,
+                            onSelectSuggestion = { item ->
+                                val applied = ScriptAssistantEngine.applyCompletion(editorValue.text, item)
+                                applyEditorEdit(
+                                    TextFieldValue(
+                                        text = applied.text,
+                                        selection = TextRange(applied.cursorOffset),
+                                    ),
+                                    false,
                                 )
-                                Icon(
-                                    imageVector = LinkpointIcons.Nav.ChevronRight,
-                                    contentDescription = null,
-                                    tint = cs.error,
-                                    modifier = Modifier.size(16.dp),
+                            },
+                        )
+                    }
+                    ScriptSymbolAccessoryBar(
+                        onIndent = {
+                            cancelActiveDictation()
+                            applyEditorEdit(LslScriptEditorLogic.indentSelection(editorValue), false)
+                        },
+                        onOutdent = {
+                            cancelActiveDictation()
+                            applyEditorEdit(LslScriptEditorLogic.outdentSelection(editorValue), false)
+                        },
+                        onInsertSymbol = { symbol ->
+                            cancelActiveDictation()
+                            applyEditorEdit(LslScriptEditorLogic.insertAtCursor(editorValue, symbol), false)
+                        },
+                    )
+                }
+
+                val performSimulatorSave: () -> Unit = {
+                    cancelActiveDictation()
+                    val sourceToSave = source
+                    pendingUploadConfirm = false
+                    showLocalLintBanner = false
+                    saving = true
+                    compileErrors = emptyList()
+                    compilePreprocessorDiagnostics = emptyList()
+                    statusText = context.getString(R.string.world_lsl_script_editor_status_compiling)
+                    statusIsError = false
+                    scope.launch {
+                        try {
+                            val selectedExperienceId = experienceController.state.effectiveExperienceId
+                            val res = if (objectId != null) {
+                                host.session.saveTaskScript(
+                                    taskId = objectId,
+                                    itemId = itemId,
+                                    source = sourceToSave,
+                                    target = scriptTarget,
+                                    running = running,
+                                    scriptName = scriptName,
+                                    preprocess = isLslTarget,
+                                    preprocessorConfig = preprocConfig,
+                                    experienceId = selectedExperienceId,
+                                )
+                            } else {
+                                host.session.saveAgentScript(
+                                    itemId = itemId,
+                                    source = sourceToSave,
+                                    target = scriptTarget,
+                                    scriptName = scriptName,
+                                    preprocess = isLslTarget,
+                                    preprocessorConfig = preprocConfig,
+                                )
+                            }
+                            compileErrors = res.errors
+                            compilePreprocessorDiagnostics = res.preprocessorDiagnostics
+                            if (res.compiled) {
+                                baselineFingerprint = LslScriptEditorLogic.sourceFingerprint(sourceToSave)
+                                if (objectId != null && experienceController.state.capabilitiesAvailable) {
+                                    experienceController.onMarkSaved(selectedExperienceId)
+                                }
+                                statusIsError = false
+                                statusText = when {
+                                    isTaskScript && res.running ->
+                                        context.getString(R.string.world_lsl_script_editor_status_compiled_running)
+
+                                    isTaskScript ->
+                                        context.getString(R.string.world_lsl_script_editor_status_compiled_stopped)
+
+                                    else ->
+                                        context.getString(R.string.world_lsl_script_editor_status_compiled_inventory)
+                                }
+                            } else {
+                                statusIsError = true
+                                val errorCount = if (res.preprocessorDiagnostics.isNotEmpty()) {
+                                    res.preprocessorDiagnostics.size
+                                } else {
+                                    res.errors.size
+                                }
+                                statusText = context.resources.getQuantityString(
+                                    R.plurals.world_lsl_script_editor_status_compile_failed,
+                                    errorCount,
+                                    errorCount,
+                                )
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (err: Exception) {
+                            statusIsError = true
+                            statusText = if (err is IllegalStateException) {
+                                disconnectedMsg
+                            } else {
+                                err.message?.takeIf { it.isNotBlank() }
+                                    ?: context.getString(R.string.world_lsl_script_editor_status_save_failed)
+                            }
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }
+
+                val formattedCompileErrors = if (compilePreprocessorDiagnostics.isNotEmpty()) {
+                    compilePreprocessorDiagnostics.map { formatLslPreprocessorDiagnostic(context, it) }
+                } else {
+                    compileErrors
+                }
+                val previewDiagnostics = if (isLslTarget && preprocConfig.enabled && activeTab == LslEditorTab.PREPROCESSED) {
+                    preprocResult?.diagnostics.orEmpty().map { formatLslPreprocessorDiagnostic(context, it) }
+                } else {
+                    emptyList()
+                }
+                val displayedErrors = if (formattedCompileErrors.isNotEmpty()) formattedCompileErrors else previewDiagnostics
+                val showingLocalLint = showLocalLintBanner && lintDiagnostics.isNotEmpty() && displayedErrors.isEmpty()
+                if (displayedErrors.isNotEmpty() || !statusText.isNullOrBlank() || showingLocalLint) {
+                    val hasErrorStatus = statusIsError || displayedErrors.isNotEmpty() || showingLocalLint
+                    ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .background(
+                                if (hasErrorStatus) cs.errorContainer.copy(alpha = 0.4f) else cs.surfaceContainerLow, // guardrail-allow-container-alpha: legacy LSL error banner verified by LslScriptEditorLogicTest
+                            )
+                            .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = 6.dp)
+                            .then(
+                                if (hasErrorStatus) {
+                                    Modifier.linkpointAssertiveAlert()
+                                } else {
+                                    Modifier.linkpointPoliteStatus()
+                                },
+                            )
+                            .testTag("lsl_status_banner"),
+                    ) {
+                        statusText?.let { status ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (hasErrorStatus) {
+                                    Icon(
+                                        imageVector = LinkpointIcons.Status.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = cs.error,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Text(
+                                    text = status,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (hasErrorStatus) cs.error else cs.primary,
                                 )
                             }
                         }
-                    }
-                    displayedErrors.forEachIndexed { index, err ->
-                        val parsedLocation = remember(err) {
-                            LslScriptEditorLogic.parseCompileErrorLocation(err)
-                        }
-                        if (parsedLocation != null) {
-                            val jumpLabel = stringResource(
-                                R.string.world_lsl_script_editor_jump_to_error_action,
-                                parsedLocation.line,
-                                parsedLocation.col,
-                            )
+                        if (showingLocalLint) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .audioClickable(
-                                        role = Role.Button,
-                                        onClickLabel = jumpLabel,
-                                    ) {
-                                        activeTab = LslEditorTab.SOURCE
-                                        val offset = LslScriptEditorLogic.lineColToOffset(
-                                            source = source,
-                                            line = parsedLocation.line,
-                                            col = parsedLocation.col,
-                                        )
-                                        scrollToOffset(offset, offset)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                                    .testTag("lsl_compile_error_row_$index"),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                             ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = LinkpointIcons.Status.BadgeAlert,
+                                        contentDescription = null,
+                                        tint = cs.error,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = pluralStringResource(
+                                            R.plurals.world_lsl_script_editor_local_lint_banner_title,
+                                            lintDiagnostics.size,
+                                            lintDiagnostics.size,
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = cs.error,
+                                    )
+                                }
+                                if (pendingUploadConfirm && !readOnly && isConnected && canSave) {
+                                    ThemedButton(
+                                        onClick = performSimulatorSave,
+                                        variant = ThemedButtonVariant.OUTLINED,
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("lsl_upload_anyway_button"),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.world_lsl_script_editor_upload_anyway),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            lintDiagnostics.forEachIndexed { index, diag ->
+                                val jumpLabel = stringResource(
+                                    R.string.world_lsl_script_editor_jump_to_error_action,
+                                    diag.line,
+                                    diag.column,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .audioClickable(
+                                            role = Role.Button,
+                                            onClickLabel = jumpLabel,
+                                        ) {
+                                            activeTab = LslEditorTab.SOURCE
+                                            val offset = LslScriptEditorLogic.lineColToOffset(
+                                                source = source,
+                                                line = diag.line,
+                                                col = diag.column,
+                                            )
+                                            scrollToOffset(offset, offset)
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                                        .testTag("lsl_local_lint_row_$index"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                                ) {
+                                    Text(
+                                        text = formatScriptLintDiagnostic(context, diag),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalLinkpointLook.current.monoFontFamily),
+                                        color = cs.error,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = LinkpointIcons.Nav.ChevronRight,
+                                        contentDescription = null,
+                                        tint = cs.error,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                        displayedErrors.forEachIndexed { index, err ->
+                            val parsedLocation = remember(err) {
+                                LslScriptEditorLogic.parseCompileErrorLocation(err)
+                            }
+                            if (parsedLocation != null) {
+                                val jumpLabel = stringResource(
+                                    R.string.world_lsl_script_editor_jump_to_error_action,
+                                    parsedLocation.line,
+                                    parsedLocation.col,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .audioClickable(
+                                            role = Role.Button,
+                                            onClickLabel = jumpLabel,
+                                        ) {
+                                            activeTab = LslEditorTab.SOURCE
+                                            val offset = LslScriptEditorLogic.lineColToOffset(
+                                                source = source,
+                                                line = parsedLocation.line,
+                                                col = parsedLocation.col,
+                                            )
+                                            scrollToOffset(offset, offset)
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                                        .testTag("lsl_compile_error_row_$index"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                                ) {
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalLinkpointLook.current.monoFontFamily),
+                                        color = cs.error,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = LinkpointIcons.Nav.Forward,
+                                        contentDescription = null,
+                                        tint = cs.error,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
                                 Text(
                                     text = err,
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalLinkpointLook.current.monoFontFamily),
                                     color = cs.error,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                    contentDescription = null,
-                                    tint = cs.error,
-                                    modifier = Modifier.size(16.dp),
                                 )
                             }
-                        } else {
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalLinkpointLook.current.monoFontFamily),
-                                color = cs.error,
-                            )
                         }
                     }
                 }
-            }
 
-            ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
-            ThemedFlowActionRow(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing, Alignment.End),
-            ) {
-                if (objectId != null) {
-                    ThemedButton(
-                        enabled = isConnected && canControlScript,
-                        onClick = {
-                            if (!canControlScript) return@ThemedButton
-                            try {
-                                if (runConnectedSessionAction(
-                                        session = host.session,
-                                        disconnectedMessage = disconnectedMsg,
-                                        onDisconnected = {
-                                            statusText = it
-                                            statusIsError = true
-                                        },
+                ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
+                ThemedFlowActionRow(
+                    modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing, Alignment.End),
+                ) {
+                    if (objectId != null) {
+                        ThemedButton(
+                            enabled = isConnected && canControlScript,
+                            onClick = {
+                                if (!canControlScript) return@ThemedButton
+                                try {
+                                    if (runConnectedSessionAction(
+                                            session = host.session,
+                                            disconnectedMessage = disconnectedMsg,
+                                            onDisconnected = {
+                                                statusText = it
+                                                statusIsError = true
+                                            },
+                                        ) {
+                                            host.session.resetScript(objectId, itemId)
+                                        }
                                     ) {
-                                        host.session.resetScript(objectId, itemId)
+                                        statusText = context.getString(R.string.world_lsl_script_editor_status_reset_sent)
+                                        statusIsError = false
                                     }
-                                ) {
-                                    statusText = context.getString(R.string.world_lsl_script_editor_status_reset_sent)
-                                    statusIsError = false
+                                } catch (e: IllegalArgumentException) {
+                                    statusText = e.message?.takeIf { it.isNotBlank() }
+                                        ?: context.getString(R.string.world_build_studio_features_read_only)
+                                    statusIsError = true
                                 }
-                            } catch (e: IllegalArgumentException) {
-                                statusText = e.message?.takeIf { it.isNotBlank() }
-                                    ?: context.getString(R.string.world_build_studio_features_read_only)
-                                statusIsError = true
-                            }
-                        },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("lsl_reset_button"),
-                        variant = ThemedButtonVariant.OUTLINED,
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                        Text(stringResource(R.string.world_lsl_script_editor_reset))
-                    }
-                }
-                if (readOnly) {
-                    ThemedButton(
-                        onClick = requestDismiss,
-                        variant = ThemedButtonVariant.TEXT,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text(stringResource(R.string.world_lsl_script_editor_close))
-                    }
-                } else {
-                    ThemedButton(
-                        enabled = isConnected && canSave,
-                        onClick = {
-                            if (!host.session.isConnected()) {
-                                statusText = disconnectedMsg
-                                statusIsError = true
-                                return@ThemedButton
-                            }
-                            val currentDiagnostics = ScriptOfflineLinter.lint(source, scriptTarget.language)
-                            lintDiagnostics = currentDiagnostics
-                            if (currentDiagnostics.any { it.severity == ScriptLintSeverity.ERROR }) {
-                                compileErrors = emptyList()
-                                statusText = null
-                                statusIsError = false
-                                showLocalLintBanner = true
-                                pendingUploadConfirm = true
-                                return@ThemedButton
-                            }
-                            performSimulatorSave()
-                        },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("lsl_save_compile_button"),
-                    ) {
-                        Icon(LinkpointIcons.Action.Save, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
-                        Text(
-                            if (saving) {
-                                stringResource(R.string.world_lsl_script_editor_saving)
-                            } else {
-                                stringResource(R.string.world_lsl_script_editor_save_compile)
                             },
-                        )
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("lsl_reset_button"),
+                            variant = ThemedButtonVariant.OUTLINED,
+                        ) {
+                            Icon(LinkpointIcons.Action.Refresh, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                            Text(stringResource(R.string.world_lsl_script_editor_reset))
+                        }
+                    }
+                    if (readOnly) {
+                        ThemedButton(
+                            onClick = requestDismiss,
+                            variant = ThemedButtonVariant.TEXT,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.world_lsl_script_editor_close))
+                        }
+                    } else {
+                        ThemedButton(
+                            enabled = isConnected && canSave,
+                            onClick = {
+                                if (!host.session.isConnected()) {
+                                    statusText = disconnectedMsg
+                                    statusIsError = true
+                                    return@ThemedButton
+                                }
+                                cancelActiveDictation()
+                                val currentDiagnostics = ScriptOfflineLinter.lint(source, scriptTarget.language)
+                                lintDiagnostics = currentDiagnostics
+                                if (currentDiagnostics.any { it.severity == ScriptLintSeverity.ERROR }) {
+                                    compileErrors = emptyList()
+                                    compilePreprocessorDiagnostics = emptyList()
+                                    statusText = null
+                                    statusIsError = false
+                                    showLocalLintBanner = true
+                                    pendingUploadConfirm = true
+                                    return@ThemedButton
+                                }
+                                performSimulatorSave()
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("lsl_save_compile_button"),
+                        ) {
+                            Icon(LinkpointIcons.Action.Save, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
+                            Text(
+                                if (saving) {
+                                    stringResource(R.string.world_lsl_script_editor_saving)
+                                } else {
+                                    stringResource(R.string.world_lsl_script_editor_save_compile)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -2345,6 +2800,7 @@ private fun LslScriptEditorDialogContent(
             dismissLabel = stringResource(R.string.world_lsl_script_editor_discard_keep),
             onConfirm = {
                 showDiscardConfirm = false
+                host.scriptEditorDrafts.remove(itemId)
                 onDismiss()
             },
             onDismiss = { showDiscardConfirm = false },
@@ -2368,86 +2824,13 @@ private fun LslScriptEditorDialogContent(
             dismissTestTag = "lsl_file_overwrite_cancel",
         )
     }
-}
 
-@Composable
-private fun ScriptTargetSelectorChip(
-    scriptTarget: ScriptTarget,
-    vmLabel: String,
-    supportsSlua: Boolean,
-    onSelectTarget: (ScriptTarget) -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    var expanded by remember { mutableStateOf(false) }
-    val targetSelectorCd = stringResource(R.string.world_lsl_script_editor_target_selector_cd, vmLabel)
-    Box {
-        ThemedChip(
-            selected = scriptTarget == ScriptTarget.SLUA || scriptTarget == ScriptTarget.MONO,
-            onClick = { expanded = true },
-            label = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
-                ) {
-                    Text(vmLabel)
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDropDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            },
-            modifier = Modifier
-                .semantics { contentDescription = targetSelectorCd }
-                .testTag("lsl_target_selector"),
-        )
-        ThemedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.testTag("lsl_target_menu"),
-        ) {
-            ThemedDropdownMenuItem(
-                text = { Text(stringResource(R.string.world_lsl_script_editor_target_mono)) },
-                onClick = {
-                    expanded = false
-                    onSelectTarget(ScriptTarget.MONO)
-                },
-                selected = scriptTarget == ScriptTarget.MONO,
-                modifier = Modifier.testTag("lsl_target_mono"),
-            )
-            ThemedDropdownMenuItem(
-                text = { Text(stringResource(R.string.world_lsl_script_editor_target_lsl2)) },
-                onClick = {
-                    expanded = false
-                    onSelectTarget(ScriptTarget.LSL2)
-                },
-                selected = scriptTarget == ScriptTarget.LSL2,
-                modifier = Modifier.testTag("lsl_target_lsl2"),
-            )
-            ThemedDropdownMenuItem(
-                text = {
-                    Column {
-                        Text(stringResource(R.string.world_lsl_script_editor_target_slua))
-                        if (!supportsSlua) {
-                            Text(
-                                text = stringResource(R.string.world_lsl_script_editor_slua_unavailable),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant,
-                                modifier = Modifier.testTag("lsl_target_slua_unavailable"),
-                            )
-                        }
-                    }
-                },
-                enabled = supportsSlua,
-                selected = scriptTarget == ScriptTarget.SLUA,
-                onClick = {
-                    expanded = false
-                    onSelectTarget(ScriptTarget.SLUA)
-                },
-                modifier = Modifier.testTag("lsl_target_slua"),
-            )
-        }
-    }
+    LslExperienceProfileSheet(
+        host = host,
+        experienceId = experienceController.profileExperienceId,
+        state = experienceController.state,
+        onDismiss = experienceController.onDismissProfile,
+    )
 }
 
 @Composable
@@ -2478,7 +2861,7 @@ private fun LslSearchAndReplaceToolbar(
         modifier = Modifier
             .fillMaxWidth()
             .background(cs.surfaceContainerLow)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = 6.dp)
             .testTag("lsl_search_toolbar"),
     ) {
         val fontScale = currentEffectiveFontScale()
@@ -2550,7 +2933,7 @@ private fun LslSearchAndReplaceToolbar(
                     enabled = goToLineInput.isNotBlank(),
                     onClick = onGoToLine,
                     variant = ThemedButtonVariant.OUTLINED,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    contentPadding = LocalLinkpointDensity.current.menuItemContentPadding,
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("lsl_goto_line_button"),
@@ -2751,7 +3134,7 @@ private fun LslReplaceSection(
             enabled = hasMatches,
             onClick = onReplaceCurrent,
             variant = ThemedButtonVariant.OUTLINED,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
             modifier = Modifier
                 .defaultMinSize(minHeight = 48.dp)
                 .testTag("lsl_replace_button"),
@@ -2762,7 +3145,7 @@ private fun LslReplaceSection(
             enabled = hasMatches,
             onClick = onReplaceAll,
             variant = ThemedButtonVariant.TONAL,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
             modifier = Modifier
                 .defaultMinSize(minHeight = 48.dp)
                 .testTag("lsl_replace_all_button"),
@@ -2839,7 +3222,7 @@ internal fun ScriptEditorToolbar(
         modifier = Modifier
             .fillMaxWidth()
             .background(cs.surfaceContainerLow)
-            .padding(start = 12.dp, end = 4.dp),
+            .padding(start = LocalLinkpointDensity.current.screenPadding, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
     ) {
@@ -3070,7 +3453,7 @@ private fun ScriptSymbolAccessoryBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(cs.surfaceContainerLow)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 4.dp)
             .testTag("lsl_symbol_bar"),
         horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
         verticalAlignment = Alignment.CenterVertically,
@@ -3114,7 +3497,7 @@ private fun SymbolAccessoryKey(
     ThemedSurface(
         containerColor = cs.surfaceContainerHigh,
         shape = MaterialTheme.shapes.small,
-        border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant.copy(alpha = 0.6f)),
+        border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant),
         useDefaultBorder = false,
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -3129,7 +3512,7 @@ private fun SymbolAccessoryKey(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = 6.dp),
         ) {
             Text(
                 text = label,
@@ -3764,8 +4147,9 @@ internal fun formatScriptLintDiagnostic(
             )
 
         is ScriptLintReason.WrongArgCount ->
-            context.getString(
-                R.string.world_lsl_script_editor_lint_wrong_arg_count,
+            context.resources.getQuantityString(
+                R.plurals.world_lsl_script_editor_lint_wrong_arg_count,
+                reason.expectedArgs,
                 reason.functionName,
                 reason.expectedArgs,
                 reason.actualArgs,
@@ -3795,4 +4179,176 @@ internal fun formatScriptLintDiagnostic(
             )
     }
     return "(${diagnostic.line}, ${diagnostic.column}) : $severityTag : $message"
+}
+
+internal fun formatLslPreprocessorDiagnostic(
+    context: Context,
+    diagnostic: LslPreprocessorDiagnostic,
+): String {
+    val prefix = when (diagnostic.severity) {
+        LslPreprocessorDiagnosticSeverity.ERROR ->
+            context.getString(R.string.world_lsl_preproc_severity_error)
+
+        LslPreprocessorDiagnosticSeverity.WARNING ->
+            context.getString(R.string.world_lsl_preproc_severity_warning)
+    }
+    val arg0 = diagnostic.args.getOrNull(0).orEmpty()
+    val arg1 = diagnostic.args.getOrNull(1).orEmpty()
+    val arg2 = diagnostic.args.getOrNull(2).orEmpty()
+    val message = when (diagnostic.code) {
+        LslPreprocessorDiagnosticCode.UNTERMINATED_CONDITIONAL ->
+            context.getString(R.string.world_lsl_preproc_diag_unterminated_conditional)
+
+        LslPreprocessorDiagnosticCode.EXPECTED_MACRO_NAME_AFTER_IFDEF ->
+            context.getString(R.string.world_lsl_preproc_diag_expected_macro_name_after_ifdef)
+
+        LslPreprocessorDiagnosticCode.EXPECTED_MACRO_NAME_AFTER_IFNDEF ->
+            context.getString(R.string.world_lsl_preproc_diag_expected_macro_name_after_ifndef)
+
+        LslPreprocessorDiagnosticCode.UNEXPECTED_ELIF ->
+            context.getString(R.string.world_lsl_preproc_diag_unexpected_elif)
+
+        LslPreprocessorDiagnosticCode.ELIF_AFTER_ELSE ->
+            context.getString(R.string.world_lsl_preproc_diag_elif_after_else)
+
+        LslPreprocessorDiagnosticCode.UNEXPECTED_ELSE ->
+            context.getString(R.string.world_lsl_preproc_diag_unexpected_else)
+
+        LslPreprocessorDiagnosticCode.DUPLICATE_ELSE ->
+            context.getString(R.string.world_lsl_preproc_diag_duplicate_else)
+
+        LslPreprocessorDiagnosticCode.UNEXPECTED_ENDIF ->
+            context.getString(R.string.world_lsl_preproc_diag_unexpected_endif)
+
+        LslPreprocessorDiagnosticCode.EXPECTED_MACRO_NAME_AFTER_UNDEF ->
+            context.getString(R.string.world_lsl_preproc_diag_expected_macro_name_after_undef)
+
+        LslPreprocessorDiagnosticCode.WARNING_DIRECTIVE ->
+            arg0.ifEmpty { context.getString(R.string.world_lsl_preproc_diag_warning_directive_empty) }
+
+        LslPreprocessorDiagnosticCode.ERROR_DIRECTIVE ->
+            arg0.ifEmpty { context.getString(R.string.world_lsl_preproc_diag_error_directive_empty) }
+
+        LslPreprocessorDiagnosticCode.UNKNOWN_DIRECTIVE ->
+            context.getString(R.string.world_lsl_preproc_diag_unknown_directive, arg0)
+
+        LslPreprocessorDiagnosticCode.INVALID_DEFINE_DIRECTIVE ->
+            context.getString(R.string.world_lsl_preproc_diag_invalid_define_directive)
+
+        LslPreprocessorDiagnosticCode.UNTERMINATED_MACRO_PARAM_LIST ->
+            context.getString(R.string.world_lsl_preproc_diag_unterminated_macro_param_list, arg0)
+
+        LslPreprocessorDiagnosticCode.INVALID_MACRO_PARAM ->
+            context.getString(R.string.world_lsl_preproc_diag_invalid_macro_param, arg0)
+
+        LslPreprocessorDiagnosticCode.INVALID_INCLUDE_SYNTAX ->
+            context.getString(R.string.world_lsl_preproc_diag_invalid_include_syntax)
+
+        LslPreprocessorDiagnosticCode.CIRCULAR_INCLUDE ->
+            context.getString(R.string.world_lsl_preproc_diag_circular_include, arg0)
+
+        LslPreprocessorDiagnosticCode.MAX_INCLUDE_DEPTH_EXCEEDED ->
+            context.getString(
+                R.string.world_lsl_preproc_diag_max_include_depth_exceeded,
+                arg0.toIntOrNull() ?: 0,
+                arg1,
+            )
+
+        LslPreprocessorDiagnosticCode.INCLUDE_NOT_FOUND ->
+            context.getString(R.string.world_lsl_preproc_diag_include_not_found, arg0)
+
+        LslPreprocessorDiagnosticCode.INCLUDE_NOT_FOUND_WITH_LOCATIONS ->
+            context.getString(
+                R.string.world_lsl_preproc_diag_include_not_found_with_locations,
+                arg0,
+                arg1,
+            )
+
+        LslPreprocessorDiagnosticCode.INCLUDE_LOAD_FAILED ->
+            context.getString(
+                R.string.world_lsl_preproc_diag_include_load_failed,
+                arg0,
+                arg1,
+            )
+
+        LslPreprocessorDiagnosticCode.MACRO_ARG_COUNT_MISMATCH -> {
+            val expectedCount = arg1.toIntOrNull() ?: 0
+            val actualCount = arg2.toIntOrNull() ?: 0
+            context.resources.getQuantityString(
+                R.plurals.world_lsl_preproc_diag_macro_arg_count_mismatch,
+                expectedCount,
+                arg0,
+                expectedCount,
+                actualCount,
+            )
+        }
+
+        LslPreprocessorDiagnosticCode.EMPTY_IF_EXPRESSION ->
+            context.getString(R.string.world_lsl_preproc_diag_empty_if_expression)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_UNEXPECTED_TOKEN ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_unexpected_token, arg0)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_EXPECTED_TERNARY_COLON ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_expected_ternary_colon)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_DIVISION_BY_ZERO ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_division_by_zero)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_MODULO_BY_ZERO ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_modulo_by_zero)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_MISSING_CLOSING_PAREN ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_missing_closing_paren)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_INVALID_HEX_LITERAL ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_invalid_hex_literal, arg0)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_INVALID_INT_LITERAL ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_invalid_int_literal, arg0)
+
+        LslPreprocessorDiagnosticCode.IF_EXPR_EXPECTED_EXPRESSION ->
+            context.getString(R.string.world_lsl_preproc_diag_if_expr_expected_expression)
+
+        LslPreprocessorDiagnosticCode.EXPANSION_CHAR_BUDGET_EXCEEDED ->
+            context.getString(
+                R.string.world_lsl_preproc_diag_expansion_char_budget_exceeded,
+                arg0.toLongOrNull() ?: 0L,
+            )
+
+        LslPreprocessorDiagnosticCode.MAX_MACRO_EXPANSIONS_EXCEEDED ->
+            context.getString(
+                R.string.world_lsl_preproc_diag_max_macro_expansions_exceeded,
+                arg0.toIntOrNull() ?: 0,
+                arg1,
+            )
+
+        LslPreprocessorDiagnosticCode.MAX_INCLUDE_EXPANSIONS_EXCEEDED ->
+            context.getString(
+                R.string.world_lsl_preproc_diag_max_include_expansions_exceeded,
+                arg0.toIntOrNull() ?: 0,
+                arg1,
+            )
+
+        LslPreprocessorDiagnosticCode.SWITCH_UNTERMINATED_EXPRESSION ->
+            context.getString(R.string.world_lsl_preproc_diag_switch_unterminated_expression)
+
+        LslPreprocessorDiagnosticCode.SWITCH_EXPECTED_OPEN_BRACE ->
+            context.getString(R.string.world_lsl_preproc_diag_switch_expected_open_brace, arg0)
+
+        LslPreprocessorDiagnosticCode.SWITCH_UNTERMINATED_BLOCK ->
+            context.getString(R.string.world_lsl_preproc_diag_switch_unterminated_block)
+
+        LslPreprocessorDiagnosticCode.SWITCH_DUPLICATE_DEFAULT ->
+            context.getString(R.string.world_lsl_preproc_diag_switch_duplicate_default, arg0)
+
+        LslPreprocessorDiagnosticCode.OUTPUT_SIZE_LIMIT_EXCEEDED -> {
+            val count = arg0.toIntOrNull() ?: 0
+            val limit = arg1.toIntOrNull() ?: 0
+            context.resources.getQuantityString(R.plurals.world_lsl_preproc_diag_output_size_limit_exceeded, count, count, limit)
+        }
+    }
+    val fileSuffix = diagnostic.file?.takeIf(String::isNotBlank)?.let { " [$it]" }.orEmpty()
+    val line = diagnostic.line
+    return if (line != null && line > 0) "($line, ${(diagnostic.col ?: 1).coerceAtLeast(1)}) : $prefix$fileSuffix: $message" else "$prefix$fileSuffix: $message"
 }

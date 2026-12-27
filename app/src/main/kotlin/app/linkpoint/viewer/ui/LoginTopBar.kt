@@ -3,6 +3,7 @@ package app.linkpoint.viewer.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -44,6 +45,8 @@ internal fun LoginTopBar(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val audioSettings by host.audioSettings.collectAsStateWithLifecycle()
+    val proxyConfig by host.proxyConfig.collectAsStateWithLifecycle()
+    var showProxySheet by rememberSaveable { mutableStateOf(false) }
     val topBarModifier = Modifier
         .widthIn(max = maxWidth)
         .fillMaxWidth()
@@ -117,7 +120,7 @@ internal fun LoginTopBar(
             onClick = onOpenAppearance,
             contentPadding = LocalLinkpointLook.current.densityTokens.cardContentPadding,
             modifier = btnMod
-                .defaultMinSize(minHeight = 48.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .testTag("login_appearance_button"),
             variant = ThemedButtonVariant.OUTLINED,
         ) {
@@ -129,6 +132,35 @@ internal fun LoginTopBar(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    val proxyButton: @Composable () -> Unit = {
+        ThemedButton(
+            onClick = { showProxySheet = true },
+            variant = if (proxyConfig.isAnyProxyEnabled) {
+                ThemedButtonVariant.TONAL
+            } else {
+                ThemedButtonVariant.OUTLINED
+            },
+            contentPadding = LocalLinkpointLook.current.densityTokens.cardContentPadding,
+            modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("login_proxy_button"),
+        ) {
+            Icon(
+                imageVector = LinkpointIcons.World.GridNetwork,
+                contentDescription = null,
+                tint = if (proxyConfig.isAnyProxyEnabled) cs.primary else cs.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.shell_login_proxy),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
     }
@@ -152,7 +184,9 @@ internal fun LoginTopBar(
             )
         }
     }
-    if (wrapTopBar) {
+    // Six chips need ~640dp single-row; below that the weighted
+    // appearance chip collapses under the 48dp touch minimum.
+    if (wrapTopBar || maxWidth < LOGIN_TOP_BAR_SINGLE_ROW_MIN_WIDTH) {
         FlowRow(
             modifier = topBarModifier,
             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing, Alignment.End),
@@ -162,6 +196,7 @@ internal fun LoginTopBar(
             languageButton()
             soundButton()
             appearanceButton(Modifier)
+            proxyButton()
             settingsButton()
         }
     } else {
@@ -174,7 +209,14 @@ internal fun LoginTopBar(
             languageButton()
             soundButton()
             appearanceButton(Modifier.weight(1f, fill = false))
+            proxyButton()
             settingsButton()
         }
+    }
+    if (showProxySheet) {
+        ProxySettingsSheet(
+            host = host,
+            onDismiss = { showProxySheet = false },
+        )
     }
 }

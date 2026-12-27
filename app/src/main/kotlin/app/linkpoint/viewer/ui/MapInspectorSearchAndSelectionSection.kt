@@ -6,8 +6,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,14 +22,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.linkpoint.core.net.MapBlockInfo
+import app.linkpoint.core.tools.LocalCoordinates
 import app.linkpoint.core.tools.MapTiles
 import app.linkpoint.core.tools.SlurlDestination
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
-import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.theme.themedSubtleContainerTint
 import app.linkpoint.viewer.ui.components.AdaptiveCoordinateInputGroup
 import app.linkpoint.viewer.ui.components.RegionHealthBadge
 import app.linkpoint.viewer.ui.components.SkeletonCardList
@@ -42,6 +42,7 @@ import app.linkpoint.viewer.ui.components.ThemedInlineStatusText
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.ThemedTextField
+import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.audioSelectable
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.CoroutineScope
@@ -65,12 +66,55 @@ internal fun MapInspectorSearchAndSelectionSection(
     resolvedY: Float,
     resolvedZ: Float,
     showInlineSearchResults: Boolean = true,
+    parsedLocalCoordinates: LocalCoordinates? = null,
+    coordinateJumpRegionName: String? = null,
+    isSelectedRegionTarget: Boolean = false,
+    onJumpToCoordinates: (LocalCoordinates) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     with(uiState) {
         // Live Region Search Results (Find)
         if (!showInlineSearchResults) {
             // Compact portrait renders live search results in WorldMapFloatingSearchResultsOverlay.
+        } else if (parsedLocalCoordinates != null || searchResults.isNotEmpty()) {
+            ThemedSurface(
+                role = ThemedSurfaceRole.CARD,
+                shape = MaterialTheme.shapes.small,
+                containerColor = cs.surfaceContainer,
+                borderColor = cs.outlineVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("map_search_results_list"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 196.dp)
+                        .verticalScroll(rememberScrollState())
+                        .selectableGroup(),
+                ) {
+                    if (parsedLocalCoordinates != null) {
+                        MapCoordinateJumpSuggestionRow(
+                            coordinates = parsedLocalCoordinates,
+                            regionName = coordinateJumpRegionName,
+                            isSelectedRegion = isSelectedRegionTarget,
+                            showDivider = searchResults.isNotEmpty(),
+                            onClick = { onJumpToCoordinates(parsedLocalCoordinates) },
+                        )
+                    }
+                    searchResults.forEachIndexed { idx, block ->
+                        val isSelected = sel != null && sel.gridX == block.x && sel.gridY == block.y
+                        MapSearchResultRow(
+                            block = block,
+                            isSelected = isSelected,
+                            minHeight = 52.dp,
+                            trailingSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                            showDivider = idx < searchResults.lastIndex,
+                            onClick = { selectSearchResult(block, null) },
+                        )
+                    }
+                }
+            }
         } else if (isSearching) {
             Column(
                 modifier = Modifier
@@ -97,36 +141,6 @@ internal fun MapInspectorSearchAndSelectionSection(
                 liveRegionMode = LiveRegionMode.Assertive,
                 modifier = Modifier.testTag("map_search_error"),
             )
-        } else if (searchResults.isNotEmpty()) {
-            ThemedSurface(
-                role = ThemedSurfaceRole.CARD,
-                shape = MaterialTheme.shapes.small,
-                containerColor = cs.surfaceContainer,
-                borderColor = cs.outlineVariant.copy(alpha = 0.6f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("map_search_results_list"),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 196.dp)
-                        .verticalScroll(rememberScrollState())
-                        .selectableGroup(),
-                ) {
-                    searchResults.forEachIndexed { idx, block ->
-                        val isSelected = sel != null && sel.gridX == block.x && sel.gridY == block.y
-                        MapSearchResultRow(
-                            block = block,
-                            isSelected = isSelected,
-                            minHeight = 52.dp,
-                            trailingSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
-                            showDivider = idx < searchResults.lastIndex,
-                            onClick = { selectSearchResult(block, null) },
-                        )
-                    }
-                }
-            }
         } else if (lastSearchQuery != null) {
             Text(
                 text = stringResource(R.string.world_map_no_regions_found, lastSearchQuery!!),
@@ -285,6 +299,80 @@ internal fun MapInspectorSearchAndSelectionSection(
 }
 
 @Composable
+internal fun MapCoordinateJumpSuggestionRow(
+    coordinates: LocalCoordinates,
+    regionName: String?,
+    isSelectedRegion: Boolean,
+    showDivider: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val resolvedRegion = regionName?.takeIf { it.isNotBlank() } ?: "—"
+    val subtitle = if (isSelectedRegion) {
+        stringResource(R.string.world_map_jump_to_coordinates_selected_region, resolvedRegion)
+    } else {
+        stringResource(R.string.world_map_jump_to_coordinates_current_region, resolvedRegion)
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .background(cs.themedSubtleContainerTint(ContainerTone.PRIMARY))
+            .audioClickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = look.densityTokens.screenPadding, vertical = look.densityTokens.rowVerticalPadding)
+            .testTag("map_coord_jump_suggestion"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
+    ) {
+        ThemedSurface(
+            role = ThemedSurfaceRole.BADGE,
+            shape = look.chipShape,
+            containerColor = cs.themedSubtleContainerTint(ContainerTone.PRIMARY),
+            modifier = Modifier.size(36.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = LinkpointIcons.World.TargetCrosshair,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp), // guardrail-allow-literal-spacing: tight micro-gap between suggestion title and region subtitle
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.world_map_jump_to_coordinates,
+                    coordinates.x,
+                    coordinates.y,
+                    coordinates.z,
+                ),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    if (showDivider) {
+        ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
+    }
+}
+
+@Composable
 internal fun MapSearchResultRow(
     block: MapBlockInfo,
     isSelected: Boolean,
@@ -299,14 +387,14 @@ internal fun MapSearchResultRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = minHeight)
             .background(
-                if (isSelected) cs.subtleContainerTint(ContainerTone.PRIMARY, alpha = 0.16f) else Color.Transparent,
+                if (isSelected) cs.themedSubtleContainerTint(ContainerTone.PRIMARY, alpha = 0.16f) else Color.Transparent,
             )
             .audioSelectable(
                 selected = isSelected,
                 role = Role.RadioButton,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
             .testTag("map_search_result_${block.x}_${block.y}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -341,7 +429,7 @@ internal fun MapSearchResultRow(
             )
             if (isSelected) {
                 Icon(
-                    imageVector = Icons.Filled.CheckCircle,
+                    imageVector = LinkpointIcons.Status.CheckCircle,
                     contentDescription = stringResource(R.string.world_map_selected_region_cd),
                     tint = cs.primary,
                     modifier = Modifier.size(20.dp),

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Compare
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,16 +76,20 @@ import app.linkpoint.viewer.setCinematicLookBypass
 import app.linkpoint.viewer.setCinematicLookSplitRatio
 import app.linkpoint.viewer.setCinematicLookSplitWipeEnabled
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.hudOverlayBorderColor
+import app.linkpoint.viewer.theme.hudOverlaySurface
 import app.linkpoint.viewer.ui.components.LinkpointUiAudio
 import app.linkpoint.viewer.ui.components.SliderHapticTracker
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedSurface
+import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.UiInteractionSound
 import app.linkpoint.viewer.ui.components.linkpointDpadCapture
 import app.linkpoint.viewer.ui.components.linkpointFocusable
+import app.linkpoint.viewer.ui.components.rememberThemedControlStateTokens
 import app.linkpoint.viewer.ui.components.rememberUiAudioPerformer
 import app.linkpoint.viewer.world.DisplayPowerTelemetry
 import app.linkpoint.viewer.world.FilamentBackendApi
@@ -182,7 +185,7 @@ internal fun PhototoolsLookCompareBar(
             )
             ThemedHudChip(
                 label = stringResource(R.string.world_phototools_reset_look),
-                icon = Icons.Filled.RestartAlt,
+                icon = LinkpointIcons.Action.Restart,
                 onClick = onResetLook,
                 modifier = Modifier.testTag("phototools_reset_cinematic"),
             )
@@ -241,6 +244,7 @@ private fun PressAndHoldCompareChip(
 ) {
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
+    val stateTokens = rememberThemedControlStateTokens()
     val shape = look.chipShape
     val label = stringResource(R.string.phototools_compare_hold)
     val cd = stringResource(R.string.phototools_compare_hold_cd)
@@ -257,16 +261,20 @@ private fun PressAndHoldCompareChip(
     val currentPerformUiAudio by rememberUpdatedState(performUiAudio)
 
     val bgColor = when {
-        !enabled -> cs.surfaceContainerHigh.copy(alpha = 0.5f)
+        !enabled -> stateTokens.hudDisabledContainerColor
         active -> cs.primaryContainer
         else -> cs.surfaceContainerHigh
     }
     val fgColor = when {
-        !enabled -> cs.onSurfaceVariant.copy(alpha = 0.5f)
+        !enabled -> stateTokens.hudDisabledContentColor
         active -> cs.onPrimaryContainer
         else -> cs.onSurface
     }
-    val borderColor = if (active && enabled) cs.primary else cs.outlineVariant.copy(alpha = 0.7f)
+    val borderColor = when {
+        !enabled -> stateTokens.hudDisabledBorderColor
+        active -> cs.primary
+        else -> cs.outlineVariant
+    }
 
     ThemedSurface(
         modifier = modifier
@@ -337,7 +345,7 @@ private fun PressAndHoldCompareChip(
         borderColor = borderColor,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
         ) {
@@ -535,7 +543,7 @@ private fun SplitWipeDividerChrome(
                 .fillMaxHeight()
                 .width(2.dp)
                 .absoluteOffset { IntOffset(splitXPx - lineHalfWidthPx, 0) }
-                .background(cs.inverseOnSurface.copy(alpha = 0.92f)),
+                .background(cs.inverseOnSurface.copy(alpha = if (look.hudOverlaySurfaceAlpha >= 1f) 1f else 0.92f)),
         )
 
         // Dedicated 48dp touch strip centered on the split line so drags move the seam
@@ -590,7 +598,7 @@ private fun SplitWipeDividerChrome(
             ThemedSurface(
                 modifier = Modifier.size(32.dp),
                 shape = look.badgeShape,
-                containerColor = cs.surfaceContainerLowest.copy(alpha = look.hudOverlaySurfaceAlpha),
+                containerColor = cs.hudOverlaySurface(look, cs.surfaceContainerLowest),
                 contentColor = cs.primary,
                 borderColor = cs.primary,
             ) {
@@ -619,12 +627,13 @@ private fun SplitBadgePill(
     val look = LocalLinkpointLook.current
     ThemedSurface(
         modifier = modifier,
+        role = ThemedSurfaceRole.VIEWPORT_OVERLAY,
         shape = look.badgeShape,
-        containerColor = cs.surfaceContainerLowest.copy(alpha = look.hudOverlaySurfaceAlpha),
+        containerColor = cs.hudOverlaySurface(look),
         contentColor = cs.onSurface,
         borderColor = cs.hudOverlayBorderColor(look),
     ) {
-        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Box(modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 4.dp)) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
@@ -646,7 +655,8 @@ private fun WorldStats.isGpuOverloadedOrConserve(): Boolean {
 private fun resolveLiveSplitPostProcessingSupported(
     context: Context,
     renderBackendStatus: RenderBackendStatus,
-): Boolean = renderBackendStatus.activeFilamentApi != FilamentBackendApi.OPENGL_ES ||
+): Boolean = renderBackendStatus.activeBackend != RenderEngineBackend.FILAMENT ||
+    renderBackendStatus.activeFilamentApi != FilamentBackendApi.OPENGL_ES ||
     RenderBackendProbe.isPostProcessingSupportedOnOpenGlEs(context, allowEglProbe = false)
 
 internal fun RenderBackendStatus.supportsGles3LiveSplitWipe(): Boolean = activeBackend == RenderEngineBackend.OPENGL_ES && detectedGlesMajor >= 3
@@ -723,7 +733,7 @@ internal fun PhototoolsLookCompareBarHost(
         },
         onResetLook = {
             host.setCinematicLookBypass(false)
-            host.resetCinematicLook()
+            host.auroraWeather.resetCinematicLook()
         },
     )
 }
@@ -769,12 +779,13 @@ internal fun RecycleBitmapOnDispose(bitmap: Bitmap?) {
 @Composable
 internal fun rememberFramedSnapshotBeforeBitmap(
     beforeBitmap: Bitmap?,
+    enabled: Boolean = true,
     vararg keys: Any?,
     buildFramed: suspend (Bitmap) -> Bitmap?,
 ): Bitmap? {
     var framedBeforeBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(beforeBitmap, *keys) {
-        framedBeforeBitmap = if (beforeBitmap != null && !beforeBitmap.isRecycled) {
+    LaunchedEffect(beforeBitmap, enabled, *keys) {
+        framedBeforeBitmap = if (enabled && beforeBitmap != null && !beforeBitmap.isRecycled) {
             buildFramed(beforeBitmap)
         } else {
             null
@@ -788,7 +799,7 @@ internal fun rememberFramedSnapshotBeforeBitmap(
             }
         }
     }
-    return framedBeforeBitmap
+    return if (enabled) framedBeforeBitmap else null
 }
 
 @Composable
@@ -836,7 +847,7 @@ internal fun androidx.compose.foundation.layout.BoxScope.SnapshotPreviewBeforeAf
             onClick = { onSplitCurtainEnabledChange(!splitCurtainEnabled) },
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(8.dp)
+                .padding(LocalLinkpointDensity.current.menuItemVerticalPadding)
                 .testTag("snapshot_preview_split_compare_toggle"),
         )
     }
