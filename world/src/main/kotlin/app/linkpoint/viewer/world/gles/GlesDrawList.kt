@@ -1,5 +1,6 @@
 package app.linkpoint.viewer.world.gles
 
+import app.linkpoint.core.DeviceTier
 import app.linkpoint.core.ViewerSession
 import app.linkpoint.core.env.DynamicSH
 import app.linkpoint.core.scene.AvatarAppearanceResolver
@@ -29,6 +30,7 @@ import app.linkpoint.viewer.world.resolveLegacyNormalUv
 import app.linkpoint.viewer.world.resolveLegacySpecularMode
 import app.linkpoint.viewer.world.shared.ResolvedEffectsBudget
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -115,20 +117,30 @@ internal fun glesStudioLightUniform(resolved: ResolvedStudioLight): GlesLightUni
 
 /**
  * Resolve the effective maximum point-light count for the active GLES context:
- * scales up to [GlesShaderCatalog.MAX_POINT_LIGHTS_ES3] (24) on ES 3.0 UBO contexts
- * and clamps to [GlesShaderCatalog.MAX_POINT_LIGHTS_ES2] (8) on ES 2.0 loose-uniform contexts.
+ * scales up to [GlesShaderCatalog.MAX_POINT_LIGHTS_ES3] (24) on `STANDARD`/`HIGH_END` ES 3.0 UBO
+ * contexts and clamps to [GlesShaderCatalog.MAX_POINT_LIGHTS_ES3_CONSTRAINED] /
+ * [GlesShaderCatalog.MAX_POINT_LIGHTS_ES2] (8) on [DeviceTier.CONSTRAINED] or ES 2.0 contexts.
  */
 internal fun resolveGlesMaxPointLights(
     maxGlesLocalLights: Int,
     isEs3: Boolean,
-): Int = maxGlesLocalLights.coerceIn(0, GlesShaderCatalog.maxPointLights(isEs3))
+    deviceTier: DeviceTier = DeviceTier.STANDARD,
+): Int = maxGlesLocalLights.coerceIn(
+    0,
+    GlesShaderCatalog.maxPointLights(
+        isEs3 = isEs3,
+        profile = GlesShaderProfile.forDeviceTier(deviceTier),
+    ),
+)
 
 internal fun resolveGlesMaxPointLights(
     effectsBudget: ResolvedEffectsBudget,
     isEs3: Boolean,
+    deviceTier: DeviceTier = DeviceTier.STANDARD,
 ): Int = resolveGlesMaxPointLights(
     maxGlesLocalLights = effectsBudget.maxGlesLocalLights,
     isEs3 = isEs3,
+    deviceTier = deviceTier,
 )
 
 /**
@@ -233,6 +245,14 @@ data class GlesDrawItem<T>(
     val specularColorR: Float = 1f,
     val specularColorG: Float = 1f,
     val specularColorB: Float = 1f,
+    val clearcoatFactor: Float = 0f,
+    val clearcoatRoughnessFactor: Float = 0f,
+    val sheenColorR: Float = 0f,
+    val sheenColorG: Float = 0f,
+    val sheenColorB: Float = 0f,
+    val sheenRoughnessFactor: Float = 0f,
+    /** True when this face is an eligible classic or non-PBR BoM avatar skin face for ES 3.0 subsurface shading. */
+    val avatarSkinSubsurface: Boolean = false,
     val doubleSided: Boolean = false,
     val normalTexGlId: Int = 0,
     val mrTexGlId: Int = 0,
@@ -255,6 +275,8 @@ data class GlesDrawItem<T>(
     val specularTexIsSrgb: Boolean = false,
     /** Shader channel bitmask for `uSpecularMapParams.w` (`0f` none, `1f` alpha, `2f` RGB, `3f` RGBA). */
     val specularChannelMask: Float = if (hasSpecularMap) SpecularChannelMode.MASK_RGBA else SpecularChannelMode.MASK_NONE,
+    /** Expected shader channel bitmask when a pending [specularTextureId] binds in place. */
+    val pendingSpecularChannelMask: Float = specularChannelMask,
     val baseKhr: TextureTransform? = null,
     val normalKhr: TextureTransform? = null,
     val mrKhr: TextureTransform? = null,
@@ -308,6 +330,103 @@ data class GlesDrawItem<T>(
     val usesAvatarPlaceholderTint: Boolean = false,
     /** True when this face belongs to a Second Life planar mirror prim (`reflectionProbe.isMirror`). */
     val isMirror: Boolean = false,
+    /** Local-space sort center X coordinate in meters (transformed by [modelMatrix] for depth sorting). */
+    val localSortCenterX: Float = 0f,
+    /** Local-space sort center Y coordinate in meters (transformed by [modelMatrix] for depth sorting). */
+    val localSortCenterY: Float = 0f,
+    /** Local-space sort center Z coordinate in meters (transformed by [modelMatrix] for depth sorting). */
+    val localSortCenterZ: Float = 0f,
+    /** Optional mutable 3-float local posed center shared with the owning rigged object. */
+    val dynamicLocalSortCenter: FloatArray? = null,
+)
+
+/**
+ * Computes squared distance from camera `([camX], [camY], [camZ])` to the active sort center of
+ * a draw item transformed by its column-major 4x4 [modelMatrix].
+ *
+ * Uses [dynamicLocalSortCenter] when provided (size >= 3) and finite, otherwise
+ * `([localSortCenterX], [localSortCenterY], [localSortCenterZ])` when finite. Non-finite local
+ * centers or zero local centers fall back directly to `modelMatrix[12..14]`, and matrices shorter
+ * than 16 floats return `0f`.
+ */
+fun computeGlesDrawItemDistSq(
+    modelMatrix: FloatArray,
+    camX: Float,
+    camY: Float,
+    camZ: Float,
+    localSortCenterX: Float = 0f,
+    localSortCenterY: Float = 0f,
+    localSortCenterZ: Float = 0f,
+    dynamicLocalSortCenter: FloatArray? = null,
+): Float {
+    if (modelMatrix.size < 16) return 0f
+    val lx: Float
+    val ly: Float
+    val lz: Float
+    if (dynamicLocalSortCenter != null && dynamicLocalSortCenter.size >= 3) {
+        val cx = dynamicLocalSortCenter[0]
+        val cy = dynamicLocalSortCenter[1]
+        val cz = dynamicLocalSortCenter[2]
+        if (cx.isFinite() && cy.isFinite() && cz.isFinite()) {
+            lx = cx
+            ly = cy
+            lz = cz
+        } else {
+            lx = 0f
+            ly = 0f
+            lz = 0f
+        }
+    } else if (localSortCenterX.isFinite() && localSortCenterY.isFinite() && localSortCenterZ.isFinite()) {
+        lx = localSortCenterX
+        ly = localSortCenterY
+        lz = localSortCenterZ
+    } else {
+        lx = 0f
+        ly = 0f
+        lz = 0f
+    }
+    val wx: Float
+    val wy: Float
+    val wz: Float
+    if (lx == 0f && ly == 0f && lz == 0f) {
+        wx = modelMatrix[12]
+        wy = modelMatrix[13]
+        wz = modelMatrix[14]
+    } else {
+        val tx = modelMatrix[0] * lx + modelMatrix[4] * ly + modelMatrix[8] * lz + modelMatrix[12]
+        val ty = modelMatrix[1] * lx + modelMatrix[5] * ly + modelMatrix[9] * lz + modelMatrix[13]
+        val tz = modelMatrix[2] * lx + modelMatrix[6] * ly + modelMatrix[10] * lz + modelMatrix[14]
+        if (tx.isFinite() && ty.isFinite() && tz.isFinite()) {
+            wx = tx
+            wy = ty
+            wz = tz
+        } else {
+            wx = modelMatrix[12]
+            wy = modelMatrix[13]
+            wz = modelMatrix[14]
+        }
+    }
+    val dx = wx - camX
+    val dy = wy - camY
+    val dz = wz - camZ
+    return dx * dx + dy * dy + dz * dz
+}
+
+/** Overload computing squared camera distance from [item]'s active sort center and `modelMatrix`. */
+fun computeGlesDrawItemDistSq(
+    item: GlesDrawItem<*>,
+    camX: Float,
+    camY: Float,
+    camZ: Float,
+): Float = computeGlesDrawItemDistSq(
+    modelMatrix = item.modelMatrix,
+    camX = camX,
+    camY = camY,
+    camZ = camZ,
+    localSortCenterX = item.localSortCenterX,
+    localSortCenterY = item.localSortCenterY,
+    localSortCenterZ = item.localSortCenterZ,
+    dynamicLocalSortCenter = item.dynamicLocalSortCenter,
 )
 
 internal const val DRAW_UV_REPEAT_U = 0
@@ -493,11 +612,48 @@ internal fun <T> filterOpaqueDrawItemsForReflectionPass(
     reflectionOnlyLocalIds: Set<Long>,
     out: MutableList<GlesDrawItem<T>>,
     allReflectionOnlyLocalIds: Set<Long> = reflectionOnlyLocalIds,
+): List<GlesDrawItem<T>> = filterDrawItemsForReflectionPass(
+    items = opaqueItems,
+    reflectionCuller = reflectionCuller,
+    reflectionOnlyLocalIds = reflectionOnlyLocalIds,
+    out = out,
+    allReflectionOnlyLocalIds = allReflectionOnlyLocalIds,
+)
+
+/**
+ * Populates reusable [out] with transparent draw items eligible for the mirrored planar water
+ * reflection pass while preserving back-to-front draw order:
+ * - Always keeps items in [reflectionOnlyLocalIds] (already matched against the mirrored frustum).
+ * - Excludes items in [allReflectionOnlyLocalIds] that are not in [reflectionOnlyLocalIds]
+ *   (e.g. planar-mirror-only or local-probe-only off-frustum items).
+ * - Keeps remaining main-pass rigged/unbounded transparent items conservatively and tests static
+ *   transparent items against [reflectionCuller] when provided.
+ */
+internal fun <T> filterTransparentDrawItemsForReflectionPass(
+    transparentItems: List<GlesDrawItem<T>>,
+    reflectionCuller: FrustumCuller?,
+    reflectionOnlyLocalIds: Set<Long>,
+    out: MutableList<GlesDrawItem<T>>,
+    allReflectionOnlyLocalIds: Set<Long> = reflectionOnlyLocalIds,
+): List<GlesDrawItem<T>> = filterDrawItemsForReflectionPass(
+    items = transparentItems,
+    reflectionCuller = reflectionCuller,
+    reflectionOnlyLocalIds = reflectionOnlyLocalIds,
+    out = out,
+    allReflectionOnlyLocalIds = allReflectionOnlyLocalIds,
+)
+
+private fun <T> filterDrawItemsForReflectionPass(
+    items: List<GlesDrawItem<T>>,
+    reflectionCuller: FrustumCuller?,
+    reflectionOnlyLocalIds: Set<Long>,
+    out: MutableList<GlesDrawItem<T>>,
+    allReflectionOnlyLocalIds: Set<Long>,
 ): List<GlesDrawItem<T>> {
-    if (reflectionCuller == null && allReflectionOnlyLocalIds.isEmpty()) return opaqueItems
+    if (reflectionCuller == null && allReflectionOnlyLocalIds.isEmpty()) return items
     out.clear()
-    for (i in opaqueItems.indices) {
-        val item = opaqueItems[i]
+    for (i in items.indices) {
+        val item = items[i]
         if (allReflectionOnlyLocalIds.isNotEmpty() && item.localId in allReflectionOnlyLocalIds) {
             if (reflectionOnlyLocalIds.isNotEmpty() && item.localId in reflectionOnlyLocalIds) {
                 out += item
@@ -727,6 +883,13 @@ object GlesDrawListPlanner {
         val specularColorR: Float,
         val specularColorG: Float,
         val specularColorB: Float,
+        val clearcoatFactor: Float,
+        val clearcoatRoughnessFactor: Float,
+        val sheenColorR: Float,
+        val sheenColorG: Float,
+        val sheenColorB: Float,
+        val sheenRoughnessFactor: Float,
+        val avatarSkinSubsurface: Boolean,
         val hasNormalMap: Boolean,
         val normalTexGlId: Int,
         val normalTexFlipY: Boolean,
@@ -820,6 +983,13 @@ object GlesDrawListPlanner {
             specularColorR = if (isLit) normalizeZero(item.specularColorR) else 0f,
             specularColorG = if (isLit) normalizeZero(item.specularColorG) else 0f,
             specularColorB = if (isLit) normalizeZero(item.specularColorB) else 0f,
+            clearcoatFactor = if (isLit && !item.legacySpecularMode) normalizeZero(item.clearcoatFactor) else 0f,
+            clearcoatRoughnessFactor = if (isLit && !item.legacySpecularMode) normalizeZero(item.clearcoatRoughnessFactor) else 0f,
+            sheenColorR = if (isLit && !item.legacySpecularMode) normalizeZero(item.sheenColorR) else 0f,
+            sheenColorG = if (isLit && !item.legacySpecularMode) normalizeZero(item.sheenColorG) else 0f,
+            sheenColorB = if (isLit && !item.legacySpecularMode) normalizeZero(item.sheenColorB) else 0f,
+            sheenRoughnessFactor = if (isLit && !item.legacySpecularMode) normalizeZero(item.sheenRoughnessFactor) else 0f,
+            avatarSkinSubsurface = isLit && item.avatarSkinSubsurface && !item.isTransparent,
             hasNormalMap = isLit && item.hasNormalMap,
             normalTexGlId = if (isLit && item.hasNormalMap) item.normalTexGlId else 0,
             normalTexFlipY = isLit && item.hasNormalMap && item.normalTexGlId != 0 && item.normalTexFlipY,
@@ -982,6 +1152,34 @@ object GlesDrawListPlanner {
         }
         flushBand()
         return outBatches
+    }
+
+    /**
+     * Resolves opaque static-instancing batches for a render pass without per-frame heap
+     * allocations:
+     * - Returns [emptyList] when [instancingEnabled] is `false` or [filteredOpaque] is empty.
+     * - Reuses [sourceBatches] directly when [filteredOpaque] is identical (`===`) to
+     *   [sourceOpaque].
+     * - Otherwise replans batches from [filteredOpaque] into the reusable [scratch] workspace.
+     *
+     * Callers sharing [scratch] across sequential passes must not nest opaque draw calls because
+     * [planOpaqueInstanceBatchesInto] resets [scratch] on each invocation.
+     */
+    internal fun <T> resolveOpaqueInstanceBatchesForPass(
+        sourceOpaque: List<GlesDrawItem<T>>,
+        sourceBatches: List<GlesInstanceBatch<T>>,
+        filteredOpaque: List<GlesDrawItem<T>>,
+        scratch: GlesOpaqueBatchScratch<T>,
+        instancingEnabled: Boolean,
+        maxInstancesPerBatch: Int = MAX_INSTANCES_PER_BATCH,
+    ): List<GlesInstanceBatch<T>> {
+        if (!instancingEnabled || filteredOpaque.isEmpty()) return emptyList()
+        if (filteredOpaque === sourceOpaque) return sourceBatches
+        return planOpaqueInstanceBatchesInto(
+            opaqueItems = filteredOpaque,
+            scratch = scratch,
+            maxInstancesPerBatch = maxInstancesPerBatch,
+        )
     }
 
     /**
@@ -1268,6 +1466,7 @@ fun <T> rebindOrClearDrawItemsTexture(
                     textureIsSrgb = if (matchDiffuse) false else item.textureIsSrgb,
                     emissiveTexIsSrgb = if (matchEmissive) false else item.emissiveTexIsSrgb,
                     specularTexIsSrgb = if (matchSpecular) false else item.specularTexIsSrgb,
+                    specularChannelMask = if (matchSpecular) SpecularChannelMode.MASK_NONE else item.specularChannelMask,
                 )
             }
     }
@@ -1366,6 +1565,7 @@ fun <T> applyUploadedTexturesToDrawItems(
         var newColorB = item.colorB
         var newAlphaCutoff = item.alphaCutoff
         var newIsTransparent = item.isTransparent
+        var newAvatarSkinSubsurface = item.avatarSkinSubsurface
         var newUsesAvatarPlaceholder = item.usesAvatarPlaceholderTint
         var newNormalGlId = item.normalTexGlId
         var newHasNormalMap = item.hasNormalMap
@@ -1384,6 +1584,7 @@ fun <T> applyUploadedTexturesToDrawItems(
         var newHasSpecularMap = item.hasSpecularMap
         var newSpecularFlipY = item.specularTexFlipY
         var newSpecularIsSrgb = item.specularTexIsSrgb
+        var newSpecularChannelMask = item.specularChannelMask
         var itemChanged = false
 
         if (checkDiffuse) {
@@ -1413,6 +1614,7 @@ fun <T> applyUploadedTexturesToDrawItems(
                             GlesDiffuseAlphaPolicy.BLEND_ON_ALPHA -> {
                                 if (!newIsTransparent) {
                                     newIsTransparent = true
+                                    newAvatarSkinSubsurface = false
                                     bucketChanged = true
                                     itemChanged = true
                                     onItemBecameTransparent?.invoke(item.localId)
@@ -1497,19 +1699,31 @@ fun <T> applyUploadedTexturesToDrawItems(
         if (checkSpecular) {
             val binding = resolveBinding(specId, GlesTextureSlot.SPECULAR)
             if (binding != null && binding.glId != 0) {
-                if (
-                    newSpecularGlId != binding.glId ||
-                    !newHasSpecularMap ||
-                    newSpecularFlipY != binding.isTopDown ||
-                    newSpecularIsSrgb != binding.isSrgb
-                ) {
-                    newSpecularGlId = binding.glId
-                    newHasSpecularMap = true
-                    newSpecularFlipY = binding.isTopDown
-                    newSpecularIsSrgb = binding.isSrgb
-                    itemChanged = true
+                val resolvedMask =
+                    if (newSpecularChannelMask > 0.5f) {
+                        newSpecularChannelMask
+                    } else {
+                        item.pendingSpecularChannelMask
+                    }
+                if (resolvedMask <= 0.5f) {
+                    requiresFullRebuild = true
+                } else {
+                    if (
+                        newSpecularGlId != binding.glId ||
+                        !newHasSpecularMap ||
+                        newSpecularFlipY != binding.isTopDown ||
+                        newSpecularIsSrgb != binding.isSrgb ||
+                        newSpecularChannelMask != resolvedMask
+                    ) {
+                        newSpecularGlId = binding.glId
+                        newHasSpecularMap = true
+                        newSpecularFlipY = binding.isTopDown
+                        newSpecularIsSrgb = binding.isSrgb
+                        newSpecularChannelMask = resolvedMask
+                        itemChanged = true
+                    }
+                    onGlIdBound?.invoke(binding.glId)
                 }
-                onGlIdBound?.invoke(binding.glId)
             }
         }
 
@@ -1523,6 +1737,7 @@ fun <T> applyUploadedTexturesToDrawItems(
                     colorB = newColorB,
                     alphaCutoff = newAlphaCutoff,
                     isTransparent = newIsTransparent,
+                    avatarSkinSubsurface = newAvatarSkinSubsurface,
                     normalTexGlId = newNormalGlId,
                     mrTexGlId = newMrGlId,
                     emissiveTexGlId = newEmissiveGlId,
@@ -1542,6 +1757,7 @@ fun <T> applyUploadedTexturesToDrawItems(
                     textureIsSrgb = newTexIsSrgb,
                     emissiveTexIsSrgb = newEmissiveIsSrgb,
                     specularTexIsSrgb = newSpecularIsSrgb,
+                    specularChannelMask = newSpecularChannelMask,
                     usesAvatarPlaceholderTint = newUsesAvatarPlaceholder,
                 )
         }
@@ -1566,6 +1782,7 @@ fun <T> applyUploadedTexturesToDrawItems(
 class GlesPendingTextureIndex {
     private val textureToObjects = HashMap<UUID, HashSet<Long>>()
     private val objectToTextures = HashMap<Long, HashSet<UUID>>()
+    private val recordedUploadedTextures = HashSet<UUID>()
 
     val isNotEmpty: Boolean
         get() = textureToObjects.isNotEmpty()
@@ -1597,6 +1814,25 @@ class GlesPendingTextureIndex {
     fun clear() {
         textureToObjects.clear()
         objectToTextures.clear()
+        recordedUploadedTextures.clear()
+    }
+
+    /**
+     * Record a successful asset upload regardless of which renderer pass triggered it.
+     * Only remember textures currently awaited by retained draw items; unrelated uploads
+     * need no object patch and cannot grow this set.
+     */
+    fun recordUploadedTexture(textureId: UUID) {
+        if (textureId in textureToObjects) {
+            val _ = recordedUploadedTextures.add(textureId)
+        }
+    }
+
+    /** Consume pending upload notifications once, after their GPU uploads have completed. */
+    fun collectRecordedUploads(outLocalIds: MutableSet<Long>): Boolean {
+        val matched = collectAffectedObjects(recordedUploadedTextures, outLocalIds)
+        recordedUploadedTextures.clear()
+        return matched
     }
 
     /**
@@ -1680,10 +1916,10 @@ class RetainedGlesDrawCache<T>(
     private var lastRebuildCamX: Float = Float.NaN
     private var lastRebuildCamY: Float = Float.NaN
     private var lastRebuildCamZ: Float = Float.NaN
-    private var dirty: Boolean = true
+    private val invalidationEpoch = AtomicLong(1L)
+
+    @Volatile private var lastBuiltEpoch: Long = 0L
     private var transparentResortPending: Boolean = false
-    private var building: Boolean = false
-    private var invalidatedDuringBuild: Boolean = false
 
     var reuseHits: Long = 0L
         private set
@@ -1699,7 +1935,7 @@ class RetainedGlesDrawCache<T>(
         private set
 
     internal val isDirty: Boolean
-        get() = dirty
+        get() = invalidationEpoch.get() != lastBuiltEpoch
 
     internal val isTransparentSortDirty: Boolean
         get() = transparentResortPending
@@ -1709,10 +1945,7 @@ class RetainedGlesDrawCache<T>(
     internal fun isTextureUuidReferenced(id: UUID): Boolean = referencedTextureUuids.contains(id)
 
     fun invalidate() {
-        dirty = true
-        if (building) {
-            invalidatedDuringBuild = true
-        }
+        val _ = invalidationEpoch.incrementAndGet()
     }
 
     /**
@@ -1791,7 +2024,7 @@ class RetainedGlesDrawCache<T>(
         localId: Long,
         newItems: List<GlesDrawItem<T>>,
     ): Boolean {
-        if (dirty || cachedBuckets == null) return false
+        if (isDirty || cachedBuckets == null) return false
         val opaque = cachedOpaque ?: return false
         val transparent = cachedTransparent ?: return false
 
@@ -1930,7 +2163,7 @@ class RetainedGlesDrawCache<T>(
         resolveBinding: (UUID, GlesTextureSlot) -> GlesResolvedTextureBinding?,
         onItemBecameTransparent: ((Long) -> Unit)? = null,
     ): Boolean {
-        if (dirty || cachedBuckets == null || referencedTextureUuids.isEmpty()) {
+        if (isDirty || cachedBuckets == null || referencedTextureUuids.isEmpty()) {
             return false
         }
         return applyIncrementalTextureUpdates(
@@ -2050,7 +2283,7 @@ class RetainedGlesDrawCache<T>(
         val rebuildDistSq = rebuildDx * rebuildDx + rebuildDy * rebuildDy + rebuildDz * rebuildDz
 
         val existing = cachedBuckets
-        if (!dirty &&
+        if (!isDirty &&
             existing != null &&
             !hasPendingTextures &&
             sceneVersion == lastSceneVersion &&
@@ -2108,14 +2341,8 @@ class RetainedGlesDrawCache<T>(
             return existing
         }
 
-        building = true
-        invalidatedDuringBuild = false
-        val items =
-            try {
-                builder()
-            } finally {
-                building = false
-            }
+        val buildEpoch = invalidationEpoch.get()
+        val items = builder()
         val planned = GlesDrawListPlanner.planDrawLists(items)
         cachedBuckets = planned
         cachedOpaque = planned.opaque as? MutableList<GlesDrawItem<T>>
@@ -2133,8 +2360,7 @@ class RetainedGlesDrawCache<T>(
         lastRebuildCamX = camX
         lastRebuildCamY = camY
         lastRebuildCamZ = camZ
-        dirty = hasPendingTextures || invalidatedDuringBuild
-        invalidatedDuringBuild = false
+        lastBuiltEpoch = if (hasPendingTextures) buildEpoch - 1L else buildEpoch
         transparentResortPending = false
         rebuildCount++
         return planned
@@ -2165,9 +2391,8 @@ class RetainedGlesDrawCache<T>(
         lastRebuildCamX = Float.NaN
         lastRebuildCamY = Float.NaN
         lastRebuildCamZ = Float.NaN
-        dirty = true
+        invalidate()
         transparentResortPending = false
-        invalidatedDuringBuild = false
     }
 
     private fun updateDistancesInPlace(
@@ -2178,12 +2403,8 @@ class RetainedGlesDrawCache<T>(
     ) {
         for (i in items.indices) {
             val item = items[i]
-            val m = item.modelMatrix
-            if (m.size >= 16) {
-                val dx = m[12] - camX
-                val dy = m[13] - camY
-                val dz = m[14] - camZ
-                item.distSq = dx * dx + dy * dy + dz * dz
+            if (item.modelMatrix.size >= 16) {
+                item.distSq = computeGlesDrawItemDistSq(item, camX, camY, camZ)
             }
         }
     }
@@ -2343,6 +2564,12 @@ internal data class GlesResolvedFaceMaterial(
     val specularColorR: Float = 1f,
     val specularColorG: Float = 1f,
     val specularColorB: Float = 1f,
+    val clearcoatFactor: Float = 0f,
+    val clearcoatRoughnessFactor: Float = 0f,
+    val sheenColorR: Float = 0f,
+    val sheenColorG: Float = 0f,
+    val sheenColorB: Float = 0f,
+    val sheenRoughnessFactor: Float = 0f,
     val specularChannelMask: Float = SpecularChannelMode.MASK_NONE,
     val doubleSided: Boolean = false,
     val baseKhr: TextureTransform? = null,
@@ -2383,6 +2610,7 @@ internal fun resolveGlesFaceMaterial(
     shininess: Int = 0,
     bumpiness: Int = 0,
     pbrMaterialsEnabled: Boolean = true,
+    allowClearcoatSheen: Boolean = true,
 ): GlesResolvedFaceMaterial {
     if (isJelly) return GlesResolvedFaceMaterial()
     val maskedShininess = LegacySurfaceMaterial.normalizedShininess(shininess)
@@ -2399,6 +2627,7 @@ internal fun resolveGlesFaceMaterial(
     val emissiveMask = resolveDiffuseAlphaEmissiveMask(pbr, legacyMaterial, hud = false)
     val legacySpec = if (legacySpecularMode) effectivePbr?.legacySpecular else null
     val resolvedEmissive = effectivePbr?.let { LitMaterial.resolveLitEmissive(it) }
+    val enableLayeredPbr = !legacySpecularMode && allowClearcoatSheen
     return GlesResolvedFaceMaterial(
         effectivePbr = effectivePbr,
         isPbr = effectivePbr != null,
@@ -2414,6 +2643,12 @@ internal fun resolveGlesFaceMaterial(
         specularColorR = effectivePbr?.specularColorFactor?.getOrElse(0) { 1f } ?: 1f,
         specularColorG = effectivePbr?.specularColorFactor?.getOrElse(1) { 1f } ?: 1f,
         specularColorB = effectivePbr?.specularColorFactor?.getOrElse(2) { 1f } ?: 1f,
+        clearcoatFactor = if (enableLayeredPbr) (effectivePbr?.clearcoatFactor ?: 0f).coerceIn(0f, 1f) else 0f,
+        clearcoatRoughnessFactor = if (enableLayeredPbr) (effectivePbr?.clearcoatRoughnessFactor ?: 0f).coerceIn(0f, 1f) else 0f,
+        sheenColorR = if (enableLayeredPbr) (effectivePbr?.sheenColorFactor?.getOrElse(0) { 0f } ?: 0f).coerceIn(0f, 1f) else 0f,
+        sheenColorG = if (enableLayeredPbr) (effectivePbr?.sheenColorFactor?.getOrElse(1) { 0f } ?: 0f).coerceIn(0f, 1f) else 0f,
+        sheenColorB = if (enableLayeredPbr) (effectivePbr?.sheenColorFactor?.getOrElse(2) { 0f } ?: 0f).coerceIn(0f, 1f) else 0f,
+        sheenRoughnessFactor = if (enableLayeredPbr) (effectivePbr?.sheenRoughnessFactor ?: 0f).coerceIn(0f, 1f) else 0f,
         specularChannelMask = effectivePbr?.specularChannelMode?.shaderMask ?: SpecularChannelMode.MASK_NONE,
         doubleSided = effectivePbr?.doubleSided == true,
         baseKhr = effectivePbr?.transforms?.get(TextureSlot.BASE_COLOR),
