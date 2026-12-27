@@ -160,10 +160,16 @@ enum class ExternalStorageClearLifecycle {
 /**
  * Immutable point-in-time storage breakdown returned by an [ExternalStorageContributor] so
  * [AssetCacheManager] reads shared and per-grid bytes from a single consistent snapshot.
+ *
+ * When [sharedReclaimableBytes] is non-null, [AssetCacheManager.overview] uses it (clamped to
+ * `0..sharedBytes`) as the portion of [sharedBytes] reclaimable during Clear All Grids and
+ * attributes the remainder to preserved shared bytes; when null, [ExternalStorageContributor.clearLifecycle]
+ * determines whether all of [sharedBytes] is reclaimable or preserved.
  */
 data class ExternalStorageSnapshot(
     val sharedBytes: Long = 0L,
     val perGridBytes: Map<String, Long> = emptyMap(),
+    val sharedReclaimableBytes: Long? = null,
 )
 
 /**
@@ -507,6 +513,7 @@ class DiskByteCache(
         data: ByteArray,
         timestampMs: Long = System.currentTimeMillis(),
         expectedDirGeneration: Long? = null,
+        canPublish: () -> Boolean = { true },
     ): Boolean {
         if (!enabled || data.isEmpty() || isDiskPressureActive()) return false
         val size = data.size.toLong()
@@ -514,6 +521,7 @@ class DiskByteCache(
         val (targetDir, generation) = synchronized(lock) {
             if (maxBytes <= 0L || size > maxBytes) return false
             if (expectedDirGeneration != null && dirGeneration != expectedDirGeneration) return false
+            if (!canPublish()) return false
             dir to dirGeneration
         }
 
@@ -523,49 +531,35 @@ class DiskByteCache(
         val tmpName = "$fileName.${tmpCounter.incrementAndGet()}.tmp"
         val tmp = File(targetDir, tmpName)
         activeTmpFiles.add(tmpName)
-        val moved = try {
+        val victims = try {
             FileOutputStream(tmp).use { out ->
                 out.write(data)
                 out.flush()
             }
             val _ = runCatching { tmp.setLastModified(timestampMs) }
-            if (synchronized(lock) { dirGeneration != generation || !enabled }) {
-                val _ = runCatching { tmp.delete() }
-                return false
-            }
-            moveAtomically(tmp, target)
-        } catch (_: Exception) {
-            val _ = runCatching { tmp.delete() }
-            false
-        } finally {
-            activeTmpFiles.remove(tmpName)
-        }
-        if (!moved) return false
-
-        var written = false
-        var deleteTargetOnAbort = false
-        val victims = synchronized(lock) {
-            if (dirGeneration != generation || !enabled || maxBytes <= 0L || size > maxBytes) {
-                deleteTargetOnAbort = dirGeneration == generation && !entries.containsKey(fileName)
-                emptyList()
-            } else {
+            // Publication and index updates share the removal lock. The write-behind
+            // request's identity must still be current at the instant of publication.
+            synchronized(lock) {
+                if (dirGeneration != generation || !enabled || maxBytes <= 0L || size > maxBytes || !canPublish()) {
+                    return false
+                }
+                if (!moveAtomically(tmp, target)) return false
                 entries.remove(fileName)?.let { old ->
                     bytesUsed = (bytesUsed - old.sizeBytes).coerceAtLeast(0L)
                 }
                 entries[fileName] = Entry(fileName, size, timestampMs, timestampMs)
                 bytesUsed += size
-                written = true
                 collectTrimVictimsLocked(maxBytes).second
             }
-        }
-        if (deleteTargetOnAbort) {
-            val _ = runCatching { target.delete() }
+        } catch (_: Exception) {
+            return false
+        } finally {
+            val _ = runCatching { tmp.delete() }
+            activeTmpFiles.remove(tmpName)
         }
         deleteFiles(victims)
-        if (written) {
-            onBytesWritten?.invoke(size)
-        }
-        return written
+        onBytesWritten?.invoke(size)
+        return true
     }
 
     fun trimToSize(targetBytes: Long): PurgeResult {
@@ -1487,12 +1481,19 @@ class AssetCacheManager(
             if (sharedBytes > 0L) {
                 sharedContributorBytes[contributor.id] = sharedBytes
             }
-            when (contributor.clearLifecycle) {
-                ExternalStorageClearLifecycle.CLEARED_ON_GRID_CLEAR,
-                ExternalStorageClearLifecycle.CLEARED_ON_ALL_GRIDS_CLEAR,
-                -> sharedReclaimableTotal += sharedBytes
+            val explicitSharedReclaimable = contributorSnapshot.sharedReclaimableBytes
+            if (explicitSharedReclaimable != null) {
+                val clampedReclaimable = explicitSharedReclaimable.coerceIn(0L, sharedBytes)
+                sharedReclaimableTotal += clampedReclaimable
+                sharedPreservedTotal += sharedBytes - clampedReclaimable
+            } else {
+                when (contributor.clearLifecycle) {
+                    ExternalStorageClearLifecycle.CLEARED_ON_GRID_CLEAR,
+                    ExternalStorageClearLifecycle.CLEARED_ON_ALL_GRIDS_CLEAR,
+                    -> sharedReclaimableTotal += sharedBytes
 
-                ExternalStorageClearLifecycle.PRESERVED_ON_MANUAL_CLEAR -> sharedPreservedTotal += sharedBytes
+                    ExternalStorageClearLifecycle.PRESERVED_ON_MANUAL_CLEAR -> sharedPreservedTotal += sharedBytes
+                }
             }
             var perGridSum = 0L
             for ((rawKey, rawBytes) in contributorSnapshot.perGridBytes) {
@@ -2405,6 +2406,7 @@ class AssetCacheManager(
         const val CONTRIBUTOR_OFFLINE_OUTBOX: String = "offline_outbox"
         const val CONTRIBUTOR_NOTECARD_DRAFTS: String = "notecard_drafts"
         const val CONTRIBUTOR_INVENTORY_SNAPSHOTS: String = "inventory_snapshots"
+        const val CONTRIBUTOR_GROUP_NOTICE_DIGEST: String = "group_notice_digest"
         const val CONTRIBUTOR_TRACK_JOURNAL: String = "track_journal"
         const val CONTRIBUTOR_SNAPSHOT_JOURNAL_THUMBNAILS: String = "snapshot_journal_thumbnails"
         const val CONTRIBUTOR_SNAPSHOT_JOURNAL_INDEX: String = "snapshot_journal_index"
@@ -2413,9 +2415,17 @@ class AssetCacheManager(
         const val CONTRIBUTOR_HOP_ITINERARIES: String = "hop_itineraries"
         const val CONTRIBUTOR_RENT_LEASES: String = "rent_leases"
         const val CONTRIBUTOR_STUDIO_LOCAL_TEXTURES: String = "studio_local_textures"
+        const val CONTRIBUTOR_STUDIO_BUILD_SYNC: String = "studio_build_sync"
         const val CONTRIBUTOR_UPDATE_APKS: String = "update_apks"
         const val CONTRIBUTOR_SHARED_EXPORTS: String = "shared_exports"
         const val CONTRIBUTOR_UI_SOUNDS: String = "ui_sounds"
+        const val CONTRIBUTOR_INBOUND_SHARES: String = "inbound_shares"
+        const val CONTRIBUTOR_BULK_UPLOAD_SPOOL: String = "bulk_upload_spool"
+        const val CONTRIBUTOR_VIDEO_CLIP_TEMP: String = "video_clip_temp"
+        const val CONTRIBUTOR_COLLADA_EXPORT_STAGE: String = "collada_export_stage"
+        const val CONTRIBUTOR_SPATIAL_PINS: String = "spatial_pins"
+        const val CONTRIBUTOR_PERFORMANCE_DECK: String = "performance_deck"
+        const val CONTRIBUTOR_GESTURE_SOUNDBOARD: String = "gesture_soundboard"
         private const val UNKNOWN_INACTIVE_PURGE_PRIORITY: Int = 6
         private val MANAGED_INACTIVE_DIRS: Map<String, Int> = mapOf(
             CacheBucket.DOWNLOADS.dirName to CacheBucket.DOWNLOADS.purgePriority,
