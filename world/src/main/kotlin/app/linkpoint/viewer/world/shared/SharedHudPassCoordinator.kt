@@ -71,6 +71,7 @@ class SharedHudPassCoordinator(
     private val canShowHudProvider: () -> Boolean = { true },
     private val canTouchHudProvider: (UUID?) -> Boolean = { true },
     private val requestMeshForLod: (UUID, String) -> Unit = { id, _ -> requestMesh(id) },
+    private val mediaActorRelationProvider: (SimObject) -> Pair<Boolean, Boolean> = { true to false },
 ) {
     constructor(
         session: ViewerSession,
@@ -114,6 +115,9 @@ class SharedHudPassCoordinator(
         },
         canTouchHudProvider = session.rlva::canTouchHud,
         requestMeshForLod = { id, lod -> val _ = meshes.request(id, preferredLod = lod, highPriority = true) },
+        mediaActorRelationProvider = { obj ->
+            session.mediaActorRelationFor(obj, assumeWornHudOwner = true)
+        },
     )
 
     private fun canTouchHudRoot(hudRootLocalId: Long, fallbackRoot: SimObject? = null): Boolean {
@@ -128,18 +132,57 @@ class SharedHudPassCoordinator(
     fun snapshotFor(hudId: Long): HudAccessibilitySnapshot? {
         a11ySnapshots[hudId]?.let { cached ->
             val liveRoot = scene.get(hudId)
-            return if (liveRoot != null && liveRoot.attachmentPoint != cached.rootObj.attachmentPoint) {
-                cached.copy(rootObj = liveRoot)
-            } else {
-                cached
+            if (liveRoot != null) {
+                var hasSpinning = scene.hasActiveAngularVelocity(liveRoot)
+                if (!hasSpinning) {
+                    for (pl in cached.placements) {
+                        val liveObj = scene.get(pl.obj.localId) ?: pl.obj
+                        if (scene.hasActiveRelativeKinematics(liveObj, liveRoot)) {
+                            hasSpinning = true
+                            break
+                        }
+                    }
+                }
+                if (hasSpinning) {
+                    val nowNanos = scene.currentTimeNanos()
+                    val livePlacements = cached.placements.map { pl ->
+                        val liveObj = scene.get(pl.obj.localId) ?: pl.obj
+                        val liveTr = scene.interpolatedRelativeTransform(liveObj, liveRoot, nowNanos)
+                        if (liveTr != null) {
+                            HudPrimPlacement(liveObj, liveTr.first, liveTr.second)
+                        } else {
+                            pl
+                        }
+                    }
+                    return HudAccessibilitySnapshot(liveRoot, livePlacements, cached.extents)
+                }
+                if (liveRoot.attachmentPoint != cached.rootObj.attachmentPoint) {
+                    return cached.copy(rootObj = liveRoot)
+                }
             }
+            return cached
         }
         val root = scene.get(hudId) ?: return null
         val ms = scene.members(root)
-        val pls = ms.mapNotNull { o ->
+        val staticPls = ms.mapNotNull { o ->
             scene.relativeTransform(o, root)?.let { (p, r) -> HudPrimPlacement(o, p, r) }
         }
-        val ext = HudLayout.extents(pls) ?: return null
+        val ext = HudLayout.extents(staticPls) ?: return null
+        var hasSpinning = false
+        for (o in ms) {
+            if (scene.hasActiveAngularVelocity(o)) {
+                hasSpinning = true
+                break
+            }
+        }
+        val pls = if (hasSpinning) {
+            val nowNanos = scene.currentTimeNanos()
+            ms.mapNotNull { o ->
+                scene.interpolatedRelativeTransform(o, root, nowNanos)?.let { (p, r) -> HudPrimPlacement(o, p, r) }
+            }
+        } else {
+            staticPls
+        }
         return HudAccessibilitySnapshot(root, pls, ext)
     }
 
@@ -768,12 +811,15 @@ class SharedHudPassCoordinator(
         }
         val mediaEnabled = mediaEnabledProvider()
         val mediaImpl = obj.fullId?.let { mediaImplProvider(it, faceIndex) }
+        val (isOwner, isGroupMember) = mediaActorRelationProvider(obj)
         return when (
             val decision = WorldSharedMediaTapEvaluator.evaluateMediaTap(
                 obj = obj,
                 pickedFaceIndex = faceIndex,
                 mediaImpl = mediaImpl,
                 mediaEnabled = mediaEnabled,
+                isOwner = isOwner,
+                isGroupMember = isGroupMember,
             )
         ) {
             is WorldSharedMediaTapEvaluator.TapDecision.OpenSheet -> {
@@ -808,12 +854,15 @@ class SharedHudPassCoordinator(
     private fun resolveFirstClickMediaFaceForFallback(obj: SimObject): WorldSharedMediaTapEvaluator.ResolvedMediaFace? {
         val mediaEnabled = mediaEnabledProvider()
         if (!mediaEnabled) return null
+        val (isOwner, isGroupMember) = mediaActorRelationProvider(obj)
         val face0Impl = obj.fullId?.let { mediaImplProvider(it, 0) }
         WorldSharedMediaTapEvaluator.shouldOpenSharedMediaOnFirstClick(
             obj = obj,
             pickedFaceIndex = 0,
             mediaImpl = face0Impl,
             settingAllows = mediaEnabled,
+            isOwner = isOwner,
+            isGroupMember = isGroupMember,
         )?.let { return it }
         return WorldSharedMediaTapEvaluator.listMediaFaces(obj).firstNotNullOfOrNull { (faceIdx, _) ->
             val mediaImpl = obj.fullId?.let { mediaImplProvider(it, faceIdx) }
@@ -822,6 +871,8 @@ class SharedHudPassCoordinator(
                 pickedFaceIndex = faceIdx,
                 mediaImpl = mediaImpl,
                 settingAllows = mediaEnabled,
+                isOwner = isOwner,
+                isGroupMember = isGroupMember,
             )
         }
     }
@@ -829,12 +880,15 @@ class SharedHudPassCoordinator(
     private fun resolveFocusMediaFaceForFallback(obj: SimObject): WorldSharedMediaTapEvaluator.ResolvedMediaFace? {
         val mediaEnabled = mediaEnabledProvider()
         if (!mediaEnabled) return null
+        val (isOwner, isGroupMember) = mediaActorRelationProvider(obj)
         val face0Impl = obj.fullId?.let { mediaImplProvider(it, 0) }
         WorldSharedMediaTapEvaluator.shouldFocusSharedMediaOnFirstClick(
             obj = obj,
             pickedFaceIndex = 0,
             mediaImpl = face0Impl,
             settingAllows = mediaEnabled,
+            isOwner = isOwner,
+            isGroupMember = isGroupMember,
         )?.let { return it }
         return WorldSharedMediaTapEvaluator.listMediaFaces(obj).firstNotNullOfOrNull { (faceIdx, _) ->
             val mediaImpl = obj.fullId?.let { mediaImplProvider(it, faceIdx) }
@@ -843,6 +897,8 @@ class SharedHudPassCoordinator(
                 pickedFaceIndex = faceIdx,
                 mediaImpl = mediaImpl,
                 settingAllows = mediaEnabled,
+                isOwner = isOwner,
+                isGroupMember = isGroupMember,
             )
         }
     }
@@ -903,6 +959,7 @@ class SharedHudPassCoordinator(
             h = h * 31 + o.position.hashCode()
             h = h * 31 + o.rotation.hashCode()
             h = h * 31 + o.scale.hashCode()
+            h = h * 31 + o.angularVelocity.hashCode()
         }
         return h
     }
