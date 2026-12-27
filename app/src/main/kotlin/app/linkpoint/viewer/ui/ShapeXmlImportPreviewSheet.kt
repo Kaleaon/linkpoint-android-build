@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,12 +50,15 @@ import app.linkpoint.viewer.data.SafDocumentReader
 import app.linkpoint.viewer.data.SafDocumentWriter
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
-import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.theme.themedSubtleContainerTint
 import app.linkpoint.viewer.ui.components.AccessibleControlsDefaults
+import app.linkpoint.viewer.ui.components.AdaptiveCardActionBar
+import app.linkpoint.viewer.ui.components.AdaptiveCardActionStrategy
+import app.linkpoint.viewer.ui.components.AdaptiveCardButtonAction
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
 import app.linkpoint.viewer.ui.components.ThemedBottomSheet
-import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedCheckbox
 import app.linkpoint.viewer.ui.components.ThemedDividerStyle
@@ -314,8 +314,38 @@ internal fun ShapeXmlImportPreviewSheet(
         title = stringResource(R.string.settings_outfits_appearance_xml_import_preview_title),
         closeTestTag = "shape_import_preview_close",
         closeContentDescription = stringResource(R.string.settings_outfits_appearance_xml_import_close_cd),
+        scrollableBody = false,
         modifier = Modifier.testTag("shape_import_preview_sheet"),
-        archetype = AdaptiveSheetArchetype.CREATIVE_STUDIO,
+        archetype = AdaptiveSheetArchetype.CONTENT_READER,
+        footer = {
+            val footerPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = 0.dp)
+            val footerSpacing = LocalLinkpointLook.current.densityTokens.listSpacing
+            AdaptiveCardActionBar(
+                modifier = Modifier.testTag("shape_import_preview_footer"),
+                strategy = AdaptiveCardActionStrategy.STACKED_ROWS,
+                horizontalSpacing = footerSpacing,
+                verticalSpacing = footerSpacing,
+                actions = listOf(
+                    AdaptiveCardButtonAction(
+                        label = stringResource(R.string.settings_outfits_appearance_xml_import_cancel),
+                        onClick = onDismiss,
+                        variant = ThemedButtonVariant.OUTLINED,
+                        contentPadding = footerPadding,
+                        testTag = "shape_import_preview_cancel",
+                    ),
+                    AdaptiveCardButtonAction(
+                        label = stringResource(
+                            R.string.settings_outfits_appearance_xml_import_apply_button,
+                            selectedChangedCount,
+                        ),
+                        onClick = { onApply(selectedCategories) },
+                        enabled = selectedChangedCount > 0,
+                        contentPadding = footerPadding,
+                        testTag = "shape_import_preview_apply",
+                    ),
+                ),
+            )
+        },
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -340,7 +370,7 @@ internal fun ShapeXmlImportPreviewSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(LocalLinkpointDensity.current.cardPadding),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                         ) {
@@ -353,7 +383,7 @@ internal fun ShapeXmlImportPreviewSheet(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Filled.Description,
+                                        imageVector = LinkpointIcons.Inventory.Notecard,
                                         contentDescription = null,
                                         tint = cs.primary,
                                         modifier = Modifier.size(22.dp),
@@ -372,11 +402,21 @@ internal fun ShapeXmlImportPreviewSheet(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val changedCountText = pluralStringResource(
+                                    R.plurals.settings_outfits_appearance_xml_import_changed_count,
+                                    preview.totalChangedCount,
+                                    preview.totalChangedCount,
+                                )
+                                val unchangedCountText = pluralStringResource(
+                                    R.plurals.settings_outfits_appearance_xml_import_unchanged_count,
+                                    preview.unchangedCount,
+                                    preview.unchangedCount,
+                                )
                                 Text(
                                     text = stringResource(
                                         R.string.settings_outfits_appearance_xml_import_counts,
-                                        preview.totalChangedCount,
-                                        preview.unchangedCount,
+                                        changedCountText,
+                                        unchangedCountText,
                                     ),
                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                     color = cs.onSurfaceVariant,
@@ -392,7 +432,7 @@ internal fun ShapeXmlImportPreviewSheet(
                         ThemedSurface(
                             shape = MaterialTheme.shapes.medium,
                             containerColor = cs.tertiary.copy(alpha = 0.12f),
-                            borderColor = cs.tertiary.copy(alpha = 0.35f),
+                            borderColor = cs.tertiary,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("shape_import_preview_no_modify_banner")
@@ -401,7 +441,7 @@ internal fun ShapeXmlImportPreviewSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(LocalLinkpointDensity.current.cardPadding),
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                             ) {
@@ -433,8 +473,8 @@ internal fun ShapeXmlImportPreviewSheet(
                         }
                         ThemedSurface(
                             shape = MaterialTheme.shapes.medium,
-                            containerColor = cs.subtleContainerTint(ContainerTone.ERROR),
-                            borderColor = cs.error.copy(alpha = 0.45f),
+                            containerColor = cs.themedSubtleContainerTint(ContainerTone.ERROR),
+                            borderColor = cs.error,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("shape_import_preview_sex_change_banner")
@@ -443,7 +483,7 @@ internal fun ShapeXmlImportPreviewSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
+                                    .padding(LocalLinkpointDensity.current.cardPadding),
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                             ) {
@@ -474,7 +514,7 @@ internal fun ShapeXmlImportPreviewSheet(
                             color = cs.onSurfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 8.dp)
+                                .padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
                                 .testTag("shape_import_preview_no_changes"),
                         )
                     }
@@ -497,7 +537,7 @@ internal fun ShapeXmlImportPreviewSheet(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(cs.surfaceContainerHigh.copy(alpha = 0.45f))
+                                        .background(LocalLinkpointLook.current.sectionSurface)
                                         .defaultMinSize(minHeight = 48.dp)
                                         .padding(horizontal = 4.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -546,7 +586,7 @@ internal fun ShapeXmlImportPreviewSheet(
                                         ),
                                     ) {
                                         Icon(
-                                            imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            imageVector = if (isExpanded) LinkpointIcons.Nav.ExpandLess else LinkpointIcons.Nav.ExpandMore,
                                             contentDescription = if (isExpanded) {
                                                 stringResource(
                                                     R.string.settings_outfits_appearance_xml_import_collapse_cat_cd,
@@ -574,50 +614,6 @@ internal fun ShapeXmlImportPreviewSheet(
                     }
                 }
             }
-
-            ThemedHorizontalDivider()
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("shape_import_preview_footer"),
-                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ThemedButton(
-                    onClick = onDismiss,
-                    variant = ThemedButtonVariant.OUTLINED,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("shape_import_preview_cancel"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_outfits_appearance_xml_import_cancel),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                ThemedButton(
-                    onClick = { onApply(selectedCategories) },
-                    enabled = selectedChangedCount > 0,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("shape_import_preview_apply"),
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.settings_outfits_appearance_xml_import_apply_button,
-                            selectedChangedCount,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
     }
 }
@@ -631,7 +627,7 @@ private fun ShapeSliderDiffRow(diff: ShapeSliderDiff) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
             .testTag("shape_import_diff_row_${diff.spec.id}"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -644,7 +640,7 @@ private fun ShapeSliderDiffRow(diff: ShapeSliderDiff) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp),
+                .padding(end = LocalLinkpointDensity.current.textButtonHorizontalPadding),
         )
         Text(
             text = buildAnnotatedString {

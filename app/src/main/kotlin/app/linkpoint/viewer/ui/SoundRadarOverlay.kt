@@ -1,34 +1,56 @@
 package app.linkpoint.viewer.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawStyle
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -43,24 +65,67 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.linkpoint.core.audio.SoundSourceOverrides
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.audio.SoundRadarBlip
 import app.linkpoint.viewer.audio.SoundRadarBlipKind
 import app.linkpoint.viewer.audio.SoundRadarMode
+import app.linkpoint.viewer.data.HudOverlayLayoutSettings
 import app.linkpoint.viewer.theme.ColorContrast
+import app.linkpoint.viewer.theme.CornerProfile
 import app.linkpoint.viewer.theme.LinkpointColors
+import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalGlassEffectsEnabled
 import app.linkpoint.viewer.theme.LocalLinkpoint
 import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.theme.LocalLinkpointMotion
+import app.linkpoint.viewer.theme.LookResolver
+import app.linkpoint.viewer.theme.MacAquaAccessibilityPolicy
 import app.linkpoint.viewer.theme.NavChrome
+import app.linkpoint.viewer.theme.ResolvedLook
+import app.linkpoint.viewer.theme.SoundRadarReticleStyle
+import app.linkpoint.viewer.theme.SurfaceTreatment
+import app.linkpoint.viewer.theme.hudOverlaySurface
+import app.linkpoint.viewer.ui.components.AccessibleModalOverlayHost
+import app.linkpoint.viewer.ui.components.AdaptiveCardActionBar
+import app.linkpoint.viewer.ui.components.AdaptiveCardActionStrategy
+import app.linkpoint.viewer.ui.components.AdaptiveCardButtonAction
+import app.linkpoint.viewer.ui.components.FrutigerAeroGlossColors
+import app.linkpoint.viewer.ui.components.LinkpointUiAudio
+import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.ScopedSoundPreviewEffect
+import app.linkpoint.viewer.ui.components.SegmentedMeter
+import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
+import app.linkpoint.viewer.ui.components.ThemedIconButton
+import app.linkpoint.viewer.ui.components.ThemedSlider
+import app.linkpoint.viewer.ui.components.ThemedSurface
+import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
+import app.linkpoint.viewer.ui.components.audioClickable
+import app.linkpoint.viewer.ui.components.consumeModalSurfaceTaps
+import app.linkpoint.viewer.ui.components.drawFrutigerAeroCanvasGloss
+import app.linkpoint.viewer.ui.components.drawFrutigerAeroOrbGloss
+import app.linkpoint.viewer.ui.components.drawLiquidGlassCanvasFrame
+import app.linkpoint.viewer.ui.components.drawMacAquaPorcelainCanvasFrame
 import app.linkpoint.viewer.ui.components.drawPipBoyPeripheralCompassReticle
+import app.linkpoint.viewer.ui.components.linkpointFocusRing
+import app.linkpoint.viewer.ui.components.linkpointFocusableHeader
+import app.linkpoint.viewer.ui.components.rememberHighContrastEnabled
+import app.linkpoint.viewer.ui.components.rememberReducedMotionEnabled
+import app.linkpoint.viewer.ui.components.rememberUiAudioPerformer
+import app.linkpoint.viewer.ui.components.resolveArtDecoMetallicStyle
+import app.linkpoint.viewer.ui.components.resolveFrutigerAeroGlossColors
+import app.linkpoint.viewer.ui.components.resolveLiquidGlassCanvasTokens
+import app.linkpoint.viewer.ui.components.resolveMacAquaGelStyle
+import app.linkpoint.viewer.ui.components.resolveMacAquaPorcelainEnvelope
 import app.linkpoint.viewer.world.shared.ProjectedWorldLabel
 import app.linkpoint.viewer.world.shared.ProjectedWorldLabelKind
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.abs
@@ -72,6 +137,15 @@ import kotlin.math.sqrt
 internal const val SOUND_RADAR_OVERLAY_TEST_TAG = "world_sound_radar_overlay"
 internal const val SOUND_RADAR_CANVAS_TEST_TAG = "world_sound_radar_canvas"
 internal const val SOUND_RADAR_CAPTION_PILLS_CANVAS_TEST_TAG = "world_sound_radar_caption_pills_canvas"
+internal const val SOUND_RADAR_EDIT_PREVIEW_LANES_TEST_TAG = "world_sound_radar_edit_preview_lanes"
+internal const val SOUND_RADAR_QUICK_MUTE_POPOVER_TEST_TAG = "world_sound_radar_quick_mute_popover"
+internal const val SOUND_RADAR_QUICK_MUTE_DISMISS_TEST_TAG = "world_sound_radar_quick_mute_dismiss"
+internal const val SOUND_RADAR_QUICK_MUTE_SLIDER_TEST_TAG = "world_sound_radar_quick_mute_slider"
+internal const val SOUND_RADAR_QUICK_MUTE_BUTTON_TEST_TAG = "world_sound_radar_quick_mute_button"
+internal const val SOUND_RADAR_QUICK_MUTE_OPEN_MIXER_TEST_TAG = "world_sound_radar_quick_mute_open_mixer"
+internal const val SOUND_RADAR_QUICK_MUTE_CLOSE_TEST_TAG = "world_sound_radar_quick_mute_close"
+internal const val SOUND_RADAR_BLIP_HIT_TARGET_DP: Float = 48f
+internal const val SOUND_RADAR_RING_INSET_DP: Float = 14f
 internal const val MAX_SOUND_RADAR_CAPTION_PILLS: Int = 3
 
 /** Elevation threshold (`30°` in radians) above which vertical offset chevrons are rendered. */
@@ -85,6 +159,22 @@ internal const val SOUND_RADAR_SIDE_TICK_ALPHA: Float = 0.88f
 internal const val SOUND_RADAR_BLIP_MIN_ALPHA: Float = 0.88f
 internal const val SOUND_RADAR_BLIP_MAX_ALPHA: Float = 1.0f
 internal const val SOUND_RADAR_HALO_ALPHA: Float = 0.94f
+
+/** Resolved corner radius and dashed stroke width for edit-mode safe-lane preview boxes. */
+internal data class SoundRadarEditPreviewLaneStyle(
+    val cornerRadius: Dp,
+    val strokeWidth: Dp,
+)
+
+/**
+ * Resolves edit-mode safe-lane preview box geometry from [look]: sharp packs (including Brutalist)
+ * use `0.dp` corners while rounded packs keep `10.dp` corners, and dashed stroke width tracks
+ * [ResolvedLook.hudOverlayBorderWidth].
+ */
+internal fun resolveSoundRadarEditPreviewLaneStyle(look: ResolvedLook): SoundRadarEditPreviewLaneStyle = SoundRadarEditPreviewLaneStyle(
+    cornerRadius = if (look.cornerProfile == CornerProfile.SHARP) 0.dp else 10.dp,
+    strokeWidth = look.hudOverlayBorderWidth,
+)
 
 /** Resolved dual-layer foreground and halo colors for all [SoundRadarOverlay] drawing passes. */
 internal data class SoundRadarContrastColors(
@@ -125,6 +215,16 @@ internal data class SoundRadarContrastColors(
     val cyberpunkCardinalTick: Color = stargatePrimaryChevron,
     val cyberpunkDiagonalTick: Color = stargateSecondaryChevron,
     val cyberpunkTickHalo: Color = stargateChevronHalo,
+    val aeroFrontTick: Color = stargatePrimaryChevron,
+    val aeroSideTick: Color = stargateSecondaryChevron,
+    val aeroTickHalo: Color = stargateChevronHalo,
+    val aeroRingRim: Color = stargateSecondaryChevron,
+    val artDecoOuterPerimeter: Color = stargatePrimaryChevron,
+    val artDecoInnerPerimeter: Color = stargateSecondaryChevron,
+    val artDecoPerimeterHalo: Color = stargateChevronHalo,
+    val artDecoCardinalTick: Color = stargatePrimaryChevron,
+    val artDecoDiagonalTick: Color = stargateSecondaryChevron,
+    val artDecoTickHalo: Color = stargateChevronHalo,
 )
 
 /**
@@ -146,12 +246,15 @@ internal fun soundRadarBlipAlpha(intensity: Float): Float {
 internal fun resolveSoundRadarContrastColors(
     colorScheme: ColorScheme,
     extra: LinkpointColors,
+    reducedMotion: Boolean = false,
+    highContrast: Boolean = false,
 ): SoundRadarContrastColors {
+    val chromeFloor = if (highContrast) ColorContrast.WCAG_AA_TEXT else ColorContrast.WCAG_AA_CHROME
     fun resolveHalo(foreground: Color): Color = ColorContrast.bestOnColor(
         container = foreground,
         preferred = extra.reticleHalo,
         alternate = colorScheme.surface,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+        minRatio = chromeFloor,
     ).copy(alpha = SOUND_RADAR_HALO_ALPHA)
 
     val guideBase = colorScheme.onSurface.copy(alpha = 1f)
@@ -167,28 +270,53 @@ internal fun resolveSoundRadarContrastColors(
     val stargatePrimaryBase = ColorContrast.ensureMinContrast(
         fg = colorScheme.primary,
         bg = guideHalo,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+        minRatio = chromeFloor,
     )
     val stargateSecondaryBase = ColorContrast.ensureMinContrast(
         fg = colorScheme.secondary,
         bg = guideHalo,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+        minRatio = chromeFloor,
     )
     val cyberpunkPerimeterBase = ColorContrast.ensureMinContrast(
         fg = colorScheme.primary,
         bg = guideHalo,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+        minRatio = chromeFloor,
     )
     val cyberpunkCardinalTickBase = ColorContrast.ensureMinContrast(
         fg = colorScheme.primary,
         bg = guideHalo,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+        minRatio = chromeFloor,
     )
     val cyberpunkDiagonalTickBase = ColorContrast.ensureMinContrast(
         fg = colorScheme.secondary,
         bg = guideHalo,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+        minRatio = chromeFloor,
     )
+    val artDecoMetallic = resolveArtDecoMetallicStyle(
+        metallic = extra.metallic,
+        fallbackAccent = colorScheme.primary,
+        reducedMotion = reducedMotion,
+        highContrast = highContrast,
+    )
+    val guideHaloOverBlack = ColorContrast.compositeOver(guideHalo, ColorContrast.BLACK)
+    val guideHaloOverWhite = ColorContrast.compositeOver(guideHalo, ColorContrast.WHITE)
+    fun resolveArtDecoOnHalo(tint: Color): Color = ColorContrast.ensureMinContrastAgainstBoth(
+        fg = tint,
+        bg1 = guideHaloOverBlack,
+        bg2 = guideHaloOverWhite,
+        minRatio = chromeFloor,
+    )
+    val artDecoHighlightBase = if (artDecoMetallic.useGradient && artDecoMetallic.gradientStops.size >= 3) {
+        artDecoMetallic.gradientStops[2]
+    } else {
+        artDecoMetallic.solidColor
+    }
+    val artDecoOuterPerimeterBase = resolveArtDecoOnHalo(artDecoMetallic.solidColor)
+    val artDecoInnerPerimeterBase = resolveArtDecoOnHalo(
+        ColorContrast.compositeOver(artDecoMetallic.subtleColor, guideHalo.copy(alpha = 1f)),
+    )
+    val artDecoCardinalTickBase = resolveArtDecoOnHalo(artDecoHighlightBase)
+    val artDecoDiagonalTickBase = resolveArtDecoOnHalo(colorScheme.secondary)
 
     return SoundRadarContrastColors(
         guideRingIdle = guideBase.copy(alpha = SOUND_RADAR_GUIDE_IDLE_ALPHA),
@@ -228,33 +356,17 @@ internal fun resolveSoundRadarContrastColors(
         cyberpunkCardinalTick = cyberpunkCardinalTickBase,
         cyberpunkDiagonalTick = cyberpunkDiagonalTickBase,
         cyberpunkTickHalo = guideHalo,
+        aeroFrontTick = stargatePrimaryBase.copy(alpha = SOUND_RADAR_FRONT_TICK_ALPHA),
+        aeroSideTick = stargateSecondaryBase.copy(alpha = SOUND_RADAR_SIDE_TICK_ALPHA),
+        aeroTickHalo = guideHalo,
+        aeroRingRim = stargateSecondaryBase,
+        artDecoOuterPerimeter = artDecoOuterPerimeterBase,
+        artDecoInnerPerimeter = artDecoInnerPerimeterBase,
+        artDecoPerimeterHalo = guideHalo,
+        artDecoCardinalTick = artDecoCardinalTickBase,
+        artDecoDiagonalTick = artDecoDiagonalTickBase,
+        artDecoTickHalo = guideHalo,
     )
-}
-
-/**
- * Pure-layout calculation of the peripheral radar ring diameter inside the HUD-cleared safe box.
- * Ensures the ring never collides with top/bottom HUD chrome, safe insets, or side drawers.
- */
-internal fun computeSoundRadarDiameterDp(
-    availableWidth: Dp,
-    availableHeight: Dp,
-): Dp {
-    val limiting = minOf(availableWidth, availableHeight)
-    val maxAllowed = (limiting - 16.dp).coerceAtLeast(0.dp)
-    if (maxAllowed <= 0.dp) return 0.dp
-    val target = limiting * 0.68f
-    return target.coerceIn(112.dp, 288.dp).coerceAtMost(maxAllowed)
-}
-
-/**
- * Converts listener-relative [azimuthRad] (`0` = front, `+PI/2` = right, `-PI/2` = left, `±PI` = back)
- * into Compose `Canvas.drawArc` degrees (`-90°` = 12 o'clock / top, `0°` = 3 o'clock / right).
- */
-internal fun soundRadarAzimuthToCanvasDeg(azimuthRad: Float): Float = Math.toDegrees(azimuthRad.toDouble()).toFloat() - 90f
-
-internal enum class SoundRadarPillEdge {
-    LEFT,
-    RIGHT,
 }
 
 /**
@@ -288,51 +400,115 @@ internal data class SoundRadarCaptionPillContrastColors(
 internal fun resolveSoundRadarCaptionPillContrastColors(
     colorScheme: ColorScheme,
     extra: LinkpointColors,
+    look: ResolvedLook,
+    glassEnabled: Boolean = true,
+    highContrast: Boolean = false,
 ): SoundRadarCaptionPillContrastColors {
-    val fill = colorScheme.surface.copy(alpha = 0.90f)
-    val darkBackdrop = Color(red = 0f, green = 0f, blue = 0f, alpha = 1f)
-    val brightBackdrop = Color(red = 1f, green = 1f, blue = 1f, alpha = 1f)
-    fun compositeOver(fg: Color, bg: Color): Color {
-        val a = fg.alpha.coerceIn(0f, 1f)
-        val inv = 1f - a
-        return Color(
-            red = fg.red * a + bg.red * inv,
-            green = fg.green * a + bg.green * inv,
-            blue = fg.blue * a + bg.blue * inv,
-            alpha = 1f,
+    val useFrosted = look.surfaceTreatment == SurfaceTreatment.FROSTED && glassEnabled
+    val useGloss = look.surfaceTreatment == SurfaceTreatment.GLOSS
+    val textFloor = if (highContrast) 7.0 else ColorContrast.WCAG_AA_TEXT
+    val chromeFloor = if (highContrast) 4.5 else ColorContrast.WCAG_AA_CHROME
+    val fill: Color
+    val backgrounds: List<Color>
+    val recentBorderBase: Color
+    val captionTextBase: Color
+    if (useFrosted) {
+        val tokens = resolveLiquidGlassCanvasTokens(
+            baseTint = colorScheme.hudOverlaySurface(look, glassEnabled = true),
+            look = look,
+            colorScheme = colorScheme,
+            extraColors = extra,
+            glassEnabled = true,
+            alpha = ColorContrast.LIQUID_GLASS_CARD_ALPHA,
+            refractionStrength = ColorContrast.LIQUID_GLASS_CARD_REFRACTION,
+            rimBorderBaseColor = look.liquidGlassRimBorder,
         )
+        fill = tokens.fillTint
+        backgrounds = tokens.compositeEnvelope
+        recentBorderBase = look.liquidGlassRimBorder
+        captionTextBase = look.liquidGlassForeground
+    } else if (look.surfaceTreatment == SurfaceTreatment.AQUA_PORCELAIN) {
+        val aquaPolicy = MacAquaAccessibilityPolicy.from(
+            highContrast = highContrast || look.highContrast,
+            glassEnabled = glassEnabled,
+            textFloor = textFloor,
+            chromeFloor = chromeFloor,
+        )
+        val porcelainHighlight = if (extra.isLight) colorScheme.surfaceContainerLowest else extra.specularHighlight
+        val baseFill = colorScheme.hudOverlaySurface(look, glassEnabled = aquaPolicy.allowGelSpecular)
+        val gel = resolveMacAquaGelStyle(
+            containerColor = baseFill,
+            primary = colorScheme.primary,
+            scrim = colorScheme.scrim,
+            specularHighlight = extra.specularHighlight,
+            foreground = colorScheme.onSurface,
+            alternateForeground = colorScheme.onPrimaryContainer,
+            minContrastRatio = aquaPolicy.textFloor,
+            allowSpecular = aquaPolicy.allowGelSpecular,
+        )
+        fill = if (aquaPolicy.forceOpaqueContainer) gel.base.copy(alpha = 1f) else gel.base
+        backgrounds = resolveMacAquaPorcelainEnvelope(
+            fill = fill,
+            highlight = porcelainHighlight,
+            shadow = colorScheme.scrim,
+            specularPeak = gel.specularPeakSurface,
+            isLight = extra.isLight,
+            glassEnabled = aquaPolicy.allowPorcelainHighlights,
+        )
+        recentBorderBase = colorScheme.outline
+        captionTextBase = colorScheme.onSurface
+    } else {
+        val rawFill = colorScheme.hudOverlaySurface(look, glassEnabled = glassEnabled)
+        val glossHighlight = if (useGloss) ColorContrast.specularHighlightFor(colorScheme, extra) else null
+        fill = if (useGloss && highContrast && glossHighlight != null) {
+            shiftHighContrastCaptionGlossFill(rawFill, glossHighlight)
+        } else {
+            rawFill
+        }
+        val baseBackgrounds = if (fill.alpha >= 1f) {
+            listOf(fill.copy(alpha = 1f))
+        } else {
+            listOf(
+                ColorContrast.compositeOver(fill, ColorContrast.BLACK),
+                ColorContrast.compositeOver(fill, ColorContrast.WHITE),
+            )
+        }
+        backgrounds = if (useGloss && glossHighlight != null) {
+            val glossed = ColorContrast.aeroGlossCompositedSurface(
+                base = fill,
+                highlight = glossHighlight,
+            )
+            baseBackgrounds + listOf(fill.copy(alpha = 1f), glossed)
+        } else {
+            baseBackgrounds
+        }
+        recentBorderBase = colorScheme.outline
+        captionTextBase = colorScheme.onSurface
     }
-    val bgOverDark = compositeOver(fill, darkBackdrop)
-    val bgOverLight = compositeOver(fill, brightBackdrop)
-    val borderLive = ColorContrast.ensureMinContrastAgainstBoth(
+    val borderLive = ColorContrast.ensureMinContrastAgainstAll(
         fg = extra.info,
-        bg1 = bgOverDark,
-        bg2 = bgOverLight,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+        backgrounds = backgrounds,
+        minRatio = chromeFloor,
     )
-    val borderRecent = ColorContrast.ensureMinContrastAgainstBoth(
-        fg = colorScheme.outline,
-        bg1 = bgOverDark,
-        bg2 = bgOverLight,
-        minRatio = ColorContrast.WCAG_AA_CHROME,
+    val borderRecent = ColorContrast.ensureMinContrastAgainstAll(
+        fg = recentBorderBase,
+        backgrounds = backgrounds,
+        minRatio = chromeFloor,
     )
-    val speakerText = ColorContrast.ensureMinContrastAgainstBoth(
+    val speakerText = ColorContrast.ensureMinContrastAgainstAll(
         fg = extra.info,
-        bg1 = bgOverDark,
-        bg2 = bgOverLight,
-        minRatio = ColorContrast.WCAG_AA_TEXT,
+        backgrounds = backgrounds,
+        minRatio = textFloor,
     )
-    val distanceText = ColorContrast.ensureMinContrastAgainstBoth(
+    val distanceText = ColorContrast.ensureMinContrastAgainstAll(
         fg = colorScheme.onSurfaceVariant,
-        bg1 = bgOverDark,
-        bg2 = bgOverLight,
-        minRatio = ColorContrast.WCAG_AA_TEXT,
+        backgrounds = backgrounds,
+        minRatio = textFloor,
     )
-    val captionText = ColorContrast.ensureMinContrastAgainstBoth(
-        fg = colorScheme.onSurface,
-        bg1 = bgOverDark,
-        bg2 = bgOverLight,
-        minRatio = ColorContrast.WCAG_AA_TEXT,
+    val captionText = ColorContrast.ensureMinContrastAgainstAll(
+        fg = captionTextBase,
+        backgrounds = backgrounds,
+        minRatio = textFloor,
     )
     return SoundRadarCaptionPillContrastColors(
         fill = fill,
@@ -345,6 +521,42 @@ internal fun resolveSoundRadarCaptionPillContrastColors(
     )
 }
 
+private fun shiftHighContrastCaptionGlossFill(
+    fill: Color,
+    highlight: Color,
+): Color {
+    fun backgroundsFor(candidate: Color): List<Color> {
+        val opaque = candidate.copy(alpha = 1f)
+        val glossed = ColorContrast.aeroGlossCompositedSurface(opaque, highlight)
+        return if (candidate.alpha >= 1f) {
+            listOf(opaque, glossed)
+        } else {
+            listOf(
+                opaque,
+                glossed,
+                ColorContrast.compositeOver(candidate, ColorContrast.BLACK),
+                ColorContrast.compositeOver(candidate, ColorContrast.WHITE),
+            )
+        }
+    }
+    val initialBgs = backgroundsFor(fill)
+    val whiteMin = initialBgs.minOf { ColorContrast.contrastRatio(ColorContrast.WHITE, it) }
+    val blackMin = initialBgs.minOf { ColorContrast.contrastRatio(ColorContrast.BLACK, it) }
+    if (maxOf(whiteMin, blackMin) >= 7.0) return fill
+    val opaque = fill.copy(alpha = 1f)
+    val endpoint = if (whiteMin >= blackMin) ColorContrast.WHITE else ColorContrast.BLACK
+    val away = if (endpoint == ColorContrast.WHITE) ColorContrast.BLACK else ColorContrast.WHITE
+    var lo = 0f
+    var hi = 1f
+    repeat(24) {
+        val mid = (lo + hi) / 2f
+        val candidate = ColorContrast.blend(opaque, away, mid).copy(alpha = fill.alpha)
+        val minRatio = backgroundsFor(candidate).minOf { ColorContrast.contrastRatio(endpoint, it) }
+        if (minRatio >= 7.0) hi = mid else lo = mid
+    }
+    return ColorContrast.blend(opaque, away, hi).copy(alpha = fill.alpha)
+}
+
 /**
  * Extracts the set of avatar UUIDs currently rendered as visible on-screen 3D voice bubbles
  * so [SoundRadarOverlay] suppresses duplicate off-screen edge pills for those speakers.
@@ -352,15 +564,15 @@ internal fun resolveSoundRadarCaptionPillContrastColors(
 internal fun extractOnScreenVoiceSpeakerIds(
     projectedWorldLabels: List<ProjectedWorldLabel>,
 ): Set<UUID> {
-    if (projectedWorldLabels.isEmpty()) return emptySet()
-    val ids = LinkedHashSet<UUID>()
+    var ids: LinkedHashSet<UUID>? = null
     for (label in projectedWorldLabels) {
         if (label.kind == ProjectedWorldLabelKind.VOICE_CAPTION_BUBBLE) {
             val id = label.avatarFullId ?: continue
-            val _ = ids.add(id)
+            val target = ids ?: LinkedHashSet<UUID>().also { ids = it }
+            val _ = target.add(id)
         }
     }
-    return ids
+    return ids ?: emptySet()
 }
 
 /**
@@ -417,8 +629,61 @@ internal fun selectOffScreenVoiceCaptionPills(
 }
 
 /**
- * Lightweight, strictly touch-passthrough peripheral 3D HUD sound and voice radar ring
- * with optional off-screen directional voice caption pills.
+ * Computes the ring-local pixel center of a directional radar blip for [azimuthRad] on a ring
+ * centered at [ringCenter] with radius [ringRadiusPx].
+ */
+internal fun computeSoundRadarBlipCenterPx(
+    azimuthRad: Float,
+    ringCenter: Offset,
+    ringRadiusPx: Float,
+): Offset {
+    val centerDeg = soundRadarAzimuthToCanvasDeg(azimuthRad)
+    val midRad = Math.toRadians(centerDeg.toDouble())
+    return Offset(
+        x = ringCenter.x + cos(midRad).toFloat() * ringRadiusPx,
+        y = ringCenter.y + sin(midRad).toFloat() * ringRadiusPx,
+    )
+}
+
+/**
+ * Pure hit-testing helper for [SoundRadarOverlayContent]: returns the closest interactive 3D sound
+ * blip within [hitRadiusPx] of [tapOffset] (breaking distance ties by higher [SoundRadarBlip.intensity]),
+ * or `null` when the tap misses all interactive blips so touches pass through to the 3D viewport.
+ */
+internal fun hitTestSoundRadarBlip(
+    tapOffset: Offset,
+    blips: List<SoundRadarBlip>,
+    ringCenter: Offset,
+    ringRadiusPx: Float,
+    hitRadiusPx: Float,
+): SoundRadarBlip? {
+    if (blips.isEmpty() || ringRadiusPx <= 0f || hitRadiusPx <= 0f) return null
+    val maxDistSq = hitRadiusPx * hitRadiusPx
+    var bestBlip: SoundRadarBlip? = null
+    var bestDistSq = Float.POSITIVE_INFINITY
+    for (blip in blips) {
+        if (blip.kind == SoundRadarBlipKind.VOICE) continue
+        if (blip.mixerSourceKey == null && blip.sourceId == null) continue
+        val center = computeSoundRadarBlipCenterPx(blip.azimuthRad, ringCenter, ringRadiusPx)
+        val dx = tapOffset.x - center.x
+        val dy = tapOffset.y - center.y
+        val distSq = dx * dx + dy * dy
+        if (distSq <= maxDistSq) {
+            val isCloser = distSq < bestDistSq - 1e-3f
+            val isTieLouder = abs(distSq - bestDistSq) <= 1e-3f &&
+                (bestBlip == null || blip.intensity > bestBlip.intensity)
+            if (isCloser || isTieLouder) {
+                bestBlip = blip
+                bestDistSq = distSq
+            }
+        }
+    }
+    return bestBlip
+}
+
+/**
+ * Lightweight, touch-passthrough peripheral 3D HUD sound and voice radar ring with optional
+ * interactive per-blip quick-mute popover and off-screen directional voice caption pills.
  *
  * Collects [blipsFlow] locally so 10 Hz sound/voice ticks only redraw the Canvas without
  * recomposing the surrounding 3D world HUD.
@@ -437,12 +702,30 @@ internal fun SoundRadarOverlay(
     showEdgeVoiceCaptionPills: Boolean = false,
     allowVoiceSpeakerNames: Boolean = true,
     allowVoiceCaptions: Boolean = true,
+    obstacleRects: List<HudRect> = emptyList(),
+    scale: Float = HudOverlayLayoutSettings.DEFAULT_CLUSTER_SCALE,
+    editPreviewMode: Boolean = false,
+    sourceOverridesFlow: StateFlow<SoundSourceOverrides>? = null,
+    onSetSourceGain: ((UUID, Float) -> Unit)? = null,
+    onToggleSessionMute: ((UUID) -> Unit)? = null,
+    onOpenMixer: (() -> Unit)? = null,
 ) {
     if (!visible) return
+    LocalRecompositionObserver.current?.invoke("SoundRadarOverlay")
     val blips by blipsFlow.collectAsStateWithLifecycle()
-    val projectedLabels = projectedWorldLabelsFlow?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val onScreenVoiceSpeakerIds = remember(projectedLabels) {
-        extractOnScreenVoiceSpeakerIds(projectedLabels)
+    val sourceOverrides = sourceOverridesFlow?.collectAsStateWithLifecycle()?.value ?: SoundSourceOverrides()
+    val onScreenVoiceSpeakerIds = if (showEdgeVoiceCaptionPills && projectedWorldLabelsFlow != null) {
+        val initialSpeakerIds = remember(projectedWorldLabelsFlow) {
+            SpeakerIdSet.of(extractOnScreenVoiceSpeakerIds(projectedWorldLabelsFlow.value))
+        }
+        val onScreenVoiceSpeakerIdsFlow = remember(projectedWorldLabelsFlow) {
+            projectedWorldLabelsFlow
+                .map { labels -> SpeakerIdSet.of(extractOnScreenVoiceSpeakerIds(labels)) }
+                .distinctUntilChanged()
+        }
+        onScreenVoiceSpeakerIdsFlow.collectAsStateWithLifecycle(initialValue = initialSpeakerIds).value
+    } else {
+        SpeakerIdSet.EMPTY
     }
     SoundRadarOverlayContent(
         blips = blips,
@@ -455,6 +738,13 @@ internal fun SoundRadarOverlay(
         showEdgeVoiceCaptionPills = showEdgeVoiceCaptionPills,
         allowVoiceSpeakerNames = allowVoiceSpeakerNames,
         allowVoiceCaptions = allowVoiceCaptions,
+        obstacleRects = obstacleRects,
+        scale = scale,
+        editPreviewMode = editPreviewMode,
+        sourceOverrides = sourceOverrides,
+        onSetSourceGain = onSetSourceGain,
+        onToggleSessionMute = onToggleSessionMute,
+        onOpenMixer = onOpenMixer,
         modifier = modifier,
     )
 }
@@ -467,20 +757,55 @@ internal fun SoundRadarOverlayContent(
     modifier: Modifier = Modifier,
     extraHudPadH: Dp = 0.dp,
     trailingDrawerClearance: Dp = 0.dp,
-    onScreenVoiceSpeakerIds: Set<UUID> = emptySet(),
+    onScreenVoiceSpeakerIds: SpeakerIdSet = SpeakerIdSet.EMPTY,
     showRadarRing: Boolean = true,
     showEdgeVoiceCaptionPills: Boolean = false,
     allowVoiceSpeakerNames: Boolean = true,
     allowVoiceCaptions: Boolean = true,
+    obstacleRects: List<HudRect> = emptyList(),
+    scale: Float = HudOverlayLayoutSettings.DEFAULT_CLUSTER_SCALE,
+    editPreviewMode: Boolean = false,
+    sourceOverrides: SoundSourceOverrides = SoundSourceOverrides(),
+    onSetSourceGain: ((UUID, Float) -> Unit)? = null,
+    onToggleSessionMute: ((UUID) -> Unit)? = null,
+    onOpenMixer: (() -> Unit)? = null,
 ) {
+    LocalRecompositionObserver.current?.invoke("SoundRadarOverlayContent")
+    val clampedScale = HudOverlayLayoutSettings.clampClusterScale(scale)
     val lp = LocalLinkpoint.current
     val cs = MaterialTheme.colorScheme
     val pack = LocalLinkpointLayout.current
     val look = LocalLinkpointLook.current
-    val colors = resolveSoundRadarContrastColors(cs, lp)
-    val pillColors = remember(cs, lp) { resolveSoundRadarCaptionPillContrastColors(cs, lp) }
-    val pillFrameStyle = remember(pack, look, cs) {
-        resolveViewportHoverTooltipFrameStyle(pack, look, cs)
+    val glassEnabled = LocalGlassEffectsEnabled.current
+    val reducedMotion = rememberReducedMotionEnabled() || LocalLinkpointMotion.current.isMotionCollapsed
+    val highContrast = rememberHighContrastEnabled()
+    val colors = remember(cs, lp, reducedMotion, highContrast) {
+        resolveSoundRadarContrastColors(
+            colorScheme = cs,
+            extra = lp,
+            reducedMotion = reducedMotion,
+            highContrast = highContrast,
+        )
+    }
+    val aeroGlossColors = remember(cs, lp) { resolveFrutigerAeroGlossColors(cs, lp) }
+    val aeroRingBase = remember(cs, look, glassEnabled) { cs.hudOverlaySurface(look, glassEnabled = glassEnabled) }
+    val pillColors = remember(cs, lp, look, glassEnabled, highContrast) {
+        resolveSoundRadarCaptionPillContrastColors(
+            colorScheme = cs,
+            extra = lp,
+            look = look,
+            glassEnabled = glassEnabled,
+            highContrast = highContrast,
+        )
+    }
+    val pillFrameStyle = remember(pack, look, cs, lp, glassEnabled) {
+        resolveViewportHoverTooltipFrameStyle(
+            layout = pack,
+            look = look,
+            colorScheme = cs,
+            extraColors = lp,
+            glassEnabled = glassEnabled,
+        )
     }
     val redactedSpeakerLabel = stringResource(R.string.social_voice_captions_speaker_redacted)
     val captionPills = remember(
@@ -496,7 +821,7 @@ internal fun SoundRadarOverlayContent(
         } else {
             selectOffScreenVoiceCaptionPills(
                 blips = blips,
-                onScreenVoiceSpeakerIds = onScreenVoiceSpeakerIds,
+                onScreenVoiceSpeakerIds = onScreenVoiceSpeakerIds.ids,
                 allowSpeakerNames = allowVoiceSpeakerNames,
                 allowVoiceCaptions = allowVoiceCaptions,
                 redactedSpeakerLabel = redactedSpeakerLabel,
@@ -505,45 +830,218 @@ internal fun SoundRadarOverlayContent(
     }
     val textMeasurer = rememberTextMeasurer(cacheSize = 24)
     val typography = MaterialTheme.typography
-    val speakerStyle = remember(typography) {
-        typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    val speakerStyle = remember(typography, clampedScale) {
+        typography.labelSmall.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontSize = typography.labelSmall.fontSize * clampedScale,
+        )
     }
-    val distanceStyle = remember(typography) {
-        typography.labelSmall.copy(fontFeatureSettings = "tnum")
+    val distanceStyle = remember(typography, clampedScale) {
+        typography.labelSmall.copy(
+            fontFeatureSettings = "tnum",
+            fontSize = typography.labelSmall.fontSize * clampedScale,
+        )
     }
-    val captionStyle = remember(typography) {
-        typography.bodySmall
+    val captionStyle = remember(typography, clampedScale) {
+        typography.bodySmall.copy(
+            fontSize = typography.bodySmall.fontSize * clampedScale,
+        )
     }
     val chevronPath = remember { Path() }
     val pillPath = remember { Path() }
+    val interactiveBlipsEnabled = !editPreviewMode &&
+        (onSetSourceGain != null || onToggleSessionMute != null || onOpenMixer != null)
+    var selectedBlipSnapshot by remember { mutableStateOf<SoundRadarBlip?>(null) }
+    var focusedBlipId by remember { mutableStateOf<String?>(null) }
+    var restoreBlipFocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
+    val activeSelectedBlip = selectedBlipSnapshot?.let { snapshot ->
+        blips.firstOrNull {
+            it.id == snapshot.id ||
+                (it.mixerSourceKey != null && it.mixerSourceKey == snapshot.mixerSourceKey)
+        } ?: snapshot
+    }
 
+    // Fixed outer inset (pack-invariant footprint): do not derive from the
+    // density-varying textButtonHorizontalPadding button-interior token.
+    val startPad = 8.dp + extraHudPadH
+    val endPad = maxOf(8.dp + extraHudPadH, trailingDrawerClearance)
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
             .padding(
-                start = 8.dp + extraHudPadH,
-                end = maxOf(8.dp + extraHudPadH, trailingDrawerClearance),
+                start = startPad,
+                end = endPad,
                 top = hudTopClearance,
                 bottom = hudBottomClearance,
             )
             .testTag(SOUND_RADAR_OVERLAY_TEST_TAG),
     ) {
-        val ringDiameter = computeSoundRadarDiameterDp(
-            availableWidth = maxWidth,
-            availableHeight = maxHeight,
-        )
+        val obstacleLayout = remember(
+            maxWidth,
+            maxHeight,
+            startPad,
+            hudTopClearance,
+            showRadarRing,
+            obstacleRects,
+            clampedScale,
+        ) {
+            computeSoundRadarObstacleAwareLayout(
+                overlayWidthDp = maxWidth.value,
+                overlayHeightDp = maxHeight.value,
+                overlayOriginXdp = startPad.value,
+                overlayOriginYdp = hudTopClearance.value,
+                showRadarRing = showRadarRing,
+                obstacleRects = obstacleRects,
+                scale = clampedScale,
+            )
+        }
+        val ringDiameter = obstacleLayout.ringDiameterDp.dp
         if (showRadarRing && ringDiameter > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .padding(
+                        start = obstacleLayout.ringStartInsetDp.dp,
+                        end = obstacleLayout.ringEndInsetDp.dp,
+                        top = obstacleLayout.ringTopInsetDp.dp,
+                        bottom = obstacleLayout.ringBottomInsetDp.dp,
+                    )
+                    .size(ringDiameter),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(SOUND_RADAR_CANVAS_TEST_TAG),
+                ) {
+                    drawSoundRadarRing(
+                        blips = blips,
+                        colors = colors,
+                        navChrome = pack.navChrome,
+                        aeroGlossColors = aeroGlossColors,
+                        aeroRingBase = aeroRingBase,
+                        glassEnabled = glassEnabled,
+                        selectedBlipId = activeSelectedBlip?.id,
+                        focusedBlipId = focusedBlipId,
+                    )
+                }
+                if (interactiveBlipsEnabled) {
+                    val ringCenterDp = obstacleLayout.ringDiameterDp * 0.5f
+                    val ringRadiusDp = (ringCenterDp - SOUND_RADAR_RING_INSET_DP).coerceAtLeast(16f)
+                    val halfTargetDp = SOUND_RADAR_BLIP_HIT_TARGET_DP * 0.5f
+                    for (blip in blips) {
+                        if (blip.kind == SoundRadarBlipKind.VOICE) continue
+                        val sourceKey = blip.mixerSourceKey ?: blip.sourceId ?: continue
+                        key(blip.id) {
+                            val centerDp = computeSoundRadarBlipCenterPx(
+                                azimuthRad = blip.azimuthRad,
+                                ringCenter = Offset(ringCenterDp, ringCenterDp),
+                                ringRadiusPx = ringRadiusDp,
+                            )
+                            val distanceText = LocaleFormatters.formatMeters(blip.distanceMeters.coerceAtLeast(0f))
+                            val blipContentDesc = stringResource(
+                                R.string.world_sound_radar_blip_cd,
+                                blip.label,
+                                distanceText,
+                            )
+                            val blipInteractionSource = remember { MutableInteractionSource() }
+                            val blipFocusRequester = remember { FocusRequester() }
+                            Box(
+                                modifier = Modifier
+                                    .offset(
+                                        x = (centerDp.x - halfTargetDp).dp,
+                                        y = (centerDp.y - halfTargetDp).dp,
+                                    )
+                                    .size(SOUND_RADAR_BLIP_HIT_TARGET_DP.dp)
+                                    .focusRequester(blipFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            focusedBlipId = blip.id
+                                        } else if (focusedBlipId == blip.id) {
+                                            focusedBlipId = null
+                                        }
+                                    }
+                                    .semantics {
+                                        contentDescription = blipContentDesc
+                                    }
+                                    .linkpointFocusRing(
+                                        interactionSource = blipInteractionSource,
+                                        shape = LocalLinkpointLook.current.badgeShape,
+                                    )
+                                    .audioClickable(
+                                        interactionSource = blipInteractionSource,
+                                        indication = null,
+                                        role = Role.Button,
+                                        sound = null,
+                                    ) {
+                                        restoreBlipFocusRequester = blipFocusRequester
+                                        selectedBlipSnapshot = blip
+                                    }
+                                    .testTag("sound_radar_blip_hit_$sourceKey"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (editPreviewMode && maxWidth > 0.dp && maxHeight > 0.dp) {
+            val previewLaneStyle = remember(look) { resolveSoundRadarEditPreviewLaneStyle(look) }
             Canvas(
                 modifier = Modifier
-                    .size(ringDiameter)
-                    .testTag(SOUND_RADAR_CANVAS_TEST_TAG),
+                    .fillMaxSize()
+                    .testTag(SOUND_RADAR_EDIT_PREVIEW_LANES_TEST_TAG),
             ) {
-                drawSoundRadarRing(
-                    blips = blips,
-                    colors = colors,
-                    navChrome = pack.navChrome,
+                val laneStroke = Stroke(
+                    width = previewLaneStyle.strokeWidth.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
                 )
+                val edgeMarginPx = SOUND_RADAR_PILL_EDGE_MARGIN_DP.dp.toPx()
+                val laneFill = cs.primary.copy(alpha = 0.08f)
+                val laneBorder = colors.guideRingActive.copy(alpha = 0.72f)
+                val cornerPx = previewLaneStyle.cornerRadius.toPx()
+                val corner = CornerRadius(cornerPx, cornerPx)
+                val chamferCutPx = pillFrameStyle.cornerSizeDp.toPx()
+                val drawPreviewLane: (Float, Float, Float, Float) -> Unit = { leftPx, topPx, wPx, hPx ->
+                    if (pillFrameStyle.cornerStyle == HudOverlayCornerStyle.CHAMFER) {
+                        buildChamferedRectPath(
+                            path = pillPath,
+                            left = leftPx,
+                            top = topPx,
+                            width = wPx,
+                            height = hPx,
+                            cutPx = chamferCutPx,
+                        )
+                        drawPath(path = pillPath, color = laneFill)
+                        drawPath(path = pillPath, color = laneBorder, style = laneStroke)
+                    } else {
+                        val topLeft = Offset(leftPx, topPx)
+                        val rectSize = Size(wPx, hPx)
+                        drawLaneRoundRect(color = laneFill, topLeft = topLeft, size = rectSize, cornerRadius = corner)
+                        drawLaneRoundRect(
+                            color = laneBorder,
+                            topLeft = topLeft,
+                            size = rectSize,
+                            cornerRadius = corner,
+                            style = laneStroke,
+                        )
+                    }
+                }
+                if (obstacleLayout.leftEdgeMaxPillWidthDp >= SOUND_RADAR_PILL_MIN_READABLE_WIDTH_DP) {
+                    val wPx = obstacleLayout.leftEdgeMaxPillWidthDp.dp.toPx()
+                    for (interval in obstacleLayout.leftEdgeSafeIntervals) {
+                        val hPx = interval.heightDp.dp.toPx()
+                        if (hPx < 24.dp.toPx()) continue
+                        drawPreviewLane(edgeMarginPx, interval.topDp.dp.toPx(), wPx, hPx)
+                    }
+                }
+                if (obstacleLayout.rightEdgeMaxPillWidthDp >= SOUND_RADAR_PILL_MIN_READABLE_WIDTH_DP) {
+                    val wPx = obstacleLayout.rightEdgeMaxPillWidthDp.dp.toPx()
+                    val leftPx = (size.width - edgeMarginPx - wPx).coerceAtLeast(edgeMarginPx)
+                    for (interval in obstacleLayout.rightEdgeSafeIntervals) {
+                        val hPx = interval.heightDp.dp.toPx()
+                        if (hPx < 24.dp.toPx()) continue
+                        drawPreviewLane(leftPx, interval.topDp.dp.toPx(), wPx, hPx)
+                    }
+                }
             }
         }
         if (captionPills.isNotEmpty() && maxWidth > 0.dp && maxHeight > 0.dp) {
@@ -563,10 +1061,267 @@ internal fun SoundRadarOverlayContent(
                     pillPath = pillPath,
                     cornerStyle = pillFrameStyle.cornerStyle,
                     chamferCutDp = pillFrameStyle.cornerSizeDp,
+                    obstacleLayout = obstacleLayout,
+                    scale = clampedScale,
+                    useAeroGloss = pillFrameStyle.useAeroGloss,
+                    aeroAccent = pillFrameStyle.aeroAccent,
+                    aeroHighlight = pillFrameStyle.aeroHighlight,
+                    useFrostedGlass = pillFrameStyle.useFrostedGlass,
+                    frostedHighlight = pillFrameStyle.frostedHighlight,
+                    frostedIsLight = pillFrameStyle.frostedIsLight,
+                    useAquaPorcelain = pillFrameStyle.useAquaPorcelain,
+                    aquaHighlight = pillFrameStyle.aquaHighlight,
+                    aquaShadow = pillFrameStyle.aquaShadow,
+                    aquaIsLight = pillFrameStyle.aquaIsLight,
+                    glassEnabled = glassEnabled,
                 )
             }
         }
+        if (activeSelectedBlip != null && interactiveBlipsEnabled) {
+            val sourceKey = activeSelectedBlip.mixerSourceKey ?: activeSelectedBlip.sourceId
+            if (sourceKey != null) {
+                AccessibleModalOverlayHost(
+                    paneTitle = activeSelectedBlip.label,
+                    onDismiss = { selectedBlipSnapshot = null },
+                    scrimColor = Color.Transparent,
+                    contentAlignment = Alignment.BottomCenter,
+                    scrimTestTag = SOUND_RADAR_QUICK_MUTE_DISMISS_TEST_TAG,
+                    restoreFocusRequester = restoreBlipFocusRequester,
+                    focusKey = activeSelectedBlip.id,
+                ) { headerFocusRequester, dismissOverlay ->
+                    SoundRadarQuickMutePopover(
+                        blip = activeSelectedBlip,
+                        sourceKey = sourceKey,
+                        overrides = sourceOverrides,
+                        headerFocusRequester = headerFocusRequester,
+                        onSetSourceGain = { gain -> onSetSourceGain?.invoke(sourceKey, gain) },
+                        onToggleSessionMute = { onToggleSessionMute?.invoke(sourceKey) },
+                        onOpenMixer = {
+                            if (onOpenMixer != null) {
+                                selectedBlipSnapshot = null
+                                onOpenMixer()
+                            } else {
+                                dismissOverlay()
+                            }
+                        },
+                        onDismiss = dismissOverlay,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(
+                                start = startPad,
+                                end = startPad,
+                                bottom = LocalLinkpointLook.current.densityTokens.listSpacing,
+                            )
+                            .widthIn(max = 360.dp)
+                            .fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
+}
+
+@Composable
+internal fun SoundRadarQuickMutePopover(
+    blip: SoundRadarBlip,
+    sourceKey: UUID,
+    overrides: SoundSourceOverrides,
+    headerFocusRequester: FocusRequester,
+    onSetSourceGain: (Float) -> Unit,
+    onToggleSessionMute: () -> Unit,
+    onOpenMixer: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalLinkpointLook.current.densityTokens
+    val performUiAudio = rememberUiAudioPerformer()
+    val isMuted = overrides.isMuted(sourceKey)
+    val effectiveGain = if (isMuted) 0f else overrides.gainFor(sourceKey).coerceIn(0f, 1f)
+    val gainPercent = (effectiveGain * 100f).roundToInt().coerceIn(0, 100)
+    val categoryLabel = when (blip.kind) {
+        SoundRadarBlipKind.AVATAR_SOUND -> stringResource(R.string.world_sound_explorer_category_avatar)
+        SoundRadarBlipKind.OBJECT_SOUND -> stringResource(R.string.world_sound_explorer_category_object)
+        SoundRadarBlipKind.VOICE -> stringResource(R.string.world_sound_explorer_category_avatar)
+    }
+    val modeLabel = stringResource(
+        if (blip.looping) R.string.world_sound_explorer_looping else R.string.world_sound_explorer_one_shot,
+    )
+    val distanceLabel = LocaleFormatters.formatMeters(blip.distanceMeters.coerceAtLeast(0f))
+    val activityLabel = when {
+        isMuted -> stringResource(R.string.world_sound_live_mixer_activity_muted)
+        blip.intensity >= 0.6f -> stringResource(R.string.world_sound_live_mixer_activity_high)
+        blip.intensity >= 0.25f -> stringResource(R.string.world_sound_live_mixer_activity_moderate)
+        else -> stringResource(R.string.world_sound_live_mixer_activity_quiet)
+    }
+    val loudnessLabel = stringResource(R.string.world_sound_live_mixer_loudness_label)
+    val sliderContentDesc = stringResource(R.string.world_sound_live_mixer_source_volume_cd, blip.label)
+    val sliderStateDesc =
+        if (isMuted) stringResource(R.string.world_sound_live_mixer_muted_badge) else "$gainPercent%"
+
+    ThemedSurface(
+        role = ThemedSurfaceRole.VIEWPORT_OVERLAY,
+        modifier = modifier
+            .consumeModalSurfaceTaps()
+            .testTag(SOUND_RADAR_QUICK_MUTE_POPOVER_TEST_TAG),
+    ) {
+        val cs = MaterialTheme.colorScheme
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(density.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = blip.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.linkpointFocusableHeader(headerFocusRequester),
+                    )
+                    Text(
+                        text = "$categoryLabel · $modeLabel · $distanceLabel",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                ThemedIconButton(
+                    onClick = onDismiss,
+                    playInteractionSound = false,
+                    modifier = Modifier
+                        .defaultMinSize(48.dp, 48.dp)
+                        .testTag(SOUND_RADAR_QUICK_MUTE_CLOSE_TEST_TAG),
+                ) {
+                    Icon(
+                        imageVector = LinkpointIcons.Action.Close,
+                        contentDescription = stringResource(R.string.world_sound_radar_popover_close_cd),
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = loudnessLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Text(
+                        text = activityLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isMuted) cs.error else cs.primary,
+                    )
+                }
+                SegmentedMeter(
+                    value = if (isMuted) 0f else blip.intensity.coerceIn(0f, 1f) * 100f,
+                    min = 0f,
+                    max = 100f,
+                    segments = 12,
+                    isLive = !isMuted,
+                    contentDescription = "$loudnessLabel: $activityLabel",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+            ) {
+                Icon(
+                    imageVector = if (isMuted) LinkpointIcons.Media.VolumeMuted else LinkpointIcons.Media.VolumeOn,
+                    contentDescription = null,
+                    tint = if (isMuted) cs.error else cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                ThemedSlider(
+                    value = effectiveGain,
+                    onValueChange = onSetSourceGain,
+                    valueRange = 0f..1f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .semantics {
+                            contentDescription = sliderContentDesc
+                            stateDescription = sliderStateDesc
+                        }
+                        .testTag(SOUND_RADAR_QUICK_MUTE_SLIDER_TEST_TAG),
+                )
+                Text(
+                    text = "$gainPercent%",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = if (isMuted) cs.error else cs.onSurface,
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp),
+                )
+            }
+
+            val muteStateDescription = stringResource(
+                if (isMuted) {
+                    R.string.world_sound_live_mixer_unmute_session
+                } else {
+                    R.string.world_sound_live_mixer_mute_session
+                },
+            )
+            AdaptiveCardActionBar(
+                actions = listOf(
+                    AdaptiveCardButtonAction(
+                        label = muteStateDescription,
+                        onClick = {
+                            LinkpointUiAudio.performToggle(performUiAudio, checked = !isMuted)
+                            onToggleSessionMute()
+                        },
+                        variant = if (isMuted) ThemedButtonVariant.PRIMARY else ThemedButtonVariant.TONAL,
+                        icon = if (isMuted) LinkpointIcons.Media.VolumeOn else LinkpointIcons.Media.VolumeMuted,
+                        stateDescription = muteStateDescription,
+                        playInteractionSound = false,
+                        testTag = SOUND_RADAR_QUICK_MUTE_BUTTON_TEST_TAG,
+                    ),
+                    AdaptiveCardButtonAction(
+                        label = stringResource(R.string.world_sound_radar_open_mixer),
+                        onClick = onOpenMixer,
+                        variant = ThemedButtonVariant.OUTLINED,
+                        playInteractionSound = false,
+                        testTag = SOUND_RADAR_QUICK_MUTE_OPEN_MIXER_TEST_TAG,
+                    ),
+                ),
+                strategy = AdaptiveCardActionStrategy.STACKED_ROWS,
+                horizontalSpacing = density.listSpacing,
+                verticalSpacing = density.listSpacing,
+            )
+
+            Text(
+                text = stringResource(R.string.world_sound_radar_popover_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawLaneRoundRect(
+    color: Color,
+    topLeft: Offset,
+    size: Size,
+    cornerRadius: CornerRadius,
+    style: DrawStyle = Fill,
+) {
+    val path = Path().apply {
+        addRoundRect(RoundRect(rect = Rect(topLeft, size), cornerRadius = cornerRadius))
+    }
+    drawPath(path = path, color = color, style = style)
 }
 
 private fun DrawScope.drawOffScreenVoiceCaptionPills(
@@ -580,34 +1335,47 @@ private fun DrawScope.drawOffScreenVoiceCaptionPills(
     pillPath: Path,
     cornerStyle: HudOverlayCornerStyle,
     chamferCutDp: Dp,
+    obstacleLayout: SoundRadarObstacleAwareLayout,
+    scale: Float = HudOverlayLayoutSettings.DEFAULT_CLUSTER_SCALE,
+    useAeroGloss: Boolean = false,
+    aeroAccent: Color = Color.Unspecified,
+    aeroHighlight: Color = Color.Unspecified,
+    useFrostedGlass: Boolean = false,
+    frostedHighlight: Color = Color.Unspecified,
+    frostedIsLight: Boolean = false,
+    useAquaPorcelain: Boolean = false,
+    aquaHighlight: Color = Color.Unspecified,
+    aquaShadow: Color = Color.Unspecified,
+    aquaIsLight: Boolean = false,
+    glassEnabled: Boolean = true,
 ) {
     if (pills.isEmpty() || size.width <= 0f || size.height <= 0f) return
-    val edgeMarginPx = 6.dp.toPx()
-    val padHPx = 10.dp.toPx()
-    val padVPx = 6.dp.toPx()
-    val headerGapPx = 6.dp.toPx()
-    val lineGapPx = 3.dp.toPx()
-    val pillGapPx = 8.dp.toPx()
-    val chevronSizePx = 10.dp.toPx()
+    val clampedScale = HudOverlayLayoutSettings.clampClusterScale(scale)
+    val padHPx = (10.dp * clampedScale).toPx()
+    val padVPx = (6.dp * clampedScale).toPx()
+    val headerGapPx = (6.dp * clampedScale).toPx()
+    val lineGapPx = (3.dp * clampedScale).toPx()
+    val chevronSizePx = (10.dp * clampedScale).toPx()
     val borderWidthPx = 1.25.dp.toPx()
-    val cornerRadiusPx = 12.dp.toPx()
-    val chamferCutPx = chamferCutDp.toPx()
-    val maxPillWidthPx = minOf(228.dp.toPx(), size.width * 0.44f).coerceAtLeast(112.dp.toPx())
-    val maxContentWidthPx = (maxPillWidthPx - padHPx * 2f).roundToInt().coerceAtLeast(64)
+    val cornerRadiusPx = (12.dp * clampedScale).toPx()
+    val chamferCutPx = (chamferCutDp * clampedScale).toPx()
+    val overlayWidthDp = size.width.toDp().value
+    val overlayHeightDp = size.height.toDp().value
 
     data class MeasuredPill(
         val pill: SoundRadarCaptionPill,
-        val widthPx: Float,
-        val heightPx: Float,
-        val desiredCenterY: Float,
+        val widthDp: Float,
+        val heightDp: Float,
+        val desiredCenterYDp: Float,
         val speakerLayout: androidx.compose.ui.text.TextLayoutResult,
         val distanceLayout: androidx.compose.ui.text.TextLayoutResult,
         val captionLayout: androidx.compose.ui.text.TextLayoutResult,
     )
 
-    val leftMeasured = ArrayList<MeasuredPill>(pills.size)
-    val rightMeasured = ArrayList<MeasuredPill>(pills.size)
-    for (pill in pills) {
+    fun measurePillForEdge(pill: SoundRadarCaptionPill, maxPillWidthDp: Float): MeasuredPill? {
+        if (maxPillWidthDp < SOUND_RADAR_PILL_MIN_READABLE_WIDTH_DP) return null
+        val maxPillWidthPx = maxPillWidthDp.dp.toPx()
+        val maxContentWidthPx = (maxPillWidthPx - padHPx * 2f).roundToInt().coerceAtLeast(64)
         val distanceText = "${pill.distanceMeters.roundToInt()}m"
         val distanceLayout = textMeasurer.measure(
             text = AnnotatedString(distanceText),
@@ -649,59 +1417,70 @@ private fun DrawScope.drawOffScreenVoiceCaptionPills(
         // Map front/side/back azimuth + vertical elevation into a comfortable vertical anchor.
         val azimuthFraction = ((abs(pill.azimuthRad) / PI.toFloat()).coerceIn(0f, 1f) - 0.5f) * 0.42f
         val elevationFraction = (-sin(pill.elevationRad.toDouble()).toFloat()).coerceIn(-0.4f, 0.4f) * 0.35f
-        val desiredCenterY = size.height * (0.5f + azimuthFraction + elevationFraction).coerceIn(0.18f, 0.82f)
-        val measured = MeasuredPill(
+        val desiredCenterYDp = overlayHeightDp * (0.5f + azimuthFraction + elevationFraction).coerceIn(0.18f, 0.82f)
+        return MeasuredPill(
             pill = pill,
-            widthPx = pillW,
-            heightPx = pillH,
-            desiredCenterY = desiredCenterY,
+            widthDp = pillW.toDp().value,
+            heightDp = pillH.toDp().value,
+            desiredCenterYDp = desiredCenterYDp,
             speakerLayout = speakerLayout,
             distanceLayout = distanceLayout,
             captionLayout = captionLayout,
         )
+    }
+
+    val leftMeasured = ArrayList<MeasuredPill>(pills.size)
+    val rightMeasured = ArrayList<MeasuredPill>(pills.size)
+    for (pill in pills) {
         if (pill.edge == SoundRadarPillEdge.LEFT) {
-            val _ = leftMeasured.add(measured)
+            measurePillForEdge(pill, obstacleLayout.leftEdgeMaxPillWidthDp)?.let {
+                val _ = leftMeasured.add(it)
+            }
         } else {
-            val _ = rightMeasured.add(measured)
+            measurePillForEdge(pill, obstacleLayout.rightEdgeMaxPillWidthDp)?.let {
+                val _ = rightMeasured.add(it)
+            }
         }
     }
 
-    fun layoutAndDrawEdge(items: MutableList<MeasuredPill>, isLeft: Boolean) {
-        if (items.isEmpty()) return
-        items.sortBy { it.desiredCenterY }
-        val minTop = edgeMarginPx
-        val maxBottom = (size.height - edgeMarginPx).coerceAtLeast(minTop)
-        var cursorTop = minTop
-        val placedTops = FloatArray(items.size)
-        for (i in items.indices) {
-            val item = items[i]
-            val idealTop = (item.desiredCenterY - item.heightPx * 0.5f)
-                .coerceIn(minTop, (maxBottom - item.heightPx).coerceAtLeast(minTop))
-            val top = maxOf(idealTop, cursorTop)
-                .coerceAtMost((maxBottom - item.heightPx).coerceAtLeast(minTop))
-            placedTops[i] = top
-            cursorTop = top + item.heightPx + pillGapPx
+    fun layoutAndDrawEdge(
+        items: List<MeasuredPill>,
+        safeIntervals: List<SoundRadarVerticalInterval>,
+        isLeft: Boolean,
+    ) {
+        if (items.isEmpty() || safeIntervals.isEmpty()) return
+        val requests = items.mapIndexed { idx, item ->
+            SoundRadarPillLayoutRequest(
+                index = idx,
+                widthDp = item.widthDp,
+                heightDp = item.heightDp,
+                desiredCenterYDp = item.desiredCenterYDp,
+            )
         }
+        val placedPills = placeSoundRadarEdgePills(
+            requests = requests,
+            safeIntervals = safeIntervals,
+            isLeft = isLeft,
+            overlayWidthDp = overlayWidthDp,
+        )
 
-        for (i in items.indices) {
-            val item = items[i]
-            val top = placedTops[i]
-            val left = if (isLeft) {
-                edgeMarginPx
-            } else {
-                (size.width - edgeMarginPx - item.widthPx).coerceAtLeast(edgeMarginPx)
-            }
+        for (placed in placedPills) {
+            val item = items[placed.index]
+            val left = placed.boundsLocal.left.dp.toPx()
+            val top = placed.boundsLocal.top.dp.toPx()
+            val widthPx = placed.boundsLocal.width.dp.toPx()
+            val heightPx = placed.boundsLocal.height.dp.toPx()
             val borderColor = if (item.pill.isLive) colors.borderLive else colors.borderRecent
             val pillTopLeft = Offset(left, top)
-            val pillSize = Size(item.widthPx, item.heightPx)
+            val pillSize = Size(widthPx, heightPx)
             when (cornerStyle) {
                 HudOverlayCornerStyle.CHAMFER -> {
                     buildChamferedRectPath(
                         path = pillPath,
                         left = left,
                         top = top,
-                        width = item.widthPx,
-                        height = item.heightPx,
+                        width = widthPx,
+                        height = heightPx,
                         cutPx = chamferCutPx,
                     )
                     drawPath(path = pillPath, color = colors.fill)
@@ -727,20 +1506,59 @@ private fun DrawScope.drawOffScreenVoiceCaptionPills(
                 }
 
                 HudOverlayCornerStyle.ROUNDED -> {
-                    val corner = CornerRadius(cornerRadiusPx, cornerRadiusPx)
-                    drawRoundRect(
-                        color = colors.fill,
-                        topLeft = pillTopLeft,
-                        size = pillSize,
-                        cornerRadius = corner,
-                    )
-                    drawRoundRect(
-                        color = borderColor,
-                        topLeft = pillTopLeft,
-                        size = pillSize,
-                        cornerRadius = corner,
-                        style = Stroke(width = borderWidthPx),
-                    )
+                    if (!useAeroGloss && !useFrostedGlass && !useAquaPorcelain) {
+                        val corner = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+                        drawRoundRect(
+                            color = colors.fill,
+                            topLeft = pillTopLeft,
+                            size = pillSize,
+                            cornerRadius = corner,
+                        )
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = pillTopLeft,
+                            size = pillSize,
+                            cornerRadius = corner,
+                            style = Stroke(width = borderWidthPx),
+                        )
+                    } else if (useAeroGloss) {
+                        drawFrutigerAeroCanvasGloss(
+                            topLeft = pillTopLeft,
+                            size = pillSize,
+                            cornerRadiusPx = cornerRadiusPx,
+                            base = colors.fill,
+                            accent = aeroAccent,
+                            highlight = aeroHighlight,
+                            glassEnabled = glassEnabled,
+                            borderColor = borderColor,
+                            borderWidthPx = borderWidthPx,
+                        )
+                    } else if (useFrostedGlass) {
+                        drawLiquidGlassCanvasFrame(
+                            topLeft = pillTopLeft,
+                            size = pillSize,
+                            cornerRadiusPx = cornerRadiusPx,
+                            fillTint = colors.fill,
+                            highlight = frostedHighlight,
+                            borderColor = borderColor,
+                            isLight = frostedIsLight,
+                            glassEnabled = glassEnabled,
+                            borderWidthPx = borderWidthPx,
+                        )
+                    } else {
+                        drawMacAquaPorcelainCanvasFrame(
+                            topLeft = pillTopLeft,
+                            size = pillSize,
+                            cornerRadiusPx = cornerRadiusPx,
+                            fillColor = colors.fill,
+                            highlight = aquaHighlight,
+                            shadow = aquaShadow,
+                            borderColor = borderColor,
+                            isLight = aquaIsLight,
+                            glassEnabled = glassEnabled,
+                            borderWidthPx = borderWidthPx,
+                        )
+                    }
                 }
             }
 
@@ -754,7 +1572,7 @@ private fun DrawScope.drawOffScreenVoiceCaptionPills(
             val chevronCenterX = if (isLeft) {
                 left + padHPx + chevronSizePx * 0.5f
             } else {
-                left + item.widthPx - padHPx - chevronSizePx * 0.5f
+                left + widthPx - padHPx - chevronSizePx * 0.5f
             }
             val dirX = if (isLeft) -1f else 1f
             val halfW = chevronSizePx * 0.36f
@@ -806,14 +1624,19 @@ private fun DrawScope.drawOffScreenVoiceCaptionPills(
         }
     }
 
-    layoutAndDrawEdge(leftMeasured, isLeft = true)
-    layoutAndDrawEdge(rightMeasured, isLeft = false)
+    layoutAndDrawEdge(leftMeasured, obstacleLayout.leftEdgeSafeIntervals, isLeft = true)
+    layoutAndDrawEdge(rightMeasured, obstacleLayout.rightEdgeSafeIntervals, isLeft = false)
 }
 
 private fun DrawScope.drawSoundRadarRing(
     blips: List<SoundRadarBlip>,
     colors: SoundRadarContrastColors,
     navChrome: NavChrome = NavChrome.BOTTOM_DOCK,
+    aeroGlossColors: FrutigerAeroGlossColors? = null,
+    aeroRingBase: Color = Color.Transparent,
+    glassEnabled: Boolean = true,
+    selectedBlipId: String? = null,
+    focusedBlipId: String? = null,
 ) {
     val center = Offset(size.width * 0.5f, size.height * 0.5f)
     val paddingPx = 14.dp.toPx()
@@ -839,8 +1662,8 @@ private fun DrawScope.drawSoundRadarRing(
     )
 
     val tickHaloPadPx = 2.dp.toPx()
-    when (navChrome) {
-        NavChrome.STARGATE_COMMAND -> {
+    when (LookResolver.radarChromeProfileFor(navChrome).soundRadarReticleStyle) {
+        SoundRadarReticleStyle.STARGATE_CHEVRONS -> {
             // 7 radial chevron ticks around the peripheral ring matching PeopleScreens radar reticle
             val innerOffset = 6.dp.toPx()
             val outerOffset = 4.dp.toPx()
@@ -870,7 +1693,7 @@ private fun DrawScope.drawSoundRadarRing(
             }
         }
 
-        NavChrome.PIP_BOY -> {
+        SoundRadarReticleStyle.PIP_BOY_COMPASS -> {
             drawPipBoyPeripheralCompassReticle(
                 center = center,
                 radius = radius,
@@ -881,7 +1704,7 @@ private fun DrawScope.drawSoundRadarRing(
             )
         }
 
-        NavChrome.CYBERPUNK -> {
+        SoundRadarReticleStyle.CYBERPUNK_OCTAGON -> {
             // Octagonal chamfered wireframe perimeter aligned to radius (zero Path allocations)
             val octStrokePx = 1.6.dp.toPx()
             for (i in 0 until 8) {
@@ -945,7 +1768,83 @@ private fun DrawScope.drawSoundRadarRing(
             }
         }
 
-        else -> {
+        SoundRadarReticleStyle.FRUTIGER_AERO_ORB -> {
+            if (aeroGlossColors != null) {
+                val bandHalfWidth = 3.5.dp.toPx()
+                val outerBandRadius = radius + bandHalfWidth
+                val innerBandRadius = (radius - bandHalfWidth).coerceAtLeast(4f)
+                drawFrutigerAeroOrbGloss(
+                    center = center,
+                    radius = outerBandRadius,
+                    innerRadius = innerBandRadius,
+                    base = aeroRingBase,
+                    accent = aeroGlossColors.accent,
+                    highlight = aeroGlossColors.highlight,
+                    glassEnabled = glassEnabled,
+                    borderColor = colors.aeroRingRim,
+                    borderWidthPx = guideStrokePx,
+                    drawBase = !glassEnabled,
+                    drawRim = true,
+                    drawOuterRim = true,
+                )
+            }
+            val cardinalAnglesDeg = floatArrayOf(-90f, 0f, 90f, 180f)
+            for (deg in cardinalAnglesDeg) {
+                val isFront = deg == -90f
+                val rad = Math.toRadians(deg.toDouble())
+                val cosA = cos(rad).toFloat()
+                val sinA = sin(rad).toFloat()
+                val tickInner = (radius - (if (isFront) 6.dp.toPx() else 4.dp.toPx())).coerceAtLeast(4f)
+                val tickOuter = radius + (if (isFront) 5.5.dp.toPx() else 3.5.dp.toPx())
+                val tickStart = Offset(center.x + cosA * tickInner, center.y + sinA * tickInner)
+                val tickEnd = Offset(center.x + cosA * tickOuter, center.y + sinA * tickOuter)
+                val tickStrokePx = if (isFront) 2.4.dp.toPx() else 1.6.dp.toPx()
+                drawLine(
+                    color = colors.aeroTickHalo,
+                    start = tickStart,
+                    end = tickEnd,
+                    strokeWidth = tickStrokePx + tickHaloPadPx,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = if (isFront) colors.aeroFrontTick else colors.aeroSideTick,
+                    start = tickStart,
+                    end = tickEnd,
+                    strokeWidth = tickStrokePx,
+                    cap = StrokeCap.Round,
+                )
+                if (isFront) {
+                    val beadRadius = 2.dp.toPx()
+                    drawCircle(
+                        color = colors.aeroTickHalo,
+                        radius = beadRadius + 1.25.dp.toPx(),
+                        center = tickEnd,
+                    )
+                    drawCircle(
+                        color = colors.aeroFrontTick,
+                        radius = beadRadius,
+                        center = tickEnd,
+                    )
+                }
+            }
+        }
+
+        SoundRadarReticleStyle.ART_DECO_PERIMETER -> {
+            drawArtDecoSoundRadarPerimeter(
+                center = center,
+                radius = radius,
+                outerPerimeterColor = colors.artDecoOuterPerimeter,
+                innerPerimeterColor = colors.artDecoInnerPerimeter,
+                perimeterHaloColor = colors.artDecoPerimeterHalo,
+                cardinalTickColor = colors.artDecoCardinalTick,
+                diagonalTickColor = colors.artDecoDiagonalTick,
+                tickHaloColor = colors.artDecoTickHalo,
+                guideHaloPadPx = guideHaloPadPx,
+                tickHaloPadPx = tickHaloPadPx,
+            )
+        }
+
+        SoundRadarReticleStyle.CARDINAL_TICKS -> {
             val cardinalAnglesDeg = floatArrayOf(-90f, 0f, 90f, 180f)
             for (deg in cardinalAnglesDeg) {
                 val isFront = deg == -90f
@@ -1026,6 +1925,35 @@ private fun DrawScope.drawSoundRadarRing(
         val dirX = cos(midRad).toFloat()
         val dirY = sin(midRad).toFloat()
         val midPoint = Offset(center.x + dirX * radius, center.y + dirY * radius)
+
+        if (focusedBlipId != null && blip.id == focusedBlipId) {
+            drawCircle(
+                color = haloColor,
+                radius = 12.dp.toPx(),
+                center = midPoint,
+                style = Stroke(width = 4.dp.toPx()),
+            )
+            drawCircle(
+                color = colors.guideRingActive,
+                radius = 12.dp.toPx(),
+                center = midPoint,
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+
+        if (selectedBlipId != null && blip.id == selectedBlipId) {
+            drawCircle(
+                color = haloColor,
+                radius = 9.dp.toPx(),
+                center = midPoint,
+                style = Stroke(width = 3.dp.toPx()),
+            )
+            drawCircle(
+                color = baseColor,
+                radius = 6.dp.toPx(),
+                center = midPoint,
+            )
+        }
 
         // Distinct shape accent at arc midpoint for colorblind accessibility, backed by contrasting halo
         when (blip.kind) {
