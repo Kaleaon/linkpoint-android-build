@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import app.linkpoint.core.MemoryTrimTier
 import app.linkpoint.core.chat.TranslationResult
 import app.linkpoint.core.voice.VoiceController
 import app.linkpoint.core.voice.VoiceParticipant
@@ -105,6 +106,19 @@ data class VoiceCaptionSegment(
     }
 }
 
+/**
+ * Immutable snapshot of cleared voice caption transcript state returned by
+ * [VoiceLiveCaptionController.clearTranscript] so callers can offer an Undo restore.
+ */
+data class VoiceCaptionTranscriptSnapshot(
+    val segments: List<VoiceCaptionSegment>,
+    val partialSegment: VoiceCaptionSegment? = null,
+) {
+    /** Whether this snapshot has neither finalized segments nor a non-blank partial caption. */
+    val isEmpty: Boolean
+        get() = segments.isEmpty() && partialSegment?.text.isNullOrBlank()
+}
+
 /** UI-observable state for incoming WebRTC voice live captions and session transcripts. */
 data class VoiceCaptionState(
     val supported: Boolean = false,
@@ -118,6 +132,7 @@ data class VoiceCaptionState(
     val spokenLanguageTag: String? = null,
     val displayMode: VoiceCaptionDisplayMode = VoiceCaptionDisplayMode.BILINGUAL,
     val layoutMode: VoiceCaptionLayoutMode = VoiceCaptionLayoutMode.BOTH,
+    val verticalOffsetFraction: Float = 0f,
     val activeCaptionsBySpeaker: Map<UUID, VoiceCaptionSegment> = emptyMap(),
     val pendingModelDownload: VoiceCaptionModelDownloadPrompt? = null,
 ) {
@@ -657,7 +672,7 @@ class VoiceLiveCaptionController(
     private val localAgentIdProvider: () -> UUID? = { null },
     private val unknownSpeakerLabel: String = "—",
     private val initialEnabled: Boolean = false,
-    private val maxStoredSegments: Int = DEFAULT_MAX_SEGMENTS,
+    maxStoredSegments: Int = DEFAULT_MAX_SEGMENTS,
     private val speakerHoldWindowMs: Long = DEFAULT_SPEAKER_HOLD_MS,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     internal val ringBuffer: VoiceCaptionPcmRingBuffer = VoiceCaptionPcmRingBuffer(),
@@ -665,6 +680,7 @@ class VoiceLiveCaptionController(
     initialSpokenLanguageTag: String? = null,
     initialDisplayMode: VoiceCaptionDisplayMode = VoiceCaptionDisplayMode.BILINGUAL,
     initialLayoutMode: VoiceCaptionLayoutMode = VoiceCaptionLayoutMode.BOTH,
+    initialVerticalOffsetFraction: Float = 0f,
     translationScope: CoroutineScope? = null,
     private val translationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val translateAdHoc: (
@@ -677,10 +693,13 @@ class VoiceLiveCaptionController(
         resolveSpeakerName: (UUID) -> String?,
         localAgentIdProvider: () -> UUID?,
         initialEnabled: Boolean = false,
+        maxStoredSegments: Int = DEFAULT_MAX_SEGMENTS,
+        ringBufferCapacityBytes: Int = VoiceCaptionPcmRingBuffer.DEFAULT_CAPACITY_BYTES,
         initialTranslationEnabled: Boolean = false,
         initialSpokenLanguageTag: String? = null,
         initialDisplayMode: VoiceCaptionDisplayMode = VoiceCaptionDisplayMode.BILINGUAL,
         initialLayoutMode: VoiceCaptionLayoutMode = VoiceCaptionLayoutMode.BOTH,
+        initialVerticalOffsetFraction: Float = 0f,
         translationScope: CoroutineScope? = null,
         translateAdHoc: (
             suspend (text: String, allowMeteredDownload: Boolean) -> AdHocTranslationOutcome
@@ -692,10 +711,13 @@ class VoiceLiveCaptionController(
         resolveSpeakerName = resolveSpeakerName,
         localAgentIdProvider = localAgentIdProvider,
         initialEnabled = initialEnabled,
+        maxStoredSegments = maxStoredSegments,
+        ringBuffer = VoiceCaptionPcmRingBuffer(capacityBytes = ringBufferCapacityBytes),
         initialTranslationEnabled = initialTranslationEnabled,
         initialSpokenLanguageTag = initialSpokenLanguageTag,
         initialDisplayMode = initialDisplayMode,
         initialLayoutMode = initialLayoutMode,
+        initialVerticalOffsetFraction = initialVerticalOffsetFraction,
         translationScope = translationScope,
         translateAdHoc = translateAdHoc,
     )
@@ -703,10 +725,18 @@ class VoiceLiveCaptionController(
     private val lock = Any()
     private val supported: Boolean = isSupportedProvider()
     private var enabled: Boolean = supported && initialEnabled
+    private var maxStoredSegmentsLimit: Int = maxStoredSegments.coerceAtLeast(1)
+
+    val maxStoredSegments: Int
+        get() = synchronized(lock) { maxStoredSegmentsLimit }
+
+    val ringBufferCapacityBytes: Int
+        get() = ringBuffer.capacityBytes
     private var translationEnabled: Boolean = initialTranslationEnabled
     private var spokenLanguageTag: String? = initialSpokenLanguageTag?.trim()?.takeIf { it.isNotEmpty() }
     private var displayMode: VoiceCaptionDisplayMode = initialDisplayMode
     private var layoutMode: VoiceCaptionLayoutMode = initialLayoutMode
+    private var verticalOffsetFraction: Float = sanitizeVerticalOffsetFraction(initialVerticalOffsetFraction)
     private var activeTranslationScope: CoroutineScope? = translationScope
     private var translationGeneration: Long = 0L
     private val translationJobs = mutableMapOf<Long, Job>()
@@ -728,6 +758,7 @@ class VoiceLiveCaptionController(
             spokenLanguageTag = spokenLanguageTag,
             displayMode = displayMode,
             layoutMode = layoutMode,
+            verticalOffsetFraction = verticalOffsetFraction,
         ),
     )
     val state: StateFlow<VoiceCaptionState> = _state.asStateFlow()
@@ -793,7 +824,8 @@ class VoiceLiveCaptionController(
                         VoiceCaptionTranslationStatus.NONE
                     },
                 )
-                val updated = (_state.value.segments + finalized).takeLast(maxStoredSegments)
+                val updated = (_state.value.segments + finalized).takeLast(maxStoredSegmentsLimit)
+                val nextPendingPrompt = cancelEvictedTranslationJobsLocked(updated)
                 _state.value = _state.value.copy(
                     activeSpeakerName = speakerName.takeIf { it != unknownSpeakerLabel },
                     segments = updated,
@@ -803,6 +835,7 @@ class VoiceLiveCaptionController(
                         partialSegment = null,
                     ),
                     error = null,
+                    pendingModelDownload = nextPendingPrompt,
                 )
                 if (shouldTranslate) {
                     translateSegmentId = finalized.id
@@ -930,6 +963,18 @@ class VoiceLiveCaptionController(
         }
     }
 
+    /** Sets the normalized vertical offset fraction (`-1f..1f`) for the live caption rail. */
+    fun setVerticalOffsetFraction(fraction: Float) {
+        val sanitized = sanitizeVerticalOffsetFraction(fraction)
+        synchronized(lock) {
+            if (verticalOffsetFraction == sanitized) return
+            verticalOffsetFraction = sanitized
+            _state.value = _state.value.copy(verticalOffsetFraction = sanitized)
+        }
+    }
+
+    private fun sanitizeVerticalOffsetFraction(fraction: Float): Float = if (fraction.isFinite() && fraction in -1f..1f) fraction else 0f
+
     /**
      * Confirms a pending governed offline language-pack download and retries translating the
      * triggering caption segment. Low-storage blocks cannot be bypassed.
@@ -1046,16 +1091,96 @@ class VoiceLiveCaptionController(
         }
     }
 
-    /** Clears stored session transcript lines and any live partial caption. */
-    fun clearTranscript() {
+    /** Updates the maximum number of retained finalized caption segments and trims excess history. */
+    fun updateMaxStoredSegments(newMaxSegments: Int) {
+        val clamped = newMaxSegments.coerceAtLeast(1)
         synchronized(lock) {
-            cancelTranslationJobsLocked()
-            _state.value = _state.value.copy(
-                segments = emptyList(),
-                partialSegment = null,
-                activeCaptionsBySpeaker = emptyMap(),
-                error = null,
-                pendingModelDownload = null,
+            maxStoredSegmentsLimit = clamped
+            retainSegmentsLocked(maxCount = clamped, clearPartial = false)
+        }
+    }
+
+    /**
+     * Releases evictable caption history according to [tier] while keeping any active live partial
+     * caption intact under [MemoryTrimTier.NORMAL] pressure (and while the pipeline is active).
+     */
+    fun trimMemory(tier: MemoryTrimTier) {
+        synchronized(lock) {
+            when (tier) {
+                MemoryTrimTier.MODERATE -> Unit
+
+                MemoryTrimTier.NORMAL -> {
+                    val targetCount = (maxStoredSegmentsLimit / 2).coerceAtLeast(1)
+                    retainSegmentsLocked(maxCount = targetCount, clearPartial = false)
+                    if (!pipelineActive) {
+                        ringBuffer.clear()
+                    }
+                }
+
+                MemoryTrimTier.AGGRESSIVE -> {
+                    if (!pipelineActive) {
+                        retainSegmentsLocked(maxCount = 0, clearPartial = true)
+                        ringBuffer.clear()
+                    } else {
+                        val targetCount = (maxStoredSegmentsLimit / 4)
+                            .coerceAtLeast(1)
+                            .coerceAtMost(AGGRESSIVE_ACTIVE_MAX_SEGMENTS)
+                        retainSegmentsLocked(maxCount = targetCount, clearPartial = false)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears stored session transcript lines and any live partial caption, returning a
+     * [VoiceCaptionTranscriptSnapshot] that can be passed to [restoreTranscript] for Undo.
+     */
+    @IgnorableReturnValue
+    fun clearTranscript(): VoiceCaptionTranscriptSnapshot = synchronized(lock) {
+        val current = _state.value
+        val snapshot = VoiceCaptionTranscriptSnapshot(
+            segments = current.segments,
+            partialSegment = current.partialSegment,
+        )
+        cancelTranslationJobsLocked()
+        _state.value = current.copy(
+            segments = emptyList(),
+            partialSegment = null,
+            activeCaptionsBySpeaker = emptyMap(),
+            error = null,
+            pendingModelDownload = null,
+        )
+        snapshot
+    }
+
+    /**
+     * Restores a previously cleared [snapshot] ahead of any newer captions captured since
+     * [clearTranscript], honoring [maxStoredSegmentsLimit] and preserving any active live partial.
+     */
+    fun restoreTranscript(snapshot: VoiceCaptionTranscriptSnapshot) {
+        if (snapshot.isEmpty) return
+        synchronized(lock) {
+            val current = _state.value
+            val existingIds = current.segments.mapTo(HashSet(current.segments.size)) { it.id }
+            val prepended = snapshot.segments.filter { it.id !in existingIds }
+            val merged = prepended + current.segments
+            val retained = if (merged.size > maxStoredSegmentsLimit) {
+                merged.takeLast(maxStoredSegmentsLimit)
+            } else {
+                merged
+            }
+            val nextPartial = current.partialSegment
+                ?: snapshot.partialSegment?.takeIf { it.text.isNotBlank() }
+            val nextPendingPrompt = cancelEvictedTranslationJobsLocked(retained)
+            _state.value = current.copy(
+                segments = retained,
+                partialSegment = nextPartial,
+                activeCaptionsBySpeaker = VoiceCaptionState.buildActiveCaptionsBySpeaker(
+                    segments = retained,
+                    partialSegment = nextPartial,
+                ),
+                pendingModelDownload = nextPendingPrompt,
             )
         }
     }
@@ -1198,6 +1323,51 @@ class VoiceLiveCaptionController(
         )
     }
 
+    private fun retainSegmentsLocked(
+        maxCount: Int,
+        clearPartial: Boolean,
+    ) {
+        val current = _state.value
+        val kept = when {
+            maxCount <= 0 -> emptyList()
+            current.segments.size > maxCount -> current.segments.takeLast(maxCount)
+            else -> current.segments
+        }
+        val nextPartial = if (clearPartial) null else current.partialSegment
+        if (kept.size == current.segments.size && nextPartial == current.partialSegment) {
+            return
+        }
+        val nextPendingPrompt = cancelEvictedTranslationJobsLocked(kept)
+        _state.value = current.copy(
+            segments = kept,
+            partialSegment = nextPartial,
+            activeCaptionsBySpeaker = VoiceCaptionState.buildActiveCaptionsBySpeaker(
+                segments = kept,
+                partialSegment = nextPartial,
+            ),
+            pendingModelDownload = nextPendingPrompt,
+        )
+    }
+
+    private fun cancelEvictedTranslationJobsLocked(
+        keptSegments: List<VoiceCaptionSegment>,
+    ): VoiceCaptionModelDownloadPrompt? {
+        val currentPrompt = _state.value.pendingModelDownload
+        if (translationJobs.isEmpty() && currentPrompt == null) {
+            return null
+        }
+        val keptIds = keptSegments.mapTo(HashSet(keptSegments.size)) { it.id }
+        val iterator = translationJobs.entries.iterator()
+        while (iterator.hasNext()) {
+            val (segmentId, job) = iterator.next()
+            if (segmentId !in keptIds) {
+                iterator.remove()
+                job.cancel()
+            }
+        }
+        return currentPrompt?.takeIf { it.segmentId in keptIds }
+    }
+
     private fun cancelTranslationJobsLocked() {
         translationGeneration++
         translationJobs.values.forEach { it.cancel() }
@@ -1271,6 +1441,7 @@ class VoiceLiveCaptionController(
     companion object {
         const val DEFAULT_MAX_SEGMENTS: Int = 200
         const val DEFAULT_SPEAKER_HOLD_MS: Long = 2_500L
+        private const val AGGRESSIVE_ACTIVE_MAX_SEGMENTS: Int = 16
 
         internal fun mapError(errorCode: Int): VoiceCaptionError = when (errorCode) {
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,

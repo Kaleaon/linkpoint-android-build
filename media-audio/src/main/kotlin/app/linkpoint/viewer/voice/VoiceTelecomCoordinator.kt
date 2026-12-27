@@ -18,6 +18,8 @@ import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallsManager
 import app.linkpoint.core.voice.IncomingVoiceCall
 import app.linkpoint.core.voice.VoiceSessionState
+import app.linkpoint.viewer.NotificationPrivacyPolicy
+import app.linkpoint.viewer.PrivacyShieldPolicy
 import app.linkpoint.viewer.mediaaudio.MediaAudioHostBridge
 import app.linkpoint.viewer.mediaaudio.MediaAudioStringKey
 import kotlinx.coroutines.CancellationException
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Testable representation of a Telecom `CallEndpointCompat`. */
@@ -128,6 +131,7 @@ class VoiceTelecomCoordinator internal constructor(
     private val onTelecomRoutingChanged: (availableRoutes: List<VoiceAudioRoute>, activeRoute: VoiceAudioRoute?) -> Unit = { _, _ -> },
     private val stringsProvider: () -> VoiceTelecomStrings = { VoiceTelecomStrings() },
     private val shouldSuppressSpatialTelecomForHeadsetPtt: () -> Boolean = { false },
+    private val privacyPolicyProvider: () -> NotificationPrivacyPolicy = { NotificationPrivacyPolicy.UNRESTRICTED },
 ) {
     constructor(
         context: Context,
@@ -140,6 +144,9 @@ class VoiceTelecomCoordinator internal constructor(
         onTelecomOwnershipChanged: (owned: Boolean) -> Unit = {},
         onTelecomRoutingChanged: (availableRoutes: List<VoiceAudioRoute>, activeRoute: VoiceAudioRoute?) -> Unit = { _, _ -> },
         shouldSuppressSpatialTelecomForHeadsetPtt: () -> Boolean = { false },
+        privacyPolicyProvider: () -> NotificationPrivacyPolicy = {
+            MediaAudioHostBridge.getNotificationPrivacyPolicy(context.applicationContext ?: context)
+        },
     ) : this(
         scope = scope,
         bridge = AndroidTelecomCallsBridge(context.applicationContext ?: context),
@@ -152,6 +159,7 @@ class VoiceTelecomCoordinator internal constructor(
         onTelecomRoutingChanged = onTelecomRoutingChanged,
         stringsProvider = { VoiceTelecomStrings.fromContext(context.applicationContext ?: context) },
         shouldSuppressSpatialTelecomForHeadsetPtt = shouldSuppressSpatialTelecomForHeadsetPtt,
+        privacyPolicyProvider = privacyPolicyProvider,
     )
 
     private class ActiveSession(
@@ -176,6 +184,7 @@ class VoiceTelecomCoordinator internal constructor(
     private val lock = Any()
     private var activeSession: ActiveSession? = null
     private var pendingIncomingSession: ActiveSession? = null
+    private val disconnectingSessions = LinkedHashSet<ActiveSession>()
 
     @Volatile
     private var latestEndpoints: List<TelecomCallEndpoint> = emptyList()
@@ -224,27 +233,57 @@ class VoiceTelecomCoordinator internal constructor(
      * Android Auto, and Wear OS can answer or decline it, without disconnecting any live
      * [activeSession] (e.g. spatial voice or an ongoing multiagent call).
      */
-    fun registerIncomingCall(call: IncomingVoiceCall) {
+    fun registerIncomingCall(
+        call: IncomingVoiceCall,
+        privacyPolicy: NotificationPrivacyPolicy = privacyPolicyProvider(),
+    ) {
         if (!_isTelecomRegistered.value) return
+        val strings = stringsProvider()
+        val rawCallLabel = call.label.trim().takeIf { it.isNotEmpty() }
+        val resolvedDisplayName = formatDisplayName(
+            isSpatial = false,
+            activeCallLabel = rawCallLabel,
+            regionName = null,
+            strings = strings,
+            privacyPolicy = privacyPolicy,
+        )
+        var existingUpdatedPrimaryDisplayName: String? = null
+        var alreadyTracked = false
         val stalePendingToDisconnect: ActiveSession? = synchronized(lock) {
             val currentActive = activeSession
             if (currentActive != null && !currentActive.disconnected.get() && currentActive.callId == call.callId) {
-                return
+                currentActive.rawCallLabel = rawCallLabel
+                currentActive.displayName = resolvedDisplayName
+                existingUpdatedPrimaryDisplayName = resolvedDisplayName
+                alreadyTracked = true
+                null
+            } else {
+                val currentPending = pendingIncomingSession
+                if (currentPending != null && !currentPending.disconnected.get() && currentPending.callId == call.callId) {
+                    currentPending.rawCallLabel = rawCallLabel
+                    currentPending.displayName = resolvedDisplayName
+                    if (currentActive == null) {
+                        existingUpdatedPrimaryDisplayName = resolvedDisplayName
+                    }
+                    alreadyTracked = true
+                    null
+                } else {
+                    currentPending
+                }
             }
-            val currentPending = pendingIncomingSession
-            if (currentPending != null && !currentPending.disconnected.get() && currentPending.callId == call.callId) {
-                return
+        }
+        if (alreadyTracked) {
+            if (existingUpdatedPrimaryDisplayName != null) {
+                _activeCallDisplayName.value = existingUpdatedPrimaryDisplayName
             }
-            currentPending
+            return
         }
         if (stalePendingToDisconnect != null) {
             disconnectSessionAsync(stalePendingToDisconnect, DisconnectCause.CANCELED)
         }
-        val strings = stringsProvider()
-        val rawCallLabel = call.label.trim().takeIf { it.isNotEmpty() }
         startTelecomCall(
             callId = call.callId,
-            displayName = rawCallLabel ?: strings.defaultCallLabel.trim(),
+            displayName = resolvedDisplayName,
             rawCallLabel = rawCallLabel,
             rawRegionName = null,
             direction = CallAttributesCompat.DIRECTION_INCOMING,
@@ -265,13 +304,14 @@ class VoiceTelecomCoordinator internal constructor(
         regionName: String?,
         incomingCall: IncomingVoiceCall?,
         headsetHookPttActive: Boolean = shouldSuppressSpatialTelecomForHeadsetPtt(),
+        privacyPolicy: NotificationPrivacyPolicy = privacyPolicyProvider(),
     ) {
         if (!_isTelecomRegistered.value) return
 
         // Always reconcile ringing incoming invites against pendingIncomingSession regardless of
         // whether spatial/multiagent voice or teleport continuity is currently live.
         if (incomingCall != null) {
-            registerIncomingCall(incomingCall)
+            registerIncomingCall(incomingCall, privacyPolicy = privacyPolicy)
         } else {
             val stalePending = synchronized(lock) { pendingIncomingSession }
             if (stalePending != null && !stalePending.disconnected.get() && !stalePending.answered) {
@@ -317,6 +357,7 @@ class VoiceTelecomCoordinator internal constructor(
             activeCallLabel = activeCallLabel,
             regionName = regionName,
             strings = stringsProvider(),
+            privacyPolicy = privacyPolicy,
         )
 
         val (current, pending) = synchronized(lock) { activeSession to pendingIncomingSession }
@@ -406,6 +447,29 @@ class VoiceTelecomCoordinator internal constructor(
         } else {
             stringsProvider()
         }
+        reformatActiveDisplayNames(
+            strings = strings,
+            privacyPolicy = privacyPolicyProvider(),
+        )
+    }
+
+    /**
+     * Re-formats active and pending Telecom call display names when Privacy Shield or RLVa
+     * restrictions change without disconnecting or re-registering any live `core-telecom` session.
+     */
+    fun refreshPrivacyPolicy(
+        privacyPolicy: NotificationPrivacyPolicy = privacyPolicyProvider(),
+    ) {
+        reformatActiveDisplayNames(
+            strings = stringsProvider(),
+            privacyPolicy = privacyPolicy,
+        )
+    }
+
+    private fun reformatActiveDisplayNames(
+        strings: VoiceTelecomStrings,
+        privacyPolicy: NotificationPrivacyPolicy,
+    ) {
         val updatedPrimaryDisplayName: String? = synchronized(lock) {
             val current = activeSession?.takeIf { !it.disconnected.get() }
             val pending = pendingIncomingSession?.takeIf { !it.disconnected.get() }
@@ -415,6 +479,7 @@ class VoiceTelecomCoordinator internal constructor(
                     activeCallLabel = current.rawCallLabel,
                     regionName = current.rawRegionName,
                     strings = strings,
+                    privacyPolicy = privacyPolicy,
                 )
             }
             if (pending != null) {
@@ -423,6 +488,7 @@ class VoiceTelecomCoordinator internal constructor(
                     activeCallLabel = pending.rawCallLabel,
                     regionName = pending.rawRegionName,
                     strings = strings,
+                    privacyPolicy = privacyPolicy,
                 )
             }
             (current ?: pending)?.displayName
@@ -654,10 +720,19 @@ class VoiceTelecomCoordinator internal constructor(
             lastReportedMute = null
         }
 
+        // Core-Telecom publishes CallAttributesCompat to external surfaces at addCall time.
+        // An already registered call cannot replace those attributes when privacy changes.
+        // Keep raw caller/region labels in the app-only state, never in the OS registration.
+        val externalStrings = stringsProvider()
+        val externalDisplayName = if (isSpatial) {
+            externalStrings.defaultSpatialLabel.trim().ifEmpty { externalStrings.defaultCallLabel.trim() }
+        } else {
+            externalStrings.defaultCallLabel.trim()
+        }.ifEmpty { "Voice call" }
         val request = TelecomCallRequest(
             callId = callId,
-            displayName = displayName,
-            addressUri = buildTelecomAddressUri(callId),
+            displayName = externalDisplayName,
+            addressUri = buildTelecomAddressUri(),
             direction = direction,
             isSpatial = isSpatial,
         )
@@ -728,7 +803,7 @@ class VoiceTelecomCoordinator internal constructor(
                             }
                             return@addCall
                         }
-                        setTelecomOwnership(true)
+                        acquireTelecomOwnershipIfActive(session)
                         if (markActiveImmediately) {
                             val _ = runCatching { handle.setActive() }
                         }
@@ -794,22 +869,53 @@ class VoiceTelecomCoordinator internal constructor(
                 false
             } else {
                 session.disconnectCauseCode = causeCode
-                session.disconnected.compareAndSet(false, true)
+                val marked = session.disconnected.compareAndSet(false, true)
+                if (marked) {
+                    val _ = disconnectingSessions.add(session)
+                }
+                marked
             }
         }
         if (!shouldDisconnect) return
         clearSessionIfCurrent(session)
-        scope.launch {
-            val handle = withTimeoutOrNull(PRE_READY_DISCONNECT_TIMEOUT_MS) {
-                awaitHandleOrNull(session)
+        val bodyStarted = AtomicBoolean(false)
+        val disconnectJob = scope.launch {
+            bodyStarted.set(true)
+            try {
+                val handle = withTimeoutOrNull(PRE_READY_DISCONNECT_TIMEOUT_MS) {
+                    awaitHandleOrNull(session)
+                }
+                if (handle != null && session.disconnectSent.compareAndSet(false, true)) {
+                    withContext(NonCancellable) {
+                        val _ = runCatching { handle.disconnect(session.disconnectCauseCode) }
+                    }
+                }
+            } finally {
+                finishDisconnectingSession(session)
             }
-            if (handle != null && session.disconnectSent.compareAndSet(false, true)) {
-                withContext(NonCancellable) {
-                    val _ = runCatching { handle.disconnect(session.disconnectCauseCode) }
+        }
+        val _ = disconnectJob.invokeOnCompletion {
+            if (!bodyStarted.get()) {
+                val sessionJob = session.job
+                if (sessionJob != null && !sessionJob.isCompleted) {
+                    sessionJob.cancel()
+                    val _ = sessionJob.invokeOnCompletion {
+                        finishDisconnectingSession(session)
+                    }
+                } else {
+                    finishDisconnectingSession(session)
                 }
             }
-            session.job?.cancel()
         }
+    }
+
+    private fun finishDisconnectingSession(session: ActiveSession) {
+        val removed = synchronized(lock) {
+            disconnectingSessions.remove(session)
+        }
+        if (!removed) return
+        session.job?.cancel()
+        releaseTelecomOwnershipIfIdle()
     }
 
     private suspend fun awaitHandleOrNull(session: ActiveSession): TelecomCallSessionHandle? = runCatching {
@@ -842,7 +948,7 @@ class VoiceTelecomCoordinator internal constructor(
             _isCallOnHold.value = false
             _activeCallDisplayName.value = null
             _telecomRoutingState.value = VoiceAudioRoutingState()
-            setTelecomOwnership(false)
+            releaseTelecomOwnershipIfIdle()
         } else if (clearedActive) {
             _activeCallDisplayName.value = remaining.displayName
             _hasActiveTelecomCall.value = true
@@ -861,10 +967,39 @@ class VoiceTelecomCoordinator internal constructor(
         }
     }
 
-    private fun setTelecomOwnership(owned: Boolean) {
-        if (telecomOwned == owned) return
-        telecomOwned = owned
-        onTelecomOwnershipChanged(owned)
+    private fun acquireTelecomOwnershipIfActive(session: ActiveSession) {
+        val acquired = synchronized(lock) {
+            if (session.disconnected.get() ||
+                (activeSession !== session && pendingIncomingSession !== session) ||
+                telecomOwned
+            ) {
+                false
+            } else {
+                telecomOwned = true
+                true
+            }
+        }
+        if (acquired) {
+            onTelecomOwnershipChanged(true)
+        }
+    }
+
+    private fun releaseTelecomOwnershipIfIdle() {
+        val released = synchronized(lock) {
+            if (activeSession == null &&
+                pendingIncomingSession == null &&
+                disconnectingSessions.isEmpty() &&
+                telecomOwned
+            ) {
+                telecomOwned = false
+                true
+            } else {
+                false
+            }
+        }
+        if (released) {
+            onTelecomOwnershipChanged(false)
+        }
     }
 
     private fun publishProjectedRouting() {
@@ -996,28 +1131,39 @@ class VoiceTelecomCoordinator internal constructor(
         internal const val SPATIAL_CALL_ID: String = "spatial-voice"
         internal const val PRE_READY_DISCONNECT_TIMEOUT_MS: Long = 2_000L
 
-        internal fun buildTelecomAddressUri(callId: String): String {
-            val sanitized = callId.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
-                .ifEmpty { "voice" }
-            return "sip:$sanitized@linkpoint.app"
-        }
+        // The incoming call ID can be the in-world group's UUID. Telecom exposes the address
+        // on external surfaces as well, so use a registration-local opaque identifier.
+        private fun buildTelecomAddressUri(): String = "sip:${UUID.randomUUID()}@linkpoint.app"
 
         internal fun formatDisplayName(
             isSpatial: Boolean,
             activeCallLabel: String?,
             regionName: String?,
             strings: VoiceTelecomStrings = VoiceTelecomStrings(),
+            privacyPolicy: NotificationPrivacyPolicy = NotificationPrivacyPolicy.UNRESTRICTED,
         ): String {
             if (isSpatial) {
-                val cleanRegion = regionName?.trim()?.takeIf { it.isNotEmpty() }
                 val spatialLabel = strings.defaultSpatialLabel.trim()
+                val cleanRegion = PrivacyShieldPolicy.redactLocation(
+                    rawLocation = regionName,
+                    hideLocation = privacyPolicy.hideLocation,
+                )
                 return if (cleanRegion != null) {
                     if (spatialLabel.isNotEmpty()) "$spatialLabel · $cleanRegion" else cleanRegion
+                } else if (privacyPolicy.hideLocation) {
+                    spatialLabel.ifEmpty { strings.defaultCallLabel.trim() }
                 } else {
-                    activeCallLabel?.trim()?.takeIf { it.isNotEmpty() } ?: spatialLabel
+                    PrivacyShieldPolicy.redactName(
+                        rawName = activeCallLabel,
+                        hideNames = privacyPolicy.hideNames,
+                    ) ?: spatialLabel
                 }
             }
-            return activeCallLabel?.trim()?.takeIf { it.isNotEmpty() } ?: strings.defaultCallLabel.trim()
+            return PrivacyShieldPolicy.redactName(
+                rawName = activeCallLabel,
+                hideNames = privacyPolicy.hideNames,
+                fallback = strings.defaultCallLabel,
+            ).orEmpty()
         }
 
         internal fun isHearingAidEndpoint(

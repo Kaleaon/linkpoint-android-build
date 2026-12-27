@@ -4,14 +4,18 @@
 Prunes superseded caches so active repository cache usage stays well below the
 10 GiB GitHub Actions quota and never evicts the Android SDK/NDK cache:
 
-1. ``gradle-build-cache-v2-`` on ``refs/heads/main``: retain only the newest
-   entry per canonical scope (``core``, ``app-debug``, ``app-build``,
-   ``wear-test``) and delete all legacy/non-canonical scopes.
-2. ``gradle-home-v2`` on ``refs/heads/main``: retain only the newest snapshot
-   for the canonical ``setup-gradle`` writer (``app-build``) and delete older
-   canonical snapshots plus all non-canonical/legacy pre-PR #2513 job scopes
-   (such as ``app-test-and-lint``, ``app-lint-debug``, ``app-macrobenchmark``,
-   ``core-and-mockgrid``, ``wear-test-and-lint``, and ``opensim-live-gate``).
+1. ``gradle-build-cache-v2-``:
+   - on ``refs/heads/main``, retain only the newest entry per canonical scope
+     (``core``, ``app-debug``, ``app-lint-debug``, ``app-lint-release``,
+     ``app-build``, ``wear-test``) and delete all legacy/non-canonical scopes;
+   - on non-PR feature branches (``refs/heads/*`` where ``ref != refs/heads/main``),
+     delete unconditionally so stray branch build caches do not linger.
+2. ``gradle-home-v2`` on ``refs/heads/main``: retain only the single newest
+   snapshot from the canonical ``setup-gradle`` writer (``app-checks``) and
+   delete older canonical snapshots plus all non-canonical/legacy job scopes
+   (such as ``app-compile-debug``, ``app-build``, ``app-test-and-lint``,
+   ``app-lint-debug``, ``app-macrobenchmark``, ``core-and-mockgrid``,
+   ``wear-test-and-lint``, and ``opensim-live-gate``).
 3. ``setup-gradle`` sub-caches on ``refs/heads/main``
    (``gradle-dependencies-v2-``, ``gradle-transforms-v2-``,
    ``gradle-kotlin-dsl-v2-``, ``gradle-groovy-dsl-v2-``,
@@ -22,7 +26,7 @@ Prunes superseded caches so active repository cache usage stays well below the
      window;
    - post-anchor orphan entries created more than ``save_window_minutes`` after
      ``latest_canonical_home.created_at`` (respecting an in-flight safety buffer
-     so active ``app-build`` runs are not interrupted);
+     so active canonical ``app-checks`` runs are not interrupted);
    - older-accessed duplicate entries sharing a sub-cache prefix when created
      outside the canonical save window (retaining the entry with the newest
      ``last_activity_at``).
@@ -30,17 +34,54 @@ Prunes superseded caches so active repository cache usage stays well below the
    copies whenever a ``refs/heads/main`` baseline exists for the same key (and
    keep only the newest ``refs/heads/main`` copy if duplicates exist).
 5. Gradle configuration caches:
-   - Self-repairing ``gradle-config-cache-v3-Linux-<scope>-<hash>-<sha>-<attempt>``
-     caches on ``refs/heads/main``: group by ``<scope>``, retain only the newest
-     entry per scope, and delete older entries.
-   - PR-branch ``gradle-config-cache-v3-Linux-<scope>-<hash>-<sha>-<attempt>``
-     caches on ``refs/pull/*/merge``: group by ``(ref, <scope>)``, retain only
-     the newest entry per PR ref and scope, and delete older entries.
-   - Legacy ``gradle-config-cache-v2-Linux-app-build-`` entries on
-     ``refs/heads/main``: delete unconditionally.
-   - All other ``gradle-config-cache-v2-Linux-<scope>-<hash>`` scopes on
+   - Run-suffixed ``gradle-config-cache-v4-Linux-<scope>-<hash>-<run_id>-<attempt>``
+     and unsuffixed ``gradle-config-cache-v4-Linux-<scope>-<hash>`` caches on
      ``refs/heads/main``: group by ``<scope>``, retain only the newest entry per
-     scope, and delete older hashes.
+     scope, and delete older entries.
+   - PR-branch ``gradle-config-cache-v4-Linux-<scope>-*`` and legacy
+     ``gradle-config-cache-v3-Linux-<scope>-*`` caches on ``refs/pull/*/merge``:
+     delete unconditionally now that all configuration-cache saves are
+     restricted to non-PR runs.
+   - Legacy ``gradle-config-cache-v3-Linux-*`` and ``gradle-config-cache-v2-Linux-*``
+     entries on ``refs/heads/main``: delete unconditionally (all workflows now
+     use ``v4`` caches with co-packaged ``build-logic/build`` and task-signature
+     hashes).
+6. Shared tool caches (``android-sdk-linux-*``, ``filament-matc-linux-*``,
+   ``firestore-emulator-*``, ``ccache-bin-*``, and ``android-gmd-*``):
+   - for ``android-sdk-linux-*`` on ``refs/heads/main``, retain the newest
+     ``slim`` baseline and newest ``full`` (``-ndk-``) baseline separately and
+     delete superseded entries;
+   - for ``filament-matc-linux-*``, ``firestore-emulator-*``, ``ccache-bin-*``,
+     and ``android-gmd-*`` on ``refs/heads/main``, retain only the newest entry
+     per prefix and delete superseded entries (for example after ``Filament``,
+     ``Firestore``, ``ccache``, AGP, or system-image revision bumps);
+   - on any non-``main`` ref (including ``refs/pull/*/merge`` and feature
+     branches), delete all entries for these five prefixes unconditionally even
+     when a ``refs/heads/main`` baseline is absent.
+7. Scoped ``ccache-v2-*`` compiler caches
+   (``ccache-v2-<os>-<scope>-ndk-<ndk_version>-<hash>``):
+   - on ``refs/heads/main``, group valid entries by ``<os>-<scope>``, retain
+     only the newest entry per scope, and delete superseded snapshots (across
+     both C++ source hash changes and NDK version bumps);
+   - on ``refs/pull/*/merge``, delete exact-key duplicates whenever a valid
+     exact-key ``refs/heads/main`` baseline exists;
+   - leave malformed ``ccache-v2-*`` keys untouched.
+8. OpenSim big OAR caches (``opensim-big-oar-*``):
+   - on ``refs/heads/main``, retain only the single newest entry (ordered by
+     ``(created_at, cache_id)``) and delete older entries;
+   - on any non-``main`` ref, delete unconditionally because non-``main`` OAR
+     cache saves are disallowed.
+9. Automatic dependency submission Gradle caches (``*-temurin-gradle-*``,
+   including ``Linux-jdk21-temurin-gradle-*``):
+   - on ``refs/heads/main``, retain at most the single newest entry (ordered by
+     ``(created_at, cache_id)``) and delete older entries;
+   - on any non-``main`` ref, delete entries outside the short in-flight safety
+     buffer (default 15 minutes).
+10. Total cache budget enforcement (``--max-total-mib``, default ``7168`` MiB):
+   - if projected surviving cache storage still exceeds the configured budget,
+     evict remaining non-``main`` caches oldest-activity-first until projected
+     usage fits within the budget, without ever deleting ``refs/heads/main``
+     baseline caches.
 """
 
 from __future__ import annotations
@@ -55,17 +96,22 @@ import sys
 from typing import Iterable
 
 MAIN_REF = "refs/heads/main"
+BRANCH_REF_PREFIX = "refs/heads/"
 PR_MERGE_REF_RE = re.compile(r"^refs/pull/\d+/merge$")
 BYTES_PER_MIB = 1024 * 1024
 
+BUILD_CACHE_V2_PREFIX = "gradle-build-cache-v2-"
 CANONICAL_BUILD_CACHE_PREFIXES: dict[str, str] = {
     "gradle-build-cache-v2-Linux-core-": "core",
     "gradle-build-cache-v2-Linux-app-debug-": "app-debug",
+    "gradle-build-cache-v2-Linux-app-lint-debug-": "app-lint-debug",
+    "gradle-build-cache-v2-Linux-app-lint-release-": "app-lint-release",
     "gradle-build-cache-v2-Linux-app-build-": "app-build",
     "gradle-build-cache-v2-Linux-wear-test-": "wear-test",
 }
 
-CANONICAL_SETUP_GRADLE_JOB = "app-build"
+CANONICAL_SETUP_GRADLE_JOBS: tuple[str, ...] = ("app-checks",)
+CANONICAL_SETUP_GRADLE_JOB = "app-checks"
 
 SETUP_GRADLE_SUBCACHE_PREFIXES: tuple[str, ...] = (
     "gradle-dependencies-v2-",
@@ -77,12 +123,22 @@ SETUP_GRADLE_SUBCACHE_PREFIXES: tuple[str, ...] = (
 )
 
 OPENSIM_DIST_PREFIX = "opensim-dist-"
+OPENSIM_BIG_OAR_PREFIX = "opensim-big-oar-"
+ANDROID_SDK_PREFIX = "android-sdk-linux-"
+FILAMENT_MATC_PREFIX = "filament-matc-linux-"
+FIRESTORE_EMULATOR_PREFIX = "firestore-emulator-"
+CCACHE_BIN_PREFIX = "ccache-bin-"
+CCACHE_V2_PREFIX = "ccache-v2-"
+ANDROID_GMD_PREFIX = "android-gmd-"
 CONFIG_CACHE_V2_PREFIX = "gradle-config-cache-v2-Linux-"
 CONFIG_CACHE_V3_PREFIX = "gradle-config-cache-v3-Linux-"
+CONFIG_CACHE_V4_PREFIX = "gradle-config-cache-v4-Linux-"
 APP_BUILD_CONFIG_CACHE_V3_PREFIX = "gradle-config-cache-v3-Linux-app-build-"
-APP_BUILD_CONFIG_CACHE_V2_PREFIX = "gradle-config-cache-v2-Linux-app-build-"
+TEMURIN_GRADLE_MARKER = "-temurin-gradle-"
 DEFAULT_SAVE_WINDOW_MINUTES = 60
 DEFAULT_IN_FLIGHT_BUFFER_MINUTES = 60
+DEFAULT_TEMURIN_IN_FLIGHT_BUFFER_MINUTES = 15
+DEFAULT_MAX_TOTAL_MIB = 7168
 
 
 @dataclass(frozen=True)
@@ -155,19 +211,45 @@ def _classify_build_cache_scope(key: str) -> str:
     return "legacy"
 
 
-def _is_canonical_gradle_home_key(
+def _normalize_canonical_jobs(
+    canonical_jobs: Iterable[str] | str,
+) -> tuple[str, ...]:
+    if isinstance(canonical_jobs, str):
+        raw_jobs: Iterable[str] = (canonical_jobs,)
+    else:
+        raw_jobs = canonical_jobs
+    normalized: list[str] = []
+    for item in raw_jobs:
+        for token in str(item).split(","):
+            job = token.strip()
+            if job and job not in normalized:
+                normalized.append(job)
+    return tuple(normalized)
+
+
+def _match_canonical_gradle_home_job(
     key: str,
-    canonical_job: str = CANONICAL_SETUP_GRADLE_JOB,
-) -> bool:
+    canonical_jobs: Iterable[str] | str = CANONICAL_SETUP_GRADLE_JOBS,
+) -> str | None:
     parts = key.split("|")
     if len(parts) < 3 or parts[0] != "gradle-home-v2":
-        return False
+        return None
     job_segment = parts[2]
-    return (
-        job_segment == canonical_job
-        or job_segment.startswith(f"{canonical_job}-")
-        or job_segment.startswith(f"{canonical_job}[")
-    )
+    for canonical_job in _normalize_canonical_jobs(canonical_jobs):
+        if (
+            job_segment == canonical_job
+            or job_segment.startswith(f"{canonical_job}-")
+            or job_segment.startswith(f"{canonical_job}[")
+        ):
+            return canonical_job
+    return None
+
+
+def _is_canonical_gradle_home_key(
+    key: str,
+    canonical_jobs: Iterable[str] | str = CANONICAL_SETUP_GRADLE_JOBS,
+) -> bool:
+    return _match_canonical_gradle_home_job(key, canonical_jobs) is not None
 
 
 def _is_gradle_home_key(key: str) -> bool:
@@ -185,33 +267,74 @@ def _is_setup_gradle_subcache_key(key: str) -> bool:
     return _match_setup_gradle_subcache_prefix(key) is not None
 
 
-def _extract_v2_config_cache_scope(key: str) -> str | None:
-    if not key.startswith(CONFIG_CACHE_V2_PREFIX):
+def _extract_versioned_config_cache_scope(key: str, prefix: str) -> str | None:
+    if not key.startswith(prefix):
         return None
-    suffix = key[len(CONFIG_CACHE_V2_PREFIX) :]
-    scope, sep, config_hash = suffix.rpartition("-")
-    if not sep or not scope or not config_hash:
+    suffix = key[len(prefix) :]
+    # Support suffixed keys (<scope>-<hash>-<run_id|sha>-<attempt>)
+    # alongside content-addressed unsuffixed keys (<scope>-<hash>).
+    suffixed_parts = suffix.rsplit("-", 3)
+    if (
+        len(suffixed_parts) == 4
+        and all(suffixed_parts)
+        and suffixed_parts[3].isdigit()
+        and len(suffixed_parts[3]) <= 4
+    ):
+        return suffixed_parts[0]
+    unsuffixed_parts = suffix.rsplit("-", 1)
+    if len(unsuffixed_parts) == 2 and all(unsuffixed_parts):
+        return unsuffixed_parts[0]
+    return None
+
+
+def _extract_v3_config_cache_scope(key: str) -> str | None:
+    return _extract_versioned_config_cache_scope(key, CONFIG_CACHE_V3_PREFIX)
+
+
+def _extract_v4_config_cache_scope(key: str) -> str | None:
+    return _extract_versioned_config_cache_scope(key, CONFIG_CACHE_V4_PREFIX)
+
+
+def _extract_ccache_v2_scope(key: str) -> str | None:
+    if not key.startswith(CCACHE_V2_PREFIX):
+        return None
+    suffix = key[len(CCACHE_V2_PREFIX) :]
+    scope, sep, remainder = suffix.partition("-ndk-")
+    if not sep or not scope or not remainder:
+        return None
+    os_part, os_sep, scope_part = scope.partition("-")
+    if (
+        not os_sep
+        or not os_part
+        or not scope_part
+        or scope_part.startswith("-")
+        or scope_part.endswith("-")
+    ):
+        return None
+    ndk_parts = remainder.rsplit("-", 1)
+    if len(ndk_parts) != 2 or not ndk_parts[0] or not ndk_parts[1]:
         return None
     return scope
 
 
-def _extract_v3_config_cache_scope(key: str) -> str | None:
-    if not key.startswith(CONFIG_CACHE_V3_PREFIX):
-        return None
-    suffix = key[len(CONFIG_CACHE_V3_PREFIX) :]
-    parts = suffix.rsplit("-", 3)
-    if len(parts) != 4 or any(not part for part in parts):
-        return None
-    return parts[0]
+def _classify_android_sdk_variant(key: str) -> str:
+    return "full" if "-ndk-" in key else "slim"
+
+
+def _is_temurin_gradle_cache_key(key: str) -> bool:
+    prefix, sep, suffix = key.partition(TEMURIN_GRADLE_MARKER)
+    return bool(sep and prefix and suffix)
 
 
 def select_caches_to_delete(
     raw_caches: Iterable[dict],
     *,
     main_ref: str = MAIN_REF,
-    canonical_gradle_home_job: str = CANONICAL_SETUP_GRADLE_JOB,
+    canonical_gradle_home_jobs: Iterable[str] | str = CANONICAL_SETUP_GRADLE_JOBS,
     save_window_minutes: int = DEFAULT_SAVE_WINDOW_MINUTES,
     in_flight_buffer_minutes: int = DEFAULT_IN_FLIGHT_BUFFER_MINUTES,
+    temurin_in_flight_buffer_minutes: int = DEFAULT_TEMURIN_IN_FLIGHT_BUFFER_MINUTES,
+    max_total_mib: int | None = DEFAULT_MAX_TOTAL_MIB,
     now: datetime | None = None,
 ) -> list[PruneCandidate]:
     """Return all cache entries that should be deleted, ordered deterministically."""
@@ -236,10 +359,12 @@ def select_caches_to_delete(
 
     main_entries = [e for e in entries if e.ref == main_ref]
 
-    # 1. gradle-build-cache-v2-* on main: keep newest per canonical scope, delete legacy scopes.
+    # 1. gradle-build-cache-v2-*:
+    #    - on main: keep newest per canonical scope, delete legacy scopes.
+    #    - on non-PR feature branches (refs/heads/* != main): delete unconditionally.
     build_caches_by_scope: dict[str, list[CacheEntry]] = {}
     for entry in main_entries:
-        if entry.key.startswith("gradle-build-cache-v2-"):
+        if entry.key.startswith(BUILD_CACHE_V2_PREFIX):
             scope = _classify_build_cache_scope(entry.key)
             build_caches_by_scope.setdefault(scope, []).append(entry)
 
@@ -252,22 +377,35 @@ def select_caches_to_delete(
             for entry in ordered[:-1]:
                 mark(entry, f"superseded-gradle-build-cache:{scope}")
 
-    # 2. gradle-home-v2 on main: keep newest canonical writer snapshot, delete older & zombie scopes.
-    canonical_homes: list[CacheEntry] = []
+    for entry in entries:
+        if (
+            entry.ref.startswith(BRANCH_REF_PREFIX)
+            and entry.ref != main_ref
+            and entry.key.startswith(BUILD_CACHE_V2_PREFIX)
+        ):
+            mark(entry, "non-main-branch-gradle-build-cache")
+
+    # 2. gradle-home-v2 on main: keep single newest canonical writer snapshot, delete older & zombie scopes.
+    normalized_canonical_jobs = _normalize_canonical_jobs(canonical_gradle_home_jobs)
+    canonical_homes: list[tuple[CacheEntry, str]] = []
     for entry in main_entries:
         if not _is_gradle_home_key(entry.key):
             continue
-        if _is_canonical_gradle_home_key(entry.key, canonical_gradle_home_job):
-            canonical_homes.append(entry)
+        matched_job = _match_canonical_gradle_home_job(entry.key, normalized_canonical_jobs)
+        if matched_job is not None:
+            canonical_homes.append((entry, matched_job))
         else:
             mark(entry, "non-canonical-gradle-home-v2")
 
     latest_canonical_home: CacheEntry | None = None
     if canonical_homes:
-        ordered_homes = sorted(canonical_homes, key=lambda e: (e.created_at, e.cache_id))
-        latest_canonical_home = ordered_homes[-1]
-        for entry in ordered_homes[:-1]:
-            mark(entry, f"superseded-gradle-home-v2:{canonical_gradle_home_job}")
+        ordered_homes = sorted(
+            canonical_homes,
+            key=lambda item: (item[0].created_at, item[0].cache_id),
+        )
+        latest_canonical_home = ordered_homes[-1][0]
+        for entry, matched_job in ordered_homes[:-1]:
+            mark(entry, f"superseded-gradle-home-v2:{matched_job}")
 
     # 3. setup-gradle sub-caches on main:
     #    - prune entries whose last activity is older than the canonical save window;
@@ -325,47 +463,151 @@ def select_caches_to_delete(
             if entry.key in main_opensim_by_key and PR_MERGE_REF_RE.match(entry.ref):
                 mark(entry, "pr-duplicate-opensim-dist")
 
+    # 4b. opensim-big-oar-* caches: retain only the newest main entry and delete
+    #     older main entries plus all non-main entries unconditionally.
+    main_opensim_big_oar = [
+        e for e in main_entries if e.key.startswith(OPENSIM_BIG_OAR_PREFIX)
+    ]
+    if main_opensim_big_oar:
+        ordered_big_oar = sorted(
+            main_opensim_big_oar,
+            key=lambda e: (e.created_at, e.cache_id),
+        )
+        for entry in ordered_big_oar[:-1]:
+            mark(entry, "superseded-main-opensim-big-oar")
+
+    for entry in entries:
+        if entry.ref != main_ref and entry.key.startswith(OPENSIM_BIG_OAR_PREFIX):
+            mark(entry, "non-main-opensim-big-oar")
+
     # 5. Configuration caches:
-    #    - main v3 scopes: group by scope, keep newest entry per scope, prune older entries.
-    #    - PR merge ref v3 scopes: group by (ref, scope), keep newest entry, prune older entries.
-    #    - main legacy app-build v2: delete unconditionally.
-    #    - all other main v2 scopes: group by scope, keep newest entry per scope, prune older hashes.
-    v3_configs_by_scope: dict[str, list[CacheEntry]] = {}
-    v2_configs_by_scope: dict[str, list[CacheEntry]] = {}
+    #    - main v4 scopes: group by scope, keep newest entry per scope, prune older entries.
+    #    - PR merge ref v4 & legacy v3 scopes: delete unconditionally now that config-cache saves are non-PR only.
+    #    - all main legacy v3 & v2 entries: delete unconditionally.
+    v4_configs_by_scope: dict[str, list[CacheEntry]] = {}
     for entry in main_entries:
-        if entry.key.startswith(APP_BUILD_CONFIG_CACHE_V2_PREFIX):
-            mark(entry, "legacy-app-build-config-cache-v2")
+        if entry.key.startswith(CONFIG_CACHE_V2_PREFIX):
+            mark(entry, "legacy-gradle-config-cache-v2")
+        elif entry.key.startswith(CONFIG_CACHE_V3_PREFIX):
+            mark(entry, "legacy-gradle-config-cache-v3")
         else:
-            scope_v3 = _extract_v3_config_cache_scope(entry.key)
-            if scope_v3 is not None:
-                v3_configs_by_scope.setdefault(scope_v3, []).append(entry)
-                continue
-            scope_v2 = _extract_v2_config_cache_scope(entry.key)
-            if scope_v2 is not None:
-                v2_configs_by_scope.setdefault(scope_v2, []).append(entry)
+            scope_v4 = _extract_v4_config_cache_scope(entry.key)
+            if scope_v4 is not None:
+                v4_configs_by_scope.setdefault(scope_v4, []).append(entry)
 
-    for scope, scoped_entries in v3_configs_by_scope.items():
-        ordered_v3 = sorted(scoped_entries, key=lambda e: (e.created_at, e.cache_id))
-        for entry in ordered_v3[:-1]:
-            mark(entry, f"superseded-gradle-config-cache-v3:{scope}")
+    for scope, scoped_entries in v4_configs_by_scope.items():
+        ordered_v4 = sorted(scoped_entries, key=lambda e: (e.created_at, e.cache_id))
+        for entry in ordered_v4[:-1]:
+            mark(entry, f"superseded-gradle-config-cache-v4:{scope}")
 
-    for scope, scoped_entries in v2_configs_by_scope.items():
-        ordered_v2 = sorted(scoped_entries, key=lambda e: (e.created_at, e.cache_id))
-        for entry in ordered_v2[:-1]:
-            mark(entry, f"superseded-gradle-config-cache-v2:{scope}")
-
-    pr_v3_configs_by_ref_scope: dict[tuple[str, str], list[CacheEntry]] = {}
     for entry in entries:
         if not PR_MERGE_REF_RE.match(entry.ref):
             continue
+        scope_v4 = _extract_v4_config_cache_scope(entry.key)
+        if scope_v4 is not None:
+            mark(entry, f"pr-gradle-config-cache-v4:{scope_v4}")
+            continue
         scope_v3 = _extract_v3_config_cache_scope(entry.key)
         if scope_v3 is not None:
-            pr_v3_configs_by_ref_scope.setdefault((entry.ref, scope_v3), []).append(entry)
+            mark(entry, f"pr-gradle-config-cache-v3:{scope_v3}")
 
-    for (_ref, scope), scoped_entries in pr_v3_configs_by_ref_scope.items():
-        ordered_pr_v3 = sorted(scoped_entries, key=lambda e: (e.created_at, e.cache_id))
-        for entry in ordered_pr_v3[:-1]:
-            mark(entry, f"superseded-pr-gradle-config-cache-v3:{scope}")
+    # 6. Shared tool caches (android-sdk-linux-*, filament-matc-linux-*,
+    #    firestore-emulator-*, ccache-bin-*, and android-gmd-*):
+    #    - on main: retain newest slim & newest full android-sdk-linux-* separately
+    #      and newest entry per prefix for the other four tool caches;
+    #    - on any non-main ref: delete all entries unconditionally even when no
+    #      main baseline exists.
+    main_android_sdk_by_variant: dict[str, list[CacheEntry]] = {}
+    for entry in main_entries:
+        if entry.key.startswith(ANDROID_SDK_PREFIX):
+            variant = _classify_android_sdk_variant(entry.key)
+            main_android_sdk_by_variant.setdefault(variant, []).append(entry)
+
+    for variant, variant_entries in main_android_sdk_by_variant.items():
+        ordered_sdk = sorted(variant_entries, key=lambda e: (e.created_at, e.cache_id))
+        for entry in ordered_sdk[:-1]:
+            mark(entry, f"superseded-android-sdk:{variant}")
+
+    for entry in entries:
+        if entry.ref != main_ref and entry.key.startswith(ANDROID_SDK_PREFIX):
+            mark(entry, "non-main-android-sdk")
+
+    for prefix, label in (
+        (FILAMENT_MATC_PREFIX, "filament-matc"),
+        (FIRESTORE_EMULATOR_PREFIX, "firestore-emulator"),
+        (CCACHE_BIN_PREFIX, "ccache-bin"),
+        (ANDROID_GMD_PREFIX, "android-gmd"),
+    ):
+        main_prefixed = [e for e in main_entries if e.key.startswith(prefix)]
+        if main_prefixed:
+            ordered_main = sorted(main_prefixed, key=lambda e: (e.created_at, e.cache_id))
+            for entry in ordered_main[:-1]:
+                mark(entry, f"superseded-{label}")
+        for entry in entries:
+            if entry.ref != main_ref and entry.key.startswith(prefix):
+                mark(entry, f"non-main-{label}")
+
+    # 7. Scoped ccache-v2-* compiler caches:
+    #    group valid main entries by <os>-<scope>, retain only the newest entry per scope,
+    #    and prune exact-key PR merge duplicates when a valid main baseline exists.
+    ccache_v2_by_scope: dict[str, list[CacheEntry]] = {}
+    for entry in main_entries:
+        scope_ccache = _extract_ccache_v2_scope(entry.key)
+        if scope_ccache is not None:
+            ccache_v2_by_scope.setdefault(scope_ccache, []).append(entry)
+
+    for scope, scoped_entries in ccache_v2_by_scope.items():
+        ordered_ccache = sorted(scoped_entries, key=lambda e: (e.created_at, e.cache_id))
+        for entry in ordered_ccache[:-1]:
+            mark(entry, f"superseded-ccache-v2:{scope}")
+
+    if ccache_v2_by_scope:
+        main_ccache_v2_keys = {
+            e.key for scoped_entries in ccache_v2_by_scope.values() for e in scoped_entries
+        }
+        for entry in entries:
+            if entry.key in main_ccache_v2_keys and PR_MERGE_REF_RE.match(entry.ref):
+                mark(entry, "pr-duplicate-ccache-v2")
+
+    # 8. Automatic dependency submission Gradle caches (*-temurin-gradle-*):
+    #    - on main: retain at most the single newest entry.
+    #    - on non-main: delete entries outside the short in-flight safety buffer.
+    main_temurin_entries = [
+        e for e in main_entries if _is_temurin_gradle_cache_key(e.key)
+    ]
+    if main_temurin_entries:
+        ordered_temurin = sorted(
+            main_temurin_entries,
+            key=lambda e: (e.created_at, e.cache_id),
+        )
+        for entry in ordered_temurin[:-1]:
+            mark(entry, "superseded-main-temurin-gradle")
+
+    temurin_in_flight_cutoff = current_time - timedelta(
+        minutes=max(0, temurin_in_flight_buffer_minutes)
+    )
+    for entry in entries:
+        if entry.ref == main_ref or not _is_temurin_gradle_cache_key(entry.key):
+            continue
+        if temurin_in_flight_buffer_minutes <= 0 or entry.created_at < temurin_in_flight_cutoff:
+            mark(entry, "non-main-temurin-gradle")
+
+    # 9. Total cache budget enforcement: evict remaining non-main caches oldest-activity-first
+    #    until projected storage fits within max_total_mib, never deleting main baseline caches.
+    if max_total_mib is not None and max_total_mib >= 0:
+        max_total_bytes = int(max_total_mib * BYTES_PER_MIB)
+        surviving = [e for e in entries if e.cache_id not in candidates_by_id]
+        projected_bytes = sum(e.size_in_bytes for e in surviving)
+        if projected_bytes > max_total_bytes:
+            evictable_non_main = sorted(
+                (e for e in surviving if e.ref != main_ref and e.size_in_bytes > 0),
+                key=lambda e: (e.last_activity_at, e.created_at, e.cache_id),
+            )
+            for entry in evictable_non_main:
+                if projected_bytes <= max_total_bytes:
+                    break
+                mark(entry, "budget-eviction-non-main")
+                projected_bytes -= entry.size_in_bytes
 
     return sorted(candidates_by_id.values(), key=lambda c: (c.reason, c.key, c.cache_id))
 
@@ -419,8 +661,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--canonical-gradle-home-job",
-        default=CANONICAL_SETUP_GRADLE_JOB,
-        help=f"Canonical setup-gradle writer job ID (default: {CANONICAL_SETUP_GRADLE_JOB}).",
+        action="append",
+        default=None,
+        help=(
+            "Canonical setup-gradle writer job ID (repeatable; default: "
+            f"{', '.join(CANONICAL_SETUP_GRADLE_JOBS)})."
+        ),
     )
     parser.add_argument(
         "--save-window-minutes",
@@ -437,7 +683,28 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_IN_FLIGHT_BUFFER_MINUTES,
         help=(
             "Safety buffer in minutes before now to protect sub-caches written by "
-            f"in-flight canonical app-build runs (default: {DEFAULT_IN_FLIGHT_BUFFER_MINUTES})."
+            "in-flight canonical setup-gradle writer runs "
+            f"(default: {DEFAULT_IN_FLIGHT_BUFFER_MINUTES})."
+        ),
+    )
+    parser.add_argument(
+        "--temurin-in-flight-buffer-minutes",
+        type=int,
+        default=DEFAULT_TEMURIN_IN_FLIGHT_BUFFER_MINUTES,
+        help=(
+            "Short safety buffer in minutes before now to protect in-flight "
+            "non-main *-temurin-gradle-* dependency submission caches "
+            f"(default: {DEFAULT_TEMURIN_IN_FLIGHT_BUFFER_MINUTES})."
+        ),
+    )
+    parser.add_argument(
+        "--max-total-mib",
+        type=int,
+        default=DEFAULT_MAX_TOTAL_MIB,
+        help=(
+            "Maximum projected repository cache usage in MiB; remaining non-main "
+            "caches are evicted oldest-activity-first until usage fits within budget "
+            f"(default: {DEFAULT_MAX_TOTAL_MIB})."
         ),
     )
     parser.add_argument(
@@ -446,14 +713,25 @@ def main(argv: list[str] | None = None) -> int:
         help="Print planned deletions without invoking DELETE requests.",
     )
     args = parser.parse_args(argv)
+    if args.temurin_in_flight_buffer_minutes < 0:
+        parser.error("--temurin-in-flight-buffer-minutes must be >= 0")
+    if args.max_total_mib < 0:
+        parser.error("--max-total-mib must be >= 0")
 
+    canonical_jobs = (
+        tuple(args.canonical_gradle_home_job)
+        if args.canonical_gradle_home_job
+        else CANONICAL_SETUP_GRADLE_JOBS
+    )
     raw_caches = fetch_repository_caches(args.repo)
     candidates = select_caches_to_delete(
         raw_caches,
         main_ref=args.main_ref,
-        canonical_gradle_home_job=args.canonical_gradle_home_job,
+        canonical_gradle_home_jobs=canonical_jobs,
         save_window_minutes=args.save_window_minutes,
         in_flight_buffer_minutes=args.in_flight_buffer_minutes,
+        temurin_in_flight_buffer_minutes=args.temurin_in_flight_buffer_minutes,
+        max_total_mib=args.max_total_mib,
     )
     if not candidates:
         print("No superseded GitHub Actions caches to prune.")
