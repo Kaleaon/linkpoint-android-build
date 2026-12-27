@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.GppBad
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -65,8 +64,10 @@ import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.opaqueContainerColors
+import app.linkpoint.viewer.ui.components.AdaptiveDialogArchetype
 import app.linkpoint.viewer.ui.components.ConfirmDiscardChangesDialog
 import app.linkpoint.viewer.ui.components.LinkpointLoadingLayout
 import app.linkpoint.viewer.ui.components.LinkpointLoadingState
@@ -78,8 +79,8 @@ import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedDialog
 import app.linkpoint.viewer.ui.components.ThemedDividerStyle
 import app.linkpoint.viewer.ui.components.ThemedExpandableRow
+import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
-import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedInlineStatusText
 import app.linkpoint.viewer.ui.components.ThemedSurface
@@ -581,7 +582,7 @@ internal fun LazyListScope.groupRolesTabContent(
                         .testTag("group_new_role_button"),
                 ) {
                     Icon(Icons.Filled.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                     Text(stringResource(R.string.group_action_new_role))
                 }
             }
@@ -598,14 +599,14 @@ internal fun LazyListScope.groupRolesTabContent(
                     loadingTestTag = "group_detail_roles_loading",
                     errorTestTag = "group_detail_roles_error",
                     retryTestTag = "group_detail_roles_retry",
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    modifier = Modifier.padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                 )
             } else {
                 Text(
                     text = stringResource(R.string.group_roles_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    modifier = Modifier.padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                 )
             }
         }
@@ -657,7 +658,7 @@ internal fun GroupRoleAbilityChips(
                     text = stringResource(desc.labelRes),
                     style = MaterialTheme.typography.labelSmall,
                     color = chipColors.content,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 3.dp),
                 )
             }
         }
@@ -670,10 +671,10 @@ internal fun GroupRoleAbilityChips(
                 modifier = Modifier.testTag("group_role_abilities_overflow_chip"),
             ) {
                 Text(
-                    text = stringResource(R.string.group_role_abilities_overflow_chip, overflowCount),
+                    text = pluralStringResource(R.plurals.group_role_abilities_overflow_chip, overflowCount, overflowCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 3.dp),
                 )
             }
         }
@@ -693,7 +694,7 @@ private fun GroupRoleCard(
     ThemedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("group_role_card_${role.roleId}"),
+            .testTagForRoleId("group_role_card", role.roleId),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -729,7 +730,7 @@ private fun GroupRoleCard(
                         text = pluralStringResource(R.plurals.group_member_count, role.memberCount, role.memberCount),
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 4.dp),
                     )
                 }
             }
@@ -748,9 +749,9 @@ private fun GroupRoleCard(
             )
 
             if (canEdit || canDelete) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+                ThemedFlowActionRow(
                     horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing, Alignment.End),
+                    verticalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
                 ) {
                     if (canEdit) {
                         ThemedButton(
@@ -758,7 +759,7 @@ private fun GroupRoleCard(
                             variant = ThemedButtonVariant.OUTLINED,
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .testTag("group_role_edit_${role.roleId}"),
+                                .testTagForRoleId("group_role_edit", role.roleId),
                         ) {
                             Icon(LinkpointIcons.Action.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -772,9 +773,9 @@ private fun GroupRoleCard(
                             colors = ButtonDefaults.textButtonColors(contentColor = cs.error),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .testTag("group_role_delete_${role.roleId}"),
+                                .testTagForRoleId("group_role_delete", role.roleId),
                         ) {
-                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(LinkpointIcons.Action.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.group_role_action_delete))
                         }
@@ -863,7 +864,7 @@ internal fun LazyListScope.groupBansTabContent(
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.group_action_ban_resident), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                ThemedHudChip(
+                ThemedChip(
                     label = stringResource(R.string.group_action_refresh_bans),
                     icon = LinkpointIcons.Action.Refresh,
                     onClick = onRefresh,
@@ -891,7 +892,7 @@ internal fun LazyListScope.groupBansTabContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 16.dp),
+                    .padding(vertical = LocalLinkpointDensity.current.sectionSpacing),
                 horizontalArrangement = Arrangement.Center,
             ) {
                 LinkpointLoadingState(
@@ -907,7 +908,7 @@ internal fun LazyListScope.groupBansTabContent(
                 text = stringResource(R.string.group_bans_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp),
+                modifier = Modifier.padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
             )
         }
     } else {
@@ -1013,6 +1014,7 @@ internal fun RoleEditorDialog(
         onDismissRequest = onDismiss,
         canDismiss = !hasUnsavedChanges,
         onDismissBlocked = { showDiscardConfirm = true },
+        archetype = AdaptiveDialogArchetype.CREATIVE_STUDIO,
         scrollableBody = false,
         confirmButton = {
             ThemedButton(
@@ -1156,8 +1158,9 @@ internal fun RoleEditorDialog(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = stringResource(
-                        R.string.group_role_abilities_count,
+                    text = pluralStringResource(
+                        R.plurals.group_role_abilities_count,
+                        totalEnabledCount,
                         totalEnabledCount,
                         EDITABLE_GROUP_ABILITIES.size,
                     ),
@@ -1183,8 +1186,9 @@ internal fun RoleEditorDialog(
                     onValueChange = { abilitySearchQuery = it },
                     placeholder = {
                         Text(
-                            text = stringResource(
-                                R.string.group_role_abilities_search_placeholder,
+                            text = pluralStringResource(
+                                R.plurals.group_role_abilities_search_placeholder,
+                                EDITABLE_GROUP_ABILITIES.size,
                                 EDITABLE_GROUP_ABILITIES.size,
                             ),
                             maxLines = 1,
@@ -1328,7 +1332,7 @@ internal fun RoleEditorDialog(
                                             ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = badgeColors?.content ?: cs.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 2.dp),
                                         )
                                     }
                                 }
@@ -1364,7 +1368,7 @@ internal fun RoleEditorDialog(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        .padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 4.dp),
                                 ) {
                                     filteredAbilities.forEachIndexed { index, ability ->
                                         if (index > 0) {
@@ -1398,7 +1402,7 @@ internal fun RoleEditorDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier
-                        .padding(vertical = 8.dp)
+                        .padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
                         .testTag("group_role_abilities_no_matches"),
                 )
             }
@@ -1742,7 +1746,7 @@ internal fun AssignMemberRolesDialog(
                             selectedRoles = if (next) selectedRoles + role.roleId else selectedRoles - role.roleId
                             submitError = null
                         },
-                        modifier = Modifier.testTag("group_assign_role_switch_${role.roleId}"),
+                        modifier = Modifier.testTagForRoleId("group_assign_role_switch", role.roleId),
                     )
                 }
             }
@@ -1758,36 +1762,6 @@ internal fun AssignMemberRolesDialog(
         }
     }
 }
-
-private data class EditGroupInfoDefaults(
-    val charterKey: String?,
-    val charter: String,
-    val insigniaKey: UUID?,
-    val insigniaText: String,
-    val feeKey: Int?,
-    val feeText: String,
-    val openEnrollmentKey: Boolean?,
-    val openEnrollment: Boolean,
-    val showInListKey: Boolean?,
-    val showInList: Boolean,
-    val maturePublishKey: Boolean?,
-    val maturePublish: Boolean,
-)
-
-private fun resolveEditGroupInfoDefaults(profile: GroupProfile?): EditGroupInfoDefaults = EditGroupInfoDefaults(
-    charterKey = profile?.charter,
-    charter = profile?.charter.orEmpty(),
-    insigniaKey = profile?.insigniaId,
-    insigniaText = profile?.insigniaId?.takeIf { it != Messages.NULL_UUID }?.toString().orEmpty(),
-    feeKey = profile?.membershipFee,
-    feeText = (profile?.membershipFee ?: 0).toString(),
-    openEnrollmentKey = profile?.openEnrollment,
-    openEnrollment = profile?.openEnrollment ?: false,
-    showInListKey = profile?.showInList,
-    showInList = profile?.showInList ?: true,
-    maturePublishKey = profile?.maturePublish,
-    maturePublish = profile?.maturePublish ?: false,
-)
 
 /** Dialog for updating group charter, insignia UUID, membership fee, and enrollment flags. */
 @Composable
@@ -1829,6 +1803,7 @@ internal fun EditGroupInfoDialog(
         onDismissRequest = onDismiss,
         canDismiss = !hasUnsavedChanges,
         onDismissBlocked = { showDiscardConfirm = true },
+        archetype = AdaptiveDialogArchetype.CREATIVE_STUDIO,
         scrollableBody = false,
         confirmButton = {
             ThemedButton(
@@ -2077,6 +2052,7 @@ internal fun CreateGroupDialog(
                 showDiscardConfirm = true
             }
         },
+        archetype = AdaptiveDialogArchetype.CREATIVE_STUDIO,
         scrollableBody = false,
         confirmButton = {
             ThemedButton(
@@ -2136,7 +2112,7 @@ internal fun CreateGroupDialog(
                     text = stringResource(R.string.group_create_fee_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = feeNoticeColors.content,
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier.padding(LocalLinkpointDensity.current.listSpacing),
                 )
             }
             ThemedTextField(
@@ -2411,7 +2387,7 @@ private fun GroupInsigniaEditCard(
                             onClick = onPick,
                             enabled = enabled,
                             variant = ThemedButtonVariant.TONAL,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = 6.dp),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag(pickTag),

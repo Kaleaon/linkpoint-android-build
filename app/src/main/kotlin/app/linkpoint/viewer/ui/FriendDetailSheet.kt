@@ -3,14 +3,6 @@ package app.linkpoint.viewer.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AttachMoney
-import androidx.compose.material.icons.filled.PersonRemove
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -33,9 +25,9 @@ import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AccessibleControlsDefaults
 import app.linkpoint.viewer.ui.components.AsyncActionFeedback
 import app.linkpoint.viewer.ui.components.LinkpointInlineStatusBanner
+import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedContentColumn
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
-import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.qr.ResidentPassSheet
@@ -148,11 +140,12 @@ internal fun FriendDetailSheetContent(
                 onDismiss = { friendShareFeedback = AsyncActionFeedback.Idle },
                 testTag = "friend_share_feedback_banner",
             )
+            val densityTokens = LocalLinkpointLook.current.densityTokens
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("friend_detail_section_social"),
-                verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                verticalArrangement = Arrangement.spacedBy(densityTokens.listSpacing),
             ) {
                 ThemedSectionTitle(title = stringResource(R.string.social_people_detail_section_social))
                 FlowRow(
@@ -161,9 +154,9 @@ internal fun FriendDetailSheetContent(
                     verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     val messageLabel = stringResource(R.string.social_people_message)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = messageLabel,
-                        icon = Icons.AutoMirrored.Filled.Chat,
+                        icon = LinkpointIcons.Comms.ChatThread,
                         active = true,
                         enabled = friend.name != null,
                         accessibilityLabel = AccessibleControlsDefaults.formatEntityActionLabel(
@@ -175,12 +168,12 @@ internal fun FriendDetailSheetContent(
                             onClose()
                             host.imTarget.value = friend.id to (friend.name ?: "")
                         },
-                        modifier = Modifier.testTag("friend_im_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_im", friend.id),
                     )
                     val offerTpLabel = stringResource(R.string.social_people_offer_teleport)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = offerTpLabel,
-                        icon = Icons.Filled.Place,
+                        icon = LinkpointIcons.World.LocationPlace,
                         enabled = isConnected && friend.id != host.session.selfId,
                         accessibilityLabel = AccessibleControlsDefaults.formatEntityActionLabel(
                             offerTpLabel,
@@ -195,12 +188,12 @@ internal fun FriendDetailSheetContent(
                                 isFriend = true,
                             )
                         },
-                        modifier = Modifier.testTag("friend_offer_tp_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_offer_tp", friend.id),
                     )
                     val requestTpLabel = stringResource(R.string.social_people_request_teleport)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = requestTpLabel,
-                        icon = Icons.AutoMirrored.Filled.Send,
+                        icon = LinkpointIcons.Comms.Send,
                         enabled = isConnected && friend.id != host.session.selfId,
                         accessibilityLabel = AccessibleControlsDefaults.formatEntityActionLabel(
                             requestTpLabel,
@@ -215,10 +208,10 @@ internal fun FriendDetailSheetContent(
                                 isFriend = true,
                             )
                         },
-                        modifier = Modifier.testTag("friend_request_tp_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_request_tp", friend.id),
                     )
                     val locateOnMapLabel = stringResource(R.string.social_people_locate_on_map)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = locateOnMapLabel,
                         icon = LinkpointIcons.World.TargetCrosshair,
                         enabled = canLocateFriendOnMap(friend, host.session.selfId),
@@ -231,7 +224,7 @@ internal fun FriendDetailSheetContent(
                             onClose()
                             host.locateFriendOnMap(friend.id)
                         },
-                        modifier = Modifier.testTag("friend_locate_map_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_locate_map", friend.id),
                     )
                 }
             }
@@ -249,9 +242,9 @@ internal fun FriendDetailSheetContent(
                     verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     val payLabel = stringResource(R.string.social_people_pay_linden)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = payLabel,
-                        icon = Icons.Filled.AttachMoney,
+                        icon = LinkpointIcons.World.PayLinden,
                         enabled = friend.id != host.session.selfId,
                         accessibilityLabel = AccessibleControlsDefaults.formatEntityActionLabel(
                             payLabel,
@@ -259,10 +252,10 @@ internal fun FriendDetailSheetContent(
                             residentFallback,
                         ),
                         onClick = { host.openPaymentModal(PaymentTarget.Resident(friend.id, friend.name ?: "—")) },
-                        modifier = Modifier.testTag("friend_pay_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_pay", friend.id),
                     )
                     val shareLabel = stringResource(R.string.inventory_share_action_short)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = shareLabel,
                         icon = LinkpointIcons.Action.Share,
                         enabled = isConnected && friend.id != host.session.selfId && friend.id != Messages.NULL_UUID,
@@ -272,10 +265,10 @@ internal fun FriendDetailSheetContent(
                             residentFallback,
                         ),
                         onClick = { host.openInventorySharePicker(friend.id, friend.name ?: "—") },
-                        modifier = Modifier.testTag("friend_share_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_share", friend.id),
                     )
                     val profileLabel = stringResource(R.string.social_people_profile)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = profileLabel,
                         icon = LinkpointIcons.Status.Info,
                         enabled = friend.name != null,
@@ -285,11 +278,11 @@ internal fun FriendDetailSheetContent(
                             residentFallback,
                         ),
                         onClick = { onOpenProfile(friend.id, friend.name ?: "") },
-                        modifier = Modifier.testTag("friend_profile_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_profile", friend.id),
                     )
-                    ThemedHudChip(
+                    ThemedChip(
                         label = sharePassLabel,
-                        icon = Icons.Filled.QrCode2,
+                        icon = LinkpointIcons.Action.QrCode,
                         enabled = friend.id != Messages.NULL_UUID,
                         accessibilityLabel = AccessibleControlsDefaults.formatEntityActionLabel(
                             sharePassLabel,
@@ -297,20 +290,20 @@ internal fun FriendDetailSheetContent(
                             residentFallback,
                         ),
                         onClick = { showSharePassSheet = true },
-                        modifier = Modifier.testTag("friend_share_pass_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_share_pass", friend.id),
                     )
                     val scanPassLabel = stringResource(R.string.qr_action_scan_pass)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = scanPassLabel,
-                        icon = Icons.Filled.QrCodeScanner,
+                        icon = LinkpointIcons.Action.QrScan,
                         accessibilityLabel = scanPassLabel,
                         onClick = launchFriendQrScanner,
-                        modifier = Modifier.testTag("friend_scan_pass_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_scan_pass", friend.id),
                     )
                     val saveContactLabel = stringResource(
                         if (saved) R.string.social_people_saved_contact else R.string.social_people_save_contact,
                     )
-                    ThemedHudChip(
+                    ThemedChip(
                         label = saveContactLabel,
                         icon = LinkpointIcons.Avatar.AddFriend,
                         enabled = !saved && friend.name != null,
@@ -321,15 +314,15 @@ internal fun FriendDetailSheetContent(
                         ),
                         onClick = {
                             val now = System.currentTimeMillis()
-                            val name = friend.name ?: return@ThemedHudChip
+                            val name = friend.name ?: return@ThemedChip
                             host.saveContact(Contact(friend.id.toString(), name, savedAt = now, updatedAt = now))
                         },
-                        modifier = Modifier.testTag("friend_save_contact_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_save_contact", friend.id),
                     )
                     val vipLabel = stringResource(
                         if (isVip) R.string.social_people_vip_friend_active else R.string.social_people_vip_friend,
                     )
-                    ThemedHudChip(
+                    ThemedChip(
                         label = vipLabel,
                         icon = LinkpointIcons.Action.Favorite,
                         checked = isVip,
@@ -340,7 +333,7 @@ internal fun FriendDetailSheetContent(
                             residentFallback,
                         ),
                         onClick = { host.toggleVipFriend(friend.id) },
-                        modifier = Modifier.testTag("friend_vip_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_vip", friend.id),
                     )
                 }
                 if (isVip && vipDndBypassEnabled != null) {
@@ -386,7 +379,7 @@ internal fun FriendDetailSheetContent(
                     verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     val blockLabel = stringResource(if (blocked) R.string.chat_action_unblock else R.string.chat_action_block)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = blockLabel,
                         icon = LinkpointIcons.Action.BlockBan,
                         accent = if (blocked) cs.primary else cs.error,
@@ -407,10 +400,10 @@ internal fun FriendDetailSheetContent(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("friend_block_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_block", friend.id),
                     )
                     val reportFriendLabel = stringResource(R.string.report_abuse_title)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = reportFriendLabel,
                         icon = LinkpointIcons.Status.ReportAbuse,
                         accent = cs.error,
@@ -428,12 +421,12 @@ internal fun FriendDetailSheetContent(
                                 ),
                             )
                         },
-                        modifier = Modifier.testTag("friend_report_abuse_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_report_abuse", friend.id),
                     )
                     val removeFriendLabel = stringResource(R.string.social_people_remove_friend)
-                    ThemedHudChip(
+                    ThemedChip(
                         label = removeFriendLabel,
-                        icon = Icons.Filled.PersonRemove,
+                        icon = LinkpointIcons.Avatar.RemoveBlock,
                         accent = cs.error,
                         enabled = isConnected,
                         accessibilityLabel = AccessibleControlsDefaults.formatEntityActionLabel(
@@ -442,7 +435,7 @@ internal fun FriendDetailSheetContent(
                             residentFallback,
                         ),
                         onClick = { onRequestRemoveFriend(friend) },
-                        modifier = Modifier.testTag("friend_remove_${friend.id}"),
+                        modifier = Modifier.testTagForPersonId("friend_remove", friend.id),
                     )
                 }
             }
@@ -470,6 +463,13 @@ internal fun FriendDetailSheetContent(
                     host.setContactSetMembership(setId, friend.id, isMember)
                 },
                 onOpenSetsManager = onOpenSetsManager,
+            )
+
+            ResidentIdentityLinksAndNotesSection(
+                host = host,
+                residentId = friend.id,
+                residentDisplayName = resolvedSetInfo.displayName(friend.name),
+                onOpenAltProfile = { altId, altName -> host.openProfile(altId, altName) },
             )
         }
     }

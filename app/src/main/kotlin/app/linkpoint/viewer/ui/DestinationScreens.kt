@@ -3,10 +3,8 @@ package app.linkpoint.viewer.ui
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.os.Environment
 import android.provider.MediaStore
-import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -24,16 +22,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -45,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,10 +53,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.linkpoint.core.cache.AssetCacheManager
 import app.linkpoint.core.cache.CacheBucket
@@ -75,10 +68,6 @@ import app.linkpoint.core.net.TelemetryEntry
 import app.linkpoint.core.sim.LocalGridAccountInfo
 import app.linkpoint.core.sim.LocalGridServer
 import app.linkpoint.core.sim.LocalScenePrim
-import app.linkpoint.core.sim.OarImportResult
-import app.linkpoint.core.sim.OarLimitExceededException
-import app.linkpoint.core.sim.OarLimitType
-import app.linkpoint.core.sim.OarReadLimits
 import app.linkpoint.viewer.CacheOperationState
 import app.linkpoint.viewer.LocalGridRuntime
 import app.linkpoint.viewer.LocalGridStatus
@@ -92,11 +81,14 @@ import app.linkpoint.viewer.diagnostics.BugReportExporter
 import app.linkpoint.viewer.theme.ColorContrast
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.currentEffectiveFontScale
 import app.linkpoint.viewer.ui.components.AdaptiveCardActionBar
 import app.linkpoint.viewer.ui.components.AdaptiveCardActionStrategy
 import app.linkpoint.viewer.ui.components.AdaptiveCardButtonAction
+import app.linkpoint.viewer.ui.components.BlockKeypadDialog
+import app.linkpoint.viewer.ui.components.BlockKeypadUnitPosition
 import app.linkpoint.viewer.ui.components.ConfirmDestructiveDialog
 import app.linkpoint.viewer.ui.components.LinkpointStateBlock
 import app.linkpoint.viewer.ui.components.LocaleFormatters
@@ -109,6 +101,7 @@ import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedCard
 import app.linkpoint.viewer.ui.components.ThemedChip
+import app.linkpoint.viewer.ui.components.ThemedDialog
 import app.linkpoint.viewer.ui.components.ThemedDividerStyle
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
@@ -118,6 +111,8 @@ import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.shouldUseFourColumnMetricStrip
+import app.linkpoint.viewer.ui.components.themedContainerOutlinedButtonBorder
+import app.linkpoint.viewer.ui.components.themedContainerOutlinedButtonColors
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -125,30 +120,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.io.InputStream
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
-
-/**
- * Pure helper computing clamped `[0f, 1f]` prim usage ratio for [ParcelAdminScreen].
- */
-internal fun computePrimUsageFraction(totalPrims: Int?, maxPrims: Int?): Float {
-    if (totalPrims == null || maxPrims == null || maxPrims <= 0) return 0f
-    return (totalPrims.toFloat() / maxPrims.toFloat()).coerceIn(0f, 1f)
-}
-
-/**
- * Pure helper computing remaining prim capacity clamped at zero for [ParcelAdminScreen],
- * or `null` when either [totalPrims] or [maxPrims] is unavailable.
- */
-internal fun computeRemainingPrims(totalPrims: Int?, maxPrims: Int?): Int? {
-    if (totalPrims == null || maxPrims == null) return null
-    return (maxPrims - totalPrims).coerceAtLeast(0)
-}
 
 internal fun filterTransactionNotices(
     notices: List<PaymentNotice>,
@@ -224,6 +202,8 @@ internal fun rememberReceiptLabels(): ReceiptLabels = ReceiptLabels(
 
 internal object TransactionsLogic {
     const val LINDEX_BUY_URL = "https://secondlife.com/my/lindex/buy.php"
+    val LINDEX_PACKAGE_AMOUNTS: List<Int> = listOf(1000, 2500)
+    val LINDEX_BUY_PRESETS: List<Int> = listOf(500, 1000, 2500, 5000)
 
     /**
      * Local LindeX benchmark rate (`~248.5 L$/USD`) used solely for clearly labeled approximate
@@ -471,6 +451,8 @@ fun TransactionsScreen(
     var showRecipientPicker by remember { mutableStateOf(false) }
     var showGuardrailsDialog by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showBuyLindenSheet by rememberSaveable { mutableStateOf(false) }
+    var showBuyLindenKeypad by rememberSaveable { mutableStateOf(false) }
     var selectedReceipt by remember { mutableStateOf<PaymentNotice?>(null) }
     var statusBanner by remember { mutableStateOf<TransactionsStatusBanner?>(null) }
     val splitSelection = LocalNonWorldSplitSelection.current
@@ -620,21 +602,7 @@ fun TransactionsScreen(
                             }
                         },
                         onSendLinden = { showRecipientPicker = true },
-                        onBuyLinden = {
-                            val opened = runCatching {
-                                val intent = Intent(
-                                    Intent.ACTION_VIEW,
-                                    TransactionsLogic.LINDEX_BUY_URL.toUri(),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                ctx.startActivity(intent)
-                            }.isSuccess
-                            if (!opened) {
-                                statusBanner = TransactionsStatusBanner(
-                                    message = lindexErrorText,
-                                    isError = true,
-                                )
-                            }
-                        },
+                        onBuyLinden = { showBuyLindenSheet = true },
                         onExportCsv = {
                             val _ = exportCsvLauncher.safeLaunch(TransactionsLogic.defaultCsvFilename()) {
                                 statusBanner = TransactionsStatusBanner(
@@ -729,6 +697,55 @@ fun TransactionsScreen(
         }
     }
 
+    fun launchLindexCheckout(amountLinden: Int) {
+        val formattedAmount = LocaleFormatters.formatLinden(amountLinden)
+        val opened = launchValidatedHttpsUrl(ctx, TransactionsLogic.LINDEX_BUY_URL)
+        statusBanner = if (opened) {
+            TransactionsStatusBanner(
+                message = ctx.getString(R.string.transactions_buy_lindex_launched, formattedAmount),
+                isError = false,
+            )
+        } else {
+            TransactionsStatusBanner(
+                message = lindexErrorText,
+                isError = true,
+            )
+        }
+    }
+
+    if (showBuyLindenSheet) {
+        LindeXBuyPackageDialog(
+            onSelectPackage = { amount ->
+                showBuyLindenSheet = false
+                launchLindexCheckout(amount)
+            },
+            onSelectCustomAmount = {
+                showBuyLindenSheet = false
+                showBuyLindenKeypad = true
+            },
+            onDismiss = { showBuyLindenSheet = false },
+        )
+    }
+
+    if (showBuyLindenKeypad) {
+        BlockKeypadDialog(
+            title = stringResource(R.string.transactions_buy_linden_title),
+            subtitle = stringResource(R.string.transactions_buy_linden_keypad_subtitle),
+            unit = "L$",
+            unitPosition = BlockKeypadUnitPosition.PREFIX,
+            minValue = 1,
+            maxValue = null,
+            presets = TransactionsLogic.LINDEX_BUY_PRESETS,
+            confirmLabel = stringResource(R.string.transactions_buy_linden_open_lindex),
+            presetPrefix = "+",
+            onConfirm = { amount ->
+                showBuyLindenKeypad = false
+                launchLindexCheckout(amount)
+            },
+            onDismiss = { showBuyLindenKeypad = false },
+        )
+    }
+
     if (showRecipientPicker) {
         ResidentPickerDialog(
             target = null,
@@ -759,7 +776,7 @@ fun TransactionsScreen(
     if (showClearConfirm) {
         ThemedAlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            icon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null, tint = cs.error) },
+            icon = { Icon(LinkpointIcons.Action.ClearList, contentDescription = null, tint = cs.error) },
             title = { Text(stringResource(R.string.transactions_clear_history_title)) },
             text = { Text(stringResource(R.string.transactions_clear_history_message)) },
             confirmButton = {
@@ -866,6 +883,135 @@ fun TransactionsScreen(
 }
 
 @Composable
+private fun LindeXBuyPackageDialog(
+    onSelectPackage: (Int) -> Unit,
+    onSelectCustomAmount: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val density = look.densityTokens
+    val monoFont = look.monoFontFamily
+
+    ThemedDialog(
+        title = stringResource(R.string.transactions_buy_linden_title),
+        subtitle = stringResource(R.string.transactions_buy_linden_subtitle),
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("transactions_buy_linden_sheet"),
+        dismissButton = {
+            ThemedButton(
+                onClick = onDismiss,
+                variant = ThemedButtonVariant.OUTLINED,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("transactions_buy_linden_cancel"),
+            ) {
+                Text(stringResource(R.string.action_cancel), fontWeight = FontWeight.SemiBold)
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+        ) {
+            TransactionsLogic.LINDEX_PACKAGE_AMOUNTS.forEach { amount ->
+                ThemedButton(
+                    onClick = { onSelectPackage(amount) },
+                    variant = ThemedButtonVariant.TONAL,
+                    contentPadding = PaddingValues(
+                        horizontal = LocalLinkpointDensity.current.menuItemHorizontalPadding,
+                        vertical = LocalLinkpointDensity.current.cardPadding,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
+                        .testTag("transactions_buy_package_$amount"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
+                        ) {
+                            Text(
+                                text = LocaleFormatters.formatLinden(amount),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = monoFont,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = cs.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.transactions_buy_linden_package_caption),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = LinkpointIcons.Nav.ChevronRight,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            ThemedButton(
+                onClick = onSelectCustomAmount,
+                variant = ThemedButtonVariant.OUTLINED,
+                contentPadding = PaddingValues(
+                    horizontal = LocalLinkpointDensity.current.menuItemHorizontalPadding,
+                    vertical = LocalLinkpointDensity.current.cardPadding,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp)
+                    .testTag("transactions_buy_custom_amount"),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.transactions_buy_linden_custom_option),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.transactions_buy_linden_custom_caption),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = LinkpointIcons.Nav.TilesGrid,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.transactions_buy_linden_handoff_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun TransactionsHeroCard(
     balance: Int?,
     isConnected: Boolean,
@@ -892,7 +1038,7 @@ private fun TransactionsHeroCard(
     }
 
     ThemedCard(
-        contentPadding = PaddingValues(8.dp),
+        contentPadding = LocalLinkpointDensity.current.cardContentPadding,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("transactions_hero_card"),
@@ -952,7 +1098,7 @@ private fun TransactionsHeroCard(
                         )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                 ThemedButton(
                     enabled = isConnected,
                     onClick = onRefresh,
@@ -1153,7 +1299,7 @@ private fun TransactionsMetricTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
         ) {
             Text(
@@ -1258,15 +1404,9 @@ fun OfflineGridScreen(
                         gridX = LocalGridServer.REGION_X,
                         gridY = LocalGridServer.REGION_Y,
                         primCount = maxOf(imported.prims.size, updatedPrims.size),
-                        assetEntryCount = imported.assetEntryCount,
+                        assetEntryCount = imported.loadedAssetCount,
                     )
-                    oarNotice = ctx.resources.getQuantityString(
-                        R.plurals.shell_dest_oar_imported,
-                        imported.prims.size,
-                        imported.prims.size,
-                        imported.assetEntryCount,
-                        imported.regionName,
-                    )
+                    oarNotice = formatOarImportNotice(ctx, imported)
                 },
                 onFailure = { err ->
                     oarNotice = formatOarImportError(ctx, err)
@@ -1356,9 +1496,9 @@ fun OfflineGridScreen(
             .fillMaxSize()
             .then(
                 if (hasShellOverlayBottom) {
-                    Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp)
+                    Modifier.padding(start = LocalLinkpointDensity.current.screenPadding, top = LocalLinkpointDensity.current.cardPadding, end = LocalLinkpointDensity.current.screenPadding)
                 } else {
-                    Modifier.padding(12.dp)
+                    Modifier.padding(LocalLinkpointDensity.current.cardPadding)
                 },
             )
             .testTag("offline_grid_screen"),
@@ -1368,8 +1508,7 @@ fun OfflineGridScreen(
             modifier = Modifier.fillMaxSize(),
             listModifier = Modifier.testTag("offline_grid_tab_$activeSubView"),
             maxWidth = 760.dp,
-            contentPadding = PaddingValues(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+            contentPadding = PaddingValues(bottom = LocalLinkpointDensity.current.cardPadding),
             applyShellOverlayBottomPadding = true,
         ) {
             when (activeSubView) {
@@ -1393,6 +1532,9 @@ fun OfflineGridScreen(
                             onImportOarClick = { val _ = importOarLauncher.safeLaunch(arrayOf("application/gzip", "application/x-gzip", "application/octet-stream", "*/*")) { oarNotice = ctx.getString(R.string.picker_file_unavailable) } },
                             onExportOarClick = { val _ = exportOarLauncher.safeLaunch("linkpoint-local-region.oar") { oarNotice = ctx.getString(R.string.picker_file_unavailable) } },
                         )
+                    }
+                    item(key = "offline_grid_iar") {
+                        OfflineGridIarPanel(localStatus = localStatus)
                     }
                     item(key = "offline_grid_pfs") {
                         OfflineGridPfsProjectPanel(
@@ -1473,7 +1615,7 @@ fun OfflineGridScreen(
                                     kind = StateBlockKind.EMPTY,
                                     title = stringResource(R.string.dest_offline_grid_assets_title),
                                     message = stringResource(R.string.offline_grid_assets_empty),
-                                    icon = Icons.Filled.Inventory2,
+                                    icon = LinkpointIcons.Inventory.Object,
                                     modifier = Modifier.fillMaxWidth(),
                                     scrollable = false,
                                 )
@@ -1825,7 +1967,7 @@ private fun OfflineGridAccountPanel(
                 .defaultMinSize(minHeight = 48.dp)
                 .testTag("offline_grid_create_account_button"),
         ) {
-            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(LinkpointIcons.Avatar.AddFriend, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.offline_grid_create_account_btn))
         }
@@ -1843,7 +1985,7 @@ private fun OfflineGridAccountPanel(
                 kind = StateBlockKind.EMPTY,
                 title = stringResource(R.string.dest_offline_grid_account_title),
                 message = stringResource(R.string.offline_grid_accounts_empty),
-                icon = Icons.Filled.PersonAdd,
+                icon = LinkpointIcons.Avatar.AddFriend,
                 modifier = Modifier.fillMaxWidth(),
                 scrollable = false,
             )
@@ -1872,7 +2014,7 @@ private fun OfflineGridAccountPanel(
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                             variant = ThemedButtonVariant.OUTLINED,
                         ) {
-                            Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(LinkpointIcons.System.AuthKey, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.offline_grid_reset_password_btn))
                         }
@@ -1900,7 +2042,10 @@ private fun OfflineGridAccountPanel(
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing)) {
+                    ThemedFlowActionRow(
+                        horizontalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                        verticalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                    ) {
                         ThemedButton(
                             enabled = resetPasswordInput.isNotBlank(),
                             onClick = {
@@ -2115,6 +2260,27 @@ internal object GridConsoleLogic {
         GridConsoleSeverity.ERROR -> R.string.dest_grid_console_severity_error
     }
 
+    fun formatDisplayTimestamp(
+        timestamp: String,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = LocaleFormatters.defaultLocale(),
+    ): String {
+        val trimmed = timestamp.trim()
+        if (trimmed.isEmpty()) return ""
+        val instant = runCatching { Instant.parse(trimmed) }
+            .recoverCatching { OffsetDateTime.parse(trimmed).toInstant() }
+            .getOrNull()
+            ?: return trimmed
+        return LocaleFormatters.isolateLtr(
+            LocaleFormatters.formatLocalizedTime(
+                timestampMs = instant.toEpochMilli(),
+                zoneId = zoneId,
+                locale = locale,
+            ),
+            locale = locale,
+        )
+    }
+
     fun formatLogsForExport(logs: List<TelemetryEntry>): String = logs.joinToString("\n") { log ->
         val level = classifySeverity(log).name
         "[${log.timestamp}] [$level] [${log.code}] ${log.message}${log.details?.let { " $it" } ?: ""}"
@@ -2292,7 +2458,6 @@ fun GridConsoleScreen(
                 else -> stringResource(R.string.dest_grid_console_resume)
             }
             val monoFontFamily = LocalLinkpointLook.current.monoFontFamily
-            val emptyCardPadding = LocalLinkpointLook.current.densityTokens.cardPadding
 
             LazyColumn(
                 state = listState,
@@ -2414,7 +2579,7 @@ fun GridConsoleScreen(
                             variant = if (isPaused) ThemedButtonVariant.PRIMARY else ThemedButtonVariant.OUTLINED,
                         ) {
                             Icon(
-                                imageVector = if (isPaused) LinkpointIcons.Media.Play else Icons.Filled.Pause,
+                                imageVector = if (isPaused) LinkpointIcons.Media.Play else LinkpointIcons.Media.Pause,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -2474,8 +2639,9 @@ fun GridConsoleScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.dest_grid_console_download))
                         }
+                        val clearEnabled = telemetryLogs.isNotEmpty() || displayedLogs.isNotEmpty()
                         ThemedButton(
-                            enabled = telemetryLogs.isNotEmpty() || displayedLogs.isNotEmpty(),
+                            enabled = clearEnabled,
                             onClick = {
                                 host.errorRecoveryManager.clearTelemetry()
                                 isPaused = false
@@ -2486,8 +2652,13 @@ fun GridConsoleScreen(
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("grid_console_clear_button"),
                             variant = ThemedButtonVariant.OUTLINED,
+                            colors = themedContainerOutlinedButtonColors(contentColor = cs.error),
+                            border = themedContainerOutlinedButtonBorder(
+                                borderColor = cs.error,
+                                enabled = clearEnabled,
+                            ),
                         ) {
-                            Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LinkpointIcons.Action.ClearList, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.dest_grid_console_clear))
                         }
@@ -2539,49 +2710,41 @@ fun GridConsoleScreen(
                                 R.string.dest_grid_console_empty_filter_no_match,
                             )
                         }
-                        ThemedCard(
-                            containerColor = cs.background,
-                            contentColor = lp.ok,
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(16.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(emptyCardPadding),
-                                ) {
-                                    Text(
-                                        text = emptyMessage,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.testTag("grid_console_empty"),
-                                    )
-                                    if (emptyState != GridConsoleEmptyState.NO_LOGS) {
-                                        ThemedButton(
-                                            onClick = {
-                                                activeLevels = GridConsoleLogic.ALL_SEVERITIES
-                                                filterQuery = ""
-                                                host.subViews.select(ScreenSubViewRegistry.SCREEN_GRID_CONSOLE, "all")
-                                            },
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 48.dp)
-                                                .testTag("grid_console_clear_filter_button"),
-                                            variant = ThemedButtonVariant.PRIMARY,
-                                        ) {
-                                            Icon(LinkpointIcons.Action.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(stringResource(R.string.dest_grid_console_clear_filter))
-                                        }
-                                    }
+                        val isNoLogs = emptyState == GridConsoleEmptyState.NO_LOGS
+                        LinkpointStateBlock(
+                            kind = StateBlockKind.EMPTY,
+                            title = stringResource(
+                                if (isNoLogs) {
+                                    R.string.dest_grid_console_empty_title
+                                } else {
+                                    R.string.dest_grid_console_no_match_title
+                                },
+                            ),
+                            message = emptyMessage,
+                            icon = if (isNoLogs) {
+                                LinkpointIcons.System.DebugConsole
+                            } else {
+                                LinkpointIcons.Status.NoResults
+                            },
+                            actionLabel = if (!isNoLogs) {
+                                stringResource(R.string.dest_grid_console_clear_filter)
+                            } else {
+                                null
+                            },
+                            onAction = if (!isNoLogs) {
+                                {
+                                    activeLevels = GridConsoleLogic.ALL_SEVERITIES
+                                    filterQuery = ""
+                                    host.subViews.select(ScreenSubViewRegistry.SCREEN_GRID_CONSOLE, "all")
                                 }
-                            }
-                        }
+                            } else {
+                                null
+                            },
+                            scrollable = false,
+                            primaryActionTestTag = "grid_console_clear_filter_button",
+                            messageTestTag = "grid_console_empty",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 } else {
                     items(filtered, key = { it.id }) { log ->
@@ -2591,18 +2754,118 @@ fun GridConsoleScreen(
                             GridConsoleSeverity.WARN -> lp.warn
                             GridConsoleSeverity.INFO -> lp.ok
                         }
+                        val activeLocale = LocalConfiguration.current.locales.get(0) ?: LocaleFormatters.defaultLocale()
                         val severityLabel = stringResource(GridConsoleLogic.severityLabelRes(severity))
-                        Text(
-                            text = "[$severityLabel] [${log.code}] ${log.message}${log.details?.let { " $it" } ?: ""}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = rowColor,
-                                fontFamily = monoFontFamily,
-                            ),
+                        val formattedTime = GridConsoleLogic.formatDisplayTimestamp(log.timestamp, locale = activeLocale)
+                        val messageBody = "${log.message}${log.details?.let { " $it" } ?: ""}"
+                        val monoLabelStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = monoFontFamily)
+                        val rowDensity = LocalLinkpointDensity.current
+                        val stackMessageBelow = currentEffectiveFontScale() >= 1.5f
+
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(cs.background)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                                .testTag("grid_console_log_row_${log.id}")
+                                .background(cs.background),
+                        ) {
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = rowDensity.listSpacing, vertical = 6.dp),
+                            ) {
+                                val useStackedLayout = shouldUseStackedDestinationCard(
+                                    containerWidth = maxWidth,
+                                    stackMessageBelow = stackMessageBelow,
+                                )
+                                if (useStackedLayout) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(rowDensity.microSpacing),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(rowDensity.itemSpacing),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (formattedTime.isNotEmpty()) {
+                                                Text(
+                                                    text = "[$formattedTime]",
+                                                    style = monoLabelStyle,
+                                                    color = cs.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                            Text(
+                                                text = severityLabel,
+                                                style = monoLabelStyle.copy(fontWeight = FontWeight.Bold),
+                                                color = rowColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                softWrap = false,
+                                                modifier = Modifier.widthIn(min = 52.dp),
+                                            )
+                                            Text(
+                                                text = log.code,
+                                                style = monoLabelStyle,
+                                                color = cs.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        Text(
+                                            text = messageBody,
+                                            style = monoLabelStyle,
+                                            color = cs.onSurface,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(rowDensity.itemSpacing),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        if (formattedTime.isNotEmpty()) {
+                                            Text(
+                                                text = "[$formattedTime]",
+                                                style = monoLabelStyle,
+                                                color = cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                softWrap = false,
+                                            )
+                                        }
+                                        Text(
+                                            text = severityLabel,
+                                            style = monoLabelStyle.copy(fontWeight = FontWeight.Bold),
+                                            color = rowColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            softWrap = false,
+                                            modifier = Modifier.widthIn(min = 52.dp),
+                                        )
+                                        Text(
+                                            text = log.code,
+                                            style = monoLabelStyle,
+                                            color = cs.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            softWrap = false,
+                                        )
+                                        Text(
+                                            text = messageBody,
+                                            style = monoLabelStyle,
+                                            color = cs.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                            ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
+                        }
                     }
                 }
             }
@@ -2633,7 +2896,7 @@ private fun GridConsoleSeverityToggleChip(
             contentColor = if (selected) activeContentColor else inactiveContentColor,
         ),
         border = LocalLinkpointLook.current.borderStroke(color = if (selected) activeContainerColor else cs.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .testTag(testTag),
@@ -2645,57 +2908,4 @@ private fun GridConsoleSeverityToggleChip(
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-internal fun importOarFromStream(
-    context: Context,
-    input: InputStream,
-    limits: OarReadLimits = LocalGridRuntime.resolveDeviceTierDefaults(context).oarReadLimits,
-    importer: (InputStream, OarReadLimits) -> OarImportResult = LocalGridRuntime::importOar,
-): OarImportResult = importer(input, limits)
-
-internal fun formatOarImportError(context: Context, error: Throwable): String {
-    val limitEx = findOarLimitExceededException(error)
-    val detail = if (limitEx != null) {
-        when (limitEx.limitType) {
-            OarLimitType.MAX_ENTRIES -> context.getString(
-                R.string.shell_dest_oar_limit_entries,
-                LocaleFormatters.formatInteger(limitEx.limitValue.toInt()),
-            )
-
-            OarLimitType.MAX_ENTRY_BYTES -> context.getString(
-                R.string.shell_dest_oar_limit_entry_size,
-                Formatter.formatShortFileSize(context, limitEx.limitValue),
-            )
-
-            OarLimitType.MAX_TOTAL_DECOMPRESSED_BYTES -> context.getString(
-                R.string.shell_dest_oar_limit_total_size,
-                Formatter.formatShortFileSize(context, limitEx.limitValue),
-            )
-
-            OarLimitType.MAX_PRIMS -> context.getString(
-                R.string.shell_dest_oar_limit_prims,
-                LocaleFormatters.formatInteger(limitEx.limitValue.toInt()),
-            )
-        }
-    } else {
-        error.toUserFacingError(
-            context = context,
-            fallbackResId = R.string.shell_dest_unknown_error,
-            logTag = "LocalGridOar",
-        )
-    }
-    return context.getString(R.string.shell_dest_oar_import_failed, detail)
-}
-
-private fun findOarLimitExceededException(error: Throwable): OarLimitExceededException? {
-    val visited = HashSet<Throwable>()
-    var current: Throwable? = error
-    var depth = 0
-    while (current != null && depth < 6 && visited.add(current)) {
-        if (current is OarLimitExceededException) return current
-        current = current.cause
-        depth++
-    }
-    return null
 }

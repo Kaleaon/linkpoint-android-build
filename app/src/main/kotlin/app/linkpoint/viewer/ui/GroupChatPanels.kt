@@ -28,6 +28,7 @@ import app.linkpoint.viewer.ChatDraftKey
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.ui.components.ChatAnnouncementCoalescer
 import app.linkpoint.viewer.ui.components.ChatAnnouncementLabels
 import app.linkpoint.viewer.ui.components.LinkpointBadge
@@ -35,10 +36,10 @@ import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.OverflowMenuAction
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
+import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedDialog
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
-import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedOverflowActionMenu
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
@@ -101,7 +102,7 @@ internal fun GroupThreadSwitcherStrip(
         )
         ThemedFlowActionRow(
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = 6.dp)
                 .testTag("group_thread_switcher_strip"),
         ) {
             for (groupIndex in partitionedGroups.inline) {
@@ -112,7 +113,7 @@ internal fun GroupThreadSwitcherStrip(
                 } else {
                     null
                 }
-                ThemedHudChip(
+                ThemedChip(
                     label = g.name.ifBlank { "—" },
                     icon = if (g.id in activeSessions) LinkpointIcons.Avatar.NearbyGroup else null,
                     selected = g.id == openGroupId,
@@ -123,7 +124,7 @@ internal fun GroupThreadSwitcherStrip(
                             LinkpointBadge(
                                 count = unreadCount,
                                 contentDescription = unreadCd,
-                                tag = "group_thread_chip_unread_${g.id}",
+                                tag = groupIdTestTag("group_thread_chip_unread", g.id),
                             )
                         }
                     } else {
@@ -131,7 +132,7 @@ internal fun GroupThreadSwitcherStrip(
                     },
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("group_thread_chip_${g.id}"),
+                        .testTagForGroupId("group_thread_chip", g.id),
                 )
             }
             if (partitionedGroups.overflow.isNotEmpty()) {
@@ -148,7 +149,7 @@ internal fun GroupThreadSwitcherStrip(
                     OverflowMenuAction(
                         label = overflowLabel,
                         icon = if (g.id in activeSessions) LinkpointIcons.Avatar.NearbyGroup else null,
-                        testTag = "group_thread_overflow_${g.id}",
+                        testTag = groupIdTestTag("group_thread_overflow", g.id),
                         onClick = { onSelectGroup(g) },
                     )
                 }
@@ -190,7 +191,7 @@ internal fun GroupHeaderRosterToggle(
     val toggleStateDescription = stringResource(
         if (isOpen) R.string.a11y_state_expanded else R.string.a11y_state_collapsed,
     )
-    ThemedHudChip(
+    ThemedChip(
         label = stringResource(R.string.social_chat_roster),
         icon = LinkpointIcons.Avatar.NearbyGroup,
         selected = isOpen,
@@ -437,6 +438,7 @@ internal fun GroupRosterStateCollector(
     groupMembersFlow: StateFlow<Map<UUID, GroupMembersState>>? = null,
     voiceParticipantsFlow: StateFlow<Map<UUID, VoiceParticipant>>? = null,
     isSpatialVoiceFlow: StateFlow<Boolean>? = null,
+    residentFallbackLabel: String? = null,
     content: @Composable (List<GroupRosterParticipant>) -> Unit,
 ) {
     onComposed?.invoke()
@@ -454,6 +456,8 @@ internal fun GroupRosterStateCollector(
         if (isSpatialVoice) emptyMap() else rawVoiceParticipants
     }
     val defaultLocale = Locale.getDefault()
+    val residentFallback = residentFallbackLabel
+        ?: stringResource(R.string.social_people_resident_fallback)
     val rosterParticipants = remember(
         lines,
         friends,
@@ -466,6 +470,7 @@ internal fun GroupRosterStateCollector(
         groupMembers,
         voiceParticipants,
         defaultLocale,
+        residentFallback,
     ) {
         buildGroupRosterParticipants(
             lines = lines,
@@ -479,6 +484,7 @@ internal fun GroupRosterStateCollector(
             locale = defaultLocale,
             groupMembers = groupMembers,
             voiceParticipants = voiceParticipants,
+            residentFallback = residentFallback,
         )
     }
     content(rosterParticipants)

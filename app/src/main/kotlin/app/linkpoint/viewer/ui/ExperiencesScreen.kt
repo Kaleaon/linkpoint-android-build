@@ -16,9 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +49,7 @@ import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.theme.currentEffectiveFontScale
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
 import app.linkpoint.viewer.ui.components.LinkpointStateBlock
 import app.linkpoint.viewer.ui.components.LocalPanelHeaderFocusRequester
@@ -64,6 +62,7 @@ import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedCard
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedDividerStyle
+import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedTextField
@@ -114,9 +113,9 @@ internal fun filterExperienceItems(
 /**
  * Dedicated **Experiences** management screen under `More -> World & Social`.
  *
- * Lazily syncs `AgentExperiences` on open, enriches entries via the shared session-scoped
+ * Lazily syncs `GetExperiences` on open, enriches entries via the shared session-scoped
  * `GetExperienceInfo` cache, and supports searching, inspecting details, and running
- * `Forget`, `Block`, or `Allow` actions against `UpdateAgentExperiences`.
+ * `Forget`, `Block`, or `Allow` actions against `ExperiencePreferences`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,6 +132,9 @@ internal fun ExperiencesScreen(
     var activeFilter by rememberSaveable { mutableStateOf(ExperienceListFilter.ALLOWED) }
     var search by rememberSaveable { mutableStateOf("") }
     var actionError by remember { mutableStateOf<String?>(null) }
+    // Localized fallback for experience failures; raw exception text (ours
+    // or core's expState.error) must not reach the UI (UiErrorMapping).
+    val experienceErrorFallback = stringResource(R.string.core_error_generic)
     var pendingExperienceId by remember { mutableStateOf<UUID?>(null) }
     var selectedExperienceId by remember { mutableStateOf<UUID?>(null) }
 
@@ -172,8 +174,8 @@ internal fun ExperiencesScreen(
         val _ = coroutineScope.launch {
             try {
                 val res = host.session.refreshAgentExperiences(force = true)
-                res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }?.let { msg ->
-                    actionError = msg
+                if (res.isFailure) {
+                    actionError = experienceErrorFallback
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -188,9 +190,8 @@ internal fun ExperiencesScreen(
         val _ = coroutineScope.launch {
             try {
                 val result = host.session.updateAgentExperience(experienceId, action)
-                val err = result.exceptionOrNull()
-                if (err != null) {
-                    actionError = err.message?.takeIf { it.isNotBlank() }
+                if (result.isFailure) {
+                    actionError = experienceErrorFallback
                 } else if (action == AgentExperienceAction.FORGET && selectedExperienceId == experienceId) {
                     selectedExperienceId = null
                 }
@@ -228,11 +229,17 @@ internal fun ExperiencesScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val rawUnsupportedBody = stringResource(R.string.experiences_unsupported_body)
+                    val unsupportedBody = if (currentEffectiveFontScale() >= 1.5f) {
+                        rawUnsupportedBody.replace("ExperiencePreferences", "Experience\u200BPreferences")
+                    } else {
+                        rawUnsupportedBody
+                    }
                     LinkpointStateBlock(
                         kind = StateBlockKind.EMPTY,
                         title = stringResource(R.string.experiences_unsupported_title),
-                        message = stringResource(R.string.experiences_unsupported_body),
-                        icon = Icons.Filled.Security,
+                        message = unsupportedBody,
+                        icon = LinkpointIcons.System.Security,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -253,11 +260,13 @@ internal fun ExperiencesScreen(
                     val allowedCd = pluralStringResource(R.plurals.experiences_filter_allowed_cd, allowedItems.size, allowedItems.size)
                     val blockedCd = pluralStringResource(R.plurals.experiences_filter_blocked_cd, blockedItems.size, blockedItems.size)
                     val refreshCd = stringResource(R.string.experiences_refresh_cd)
-                    Row(
+                    ThemedFlowActionRow(
                         modifier = Modifier
                             .weight(1f)
                             .selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+                        horizontalSpacing = density.listSpacing,
+                        verticalSpacing = density.listSpacing,
+                        fillMaxWidth = false,
                     ) {
                         ThemedChip(
                             selected = activeFilter == ExperienceListFilter.ALLOWED,
@@ -309,7 +318,7 @@ internal fun ExperiencesScreen(
                                     .testTag("experiences_search_clear_button"),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Clear,
+                                    imageVector = LinkpointIcons.Action.ClearInput,
                                     contentDescription = stringResource(R.string.experiences_clear_search_cd),
                                 )
                             }
@@ -321,7 +330,11 @@ internal fun ExperiencesScreen(
                         .testTag("experiences_search_input"),
                 )
 
-                val inlineError = actionError ?: expState.error
+                // expState.error carries raw core exception text; only its
+                // presence is shown, never its contents.
+                val inlineError = experienceErrorFallback.takeIf {
+                    !actionError.isNullOrBlank() || !expState.error.isNullOrBlank()
+                }
                 if (!inlineError.isNullOrBlank()) {
                     Row(
                         modifier = Modifier
@@ -413,7 +426,7 @@ internal fun ExperiencesScreen(
                     LinkpointStateBlock(
                         kind = StateBlockKind.EMPTY,
                         message = emptyMessage,
-                        icon = Icons.Filled.Security,
+                        icon = LinkpointIcons.System.Security,
                         actionLabel = actionLabel,
                         onAction = onAction,
                         modifier = Modifier
@@ -430,7 +443,7 @@ internal fun ExperiencesScreen(
                             .testTag("experiences_list"),
                         contentPadding = PaddingValues(horizontal = density.screenPadding, vertical = density.rowVerticalPadding)
                             .withShellOverlayBottom(),
-                        verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+                        verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.cardStackSpacing),
                     ) {
                         items(
                             items = filteredItems,
@@ -466,6 +479,7 @@ internal fun ExperiencesScreen(
             paneTitleText = stringResource(R.string.experiences_detail_title),
             sheetState = sheetState,
             delegateHeaderFocus = true,
+            compactHeightScrollAdaptive = false,
             archetype = AdaptiveSheetArchetype.CONTENT_READER,
         ) {
             ExperienceDetailSheetContent(
@@ -627,7 +641,7 @@ internal fun ExperienceDetailSheetContent(
             horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
         ) {
             Icon(
-                imageVector = Icons.Filled.Security,
+                imageVector = LinkpointIcons.System.Security,
                 contentDescription = null,
                 tint = cs.primary,
                 modifier = Modifier.size(22.dp),

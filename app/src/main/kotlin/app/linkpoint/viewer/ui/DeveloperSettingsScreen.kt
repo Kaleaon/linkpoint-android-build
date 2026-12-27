@@ -13,12 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +44,7 @@ import app.linkpoint.viewer.diagnostics.BugReportSaveResult
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.Palettes
@@ -80,6 +76,7 @@ internal fun DeveloperSettingsScreen(
     onOpenMcpAgent: () -> Unit = {},
     onOpenOfflineGrid: () -> Unit = {},
     onOpenGridConsole: () -> Unit = {},
+    onOpenDebugSettings: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -113,6 +110,8 @@ internal fun DeveloperSettingsScreen(
     val dynamicResolution by host.dynamicResolutionEnabled.collectAsStateWithLifecycle()
 
     var exportFeedback by remember { mutableStateOf<String?>(null) }
+    var showRegionDebugConsoleSheet by remember { mutableStateOf(false) }
+    var showTextureConsoleSheet by remember { mutableStateOf(false) }
 
     fun handleSaveResult(res: BugReportSaveResult) {
         when (res) {
@@ -211,8 +210,23 @@ internal fun DeveloperSettingsScreen(
                         variant = ThemedButtonVariant.OUTLINED,
                     ) {
                         Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                         Text(text = stringResource(R.string.more_mcp_agent_label))
+                    }
+                    ThemedButton(
+                        onClick = onOpenDebugSettings,
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics { contentDescription = ctx.getString(R.string.debug_settings_open_cd) }
+                            .testTag("dev_settings_open_debug_settings_button"),
+                        variant = ThemedButtonVariant.OUTLINED,
+                    ) {
+                        Icon(LinkpointIcons.Action.BuildTools, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
+                        Text(text = stringResource(R.string.debug_settings_open_btn))
                     }
                 }
             }
@@ -293,6 +307,43 @@ internal fun DeveloperSettingsScreen(
                     modifier = Modifier.testTag("dev_settings_beacons_panel"),
                 ) {
                     ThemedSwitchRow(
+                        title = stringResource(R.string.world_wireframe_mode_title),
+                        summary = stringResource(R.string.world_wireframe_mode_summary),
+                        checked = renderDebugFilter.showWireframe,
+                        onCheckedChange = host::setShowWireframe,
+                        modifier = Modifier.testTag("dev_settings_wireframe_mode_toggle"),
+                    )
+                    ThemedSwitchRow(
+                        title = stringResource(R.string.world_physics_shapes_title),
+                        summary = stringResource(R.string.world_physics_shapes_summary),
+                        checked = renderDebugFilter.showPhysicsShapes,
+                        onCheckedChange = host::setShowPhysicsShapes,
+                        modifier = Modifier.testTag("dev_settings_physics_shapes_toggle"),
+                    )
+                    if (renderDebugFilter.showPhysicsShapes) {
+                        PhysicsShapesLegendRow(
+                            modifier = Modifier.testTag("dev_settings_physics_legend"),
+                        )
+                        ThemedLabeledSlider(
+                            label = stringResource(R.string.world_physics_range_label),
+                            value = renderDebugFilter.physicsOverlayRangeMeters,
+                            onValueChange = host::setPhysicsOverlayRangeMeters,
+                            valueRange = RenderDebugFilter.MIN_PHYSICS_OVERLAY_RANGE_METERS..RenderDebugFilter.MAX_PHYSICS_OVERLAY_RANGE_METERS,
+                            unit = SliderValueUnit.METERS,
+                            valueFormatter = { "${it.roundToInt()} m" },
+                            sliderModifier = Modifier.testTag("dev_settings_physics_range_slider"),
+                        )
+                        ThemedLabeledSlider(
+                            label = stringResource(R.string.world_physics_opacity_label),
+                            value = renderDebugFilter.physicsOverlayOpacity,
+                            onValueChange = host::setPhysicsOverlayOpacity,
+                            valueRange = RenderDebugFilter.MIN_PHYSICS_OVERLAY_OPACITY..RenderDebugFilter.MAX_PHYSICS_OVERLAY_OPACITY,
+                            unit = SliderValueUnit.PERCENT,
+                            valueFormatter = { "${(it * 100f).roundToInt()}%" },
+                            sliderModifier = Modifier.testTag("dev_settings_physics_opacity_slider"),
+                        )
+                    }
+                    ThemedSwitchRow(
                         title = stringResource(R.string.world_highlight_transparent_title),
                         summary = stringResource(R.string.world_highlight_transparent_summary),
                         checked = renderDebugFilter.highlightTransparent,
@@ -372,7 +423,7 @@ internal fun DeveloperSettingsScreen(
                     )
                     ThemedSurface(
                         containerColor = cs.surfaceContainerLow,
-                        border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant.copy(alpha = 0.65f)),
+                        border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant),
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -407,6 +458,21 @@ internal fun DeveloperSettingsScreen(
                                 color = cs.onSurfaceVariant,
                             )
                         }
+                    }
+                    ThemedButton(
+                        onClick = { showTextureConsoleSheet = true },
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics { contentDescription = ctx.getString(R.string.texture_console_open_cd) }
+                            .testTag("dev_open_texture_console_button"),
+                        variant = ThemedButtonVariant.OUTLINED,
+                    ) {
+                        Icon(LinkpointIcons.Inventory.Texture, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
+                        Text(stringResource(R.string.texture_console_open_btn))
                     }
                 }
             }
@@ -463,8 +529,8 @@ internal fun DeveloperSettingsScreen(
                             .testTag("dev_settings_export_session_log_button"),
                         variant = ThemedButtonVariant.TONAL,
                     ) {
-                        Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Icon(LinkpointIcons.Inventory.Notecard, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                         Text(stringResource(R.string.settings_developer_settings_export_session_telemetry_log_to))
                     }
                     ThemedButton(
@@ -481,8 +547,8 @@ internal fun DeveloperSettingsScreen(
                             .testTag("dev_settings_export_all_reports_button"),
                         variant = ThemedButtonVariant.OUTLINED,
                     ) {
-                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Icon(LinkpointIcons.Action.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                         Text(stringResource(R.string.settings_developer_settings_export_all_bug_reports_to, reports.size))
                     }
                     ThemedButton(
@@ -496,8 +562,8 @@ internal fun DeveloperSettingsScreen(
                             .testTag("dev_settings_open_bug_reports_button"),
                         variant = ThemedButtonVariant.OUTLINED,
                     ) {
-                        Icon(Icons.Filled.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Icon(LinkpointIcons.System.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                         Text(stringResource(R.string.settings_developer_settings_open_full_bug_reports_filamat))
                     }
                     ThemedButton(
@@ -511,8 +577,8 @@ internal fun DeveloperSettingsScreen(
                             .testTag("dev_open_offline_grid_button"),
                         variant = ThemedButtonVariant.OUTLINED,
                     ) {
-                        Icon(Icons.Filled.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Icon(LinkpointIcons.System.Database, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                         Text(stringResource(R.string.dev_open_offline_grid))
                     }
                     ThemedButton(
@@ -527,8 +593,23 @@ internal fun DeveloperSettingsScreen(
                         variant = ThemedButtonVariant.OUTLINED,
                     ) {
                         Icon(LinkpointIcons.System.DebugConsole, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                         Text(stringResource(R.string.dev_open_grid_console))
+                    }
+                    ThemedButton(
+                        onClick = { showRegionDebugConsoleSheet = true },
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .semantics { contentDescription = ctx.getString(R.string.region_debug_console_open_cd) }
+                            .testTag("dev_open_region_debug_console_button"),
+                        variant = ThemedButtonVariant.OUTLINED,
+                    ) {
+                        Icon(LinkpointIcons.System.DebugConsole, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
+                        Text(stringResource(R.string.region_debug_console_open_btn))
                     }
 
                     val statusMsg = exportFeedback ?: lastExport
@@ -546,7 +627,7 @@ internal fun DeveloperSettingsScreen(
                             Text(
                                 text = statusMsg,
                                 style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(10.dp),
+                                modifier = Modifier.padding(LocalLinkpointDensity.current.listSpacing),
                             )
                         }
                     }
@@ -556,7 +637,7 @@ internal fun DeveloperSettingsScreen(
             item(key = "dev_settings_perf_hint_footer") {
                 ThemedSurface(
                     containerColor = cs.surfaceContainerLowest,
-                    border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant.copy(alpha = 0.6f), width = 0.75.dp),
+                    border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant, width = 0.75.dp, enforceMinWidth = false),
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -566,7 +647,7 @@ internal fun DeveloperSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Speed,
+                            imageVector = LinkpointIcons.System.PerformanceFps,
                             contentDescription = null,
                             tint = perfAccent,
                             modifier = Modifier.size(20.dp),
@@ -580,5 +661,18 @@ internal fun DeveloperSettingsScreen(
                 }
             }
         }
+    }
+
+    if (showRegionDebugConsoleSheet) {
+        RegionDebugConsoleHostSheet(
+            host = host,
+            onDismiss = { showRegionDebugConsoleSheet = false },
+        )
+    }
+    if (showTextureConsoleSheet) {
+        TextureConsoleHostSheet(
+            host = host,
+            onDismiss = { showTextureConsoleSheet = false },
+        )
     }
 }

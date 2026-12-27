@@ -5,11 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +31,7 @@ import app.linkpoint.core.tools.GestureEngine
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AsyncActionFeedback
 import app.linkpoint.viewer.ui.components.LinkpointInlineStatusBanner
@@ -43,6 +39,7 @@ import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.ResponsiveScreenContainer
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
+import app.linkpoint.viewer.ui.components.ThemedCard
 import app.linkpoint.viewer.ui.components.ThemedCheckbox
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedDropdownMenu
@@ -73,6 +70,7 @@ import java.util.UUID
  */
 @Composable
 fun GesturesScreen(host: ViewerHost) {
+    val rlvaInventoryLocked = rememberRlvaInventoryLocked(host)
     val activeGestures by host.session.activeGestures.collectAsStateWithLifecycle()
     val inv by host.session.inventory.collectAsStateWithLifecycle()
     val crawlProgress by host.session.inventoryCrawlProgress.collectAsStateWithLifecycle()
@@ -83,8 +81,16 @@ fun GesturesScreen(host: ViewerHost) {
     var editingGestureTarget by remember { mutableStateOf<GestureEditorTarget?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(rlvaInventoryLocked) {
+        if (rlvaInventoryLocked) {
+            creatingGestureFolderId = null
+            editingGestureTarget = null
+        }
+    }
+
     // Fetch the Gestures system folder (typeDefault == 21) automatically when opened.
-    LaunchedEffect(inv.folders.size) {
+    LaunchedEffect(inv.folders.size, rlvaInventoryLocked) {
+        if (rlvaInventoryLocked) return@LaunchedEffect
         val gestureFolder = inv.personalSystemFolderId(21)
         if (gestureFolder != null && gestureFolder !in inv.loaded) {
             try {
@@ -101,7 +107,20 @@ fun GesturesScreen(host: ViewerHost) {
     val defaultLocale = Locale.getDefault()
     var inventoryGestures by remember { mutableStateOf<List<InventoryItem>>(emptyList()) }
     var hasLoadedGestures by remember { mutableStateOf(false) }
-    LaunchedEffect(inv.items, inv.folders, inv.libraryRootId, inv.libraryOwnerId, activeLocaleTags, defaultLocale) {
+    LaunchedEffect(
+        inv.items,
+        inv.folders,
+        inv.libraryRootId,
+        inv.libraryOwnerId,
+        activeLocaleTags,
+        defaultLocale,
+        rlvaInventoryLocked,
+    ) {
+        if (rlvaInventoryLocked) {
+            inventoryGestures = emptyList()
+            hasLoadedGestures = false
+            return@LaunchedEffect
+        }
         val debounceMs = InventoryActionLogic.queryCoalescingDelayMs(
             queryChanged = false,
             isCrawling = crawlProgress.isCrawling,
@@ -119,6 +138,17 @@ fun GesturesScreen(host: ViewerHost) {
             locale = defaultLocale,
         )
         hasLoadedGestures = true
+    }
+
+    if (rlvaInventoryLocked) {
+        RlvaLockedScreenPlaceholder(
+            title = stringResource(R.string.world_gestures_title),
+            message = stringResource(R.string.world_rlva_inventory_locked_message),
+            onEmergencyClear = { host.session.clearRlvaRestrictions() },
+            onDisableRlva = { host.setRlvaEnabled(false) },
+            modifier = Modifier.testTag("gestures_rlva_locked"),
+        )
+        return
     }
 
     GesturesScreenContent(
@@ -229,7 +259,8 @@ internal fun GesturesScreenContent(
     var filterMode by rememberSaveable { mutableStateOf(GestureFilterMode.ALL) }
     var sortOrder by rememberSaveable { mutableStateOf(GestureSortOrder.A_TO_Z) }
     var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf<Set<UUID>>(emptySet()) }
+    val selectedIdsState = remember { mutableStateOf<Set<UUID>>(emptySet()) }
+    var selectedIds by selectedIdsState
 
     var lastFilterQuery by remember { mutableStateOf("") }
     var hasFilteredOnce by remember { mutableStateOf(false) }
@@ -278,19 +309,24 @@ internal fun GesturesScreenContent(
     val visibleIds = remember(filtered) { filtered.visibleIds }
     val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
 
+    // Read/write through the state holder so row lambdas captured by
+    // LazyColumn items never act on a stale selectedIds snapshot.
     val toggleItemSelection: (UUID) -> Unit = { id ->
-        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+        val current = selectedIdsState.value
+        selectedIdsState.value = if (id in current) current - id else current + id
     }
     val enterSelectionWith: (UUID) -> Unit = { id ->
         selectionMode = true
-        selectedIds = selectedIds + id
+        selectedIdsState.value = selectedIdsState.value + id
     }
     val exitSelection: () -> Unit = {
         selectionMode = false
         selectedIds = emptySet()
     }
 
-    val densityTokens = LocalLinkpointLook.current.densityTokens
+    val look = LocalLinkpointLook.current
+    val densityTokens = look.densityTokens
+    val headerExtraBottomSpace = (densityTokens.compactSpacing - look.compactCardStackSpacing).coerceAtLeast(0.dp)
 
     ResponsiveScreenContainer(
         modifier = Modifier.fillMaxSize(),
@@ -301,82 +337,89 @@ internal fun GesturesScreenContent(
             subtitle = pluralStringResource(R.plurals.world_gestures_subtitle, activeGestures.size, activeGestures.size),
             modifier = Modifier.fillMaxSize().testTag("gestures_screen"),
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
-            ) {
-                GesturesControlBar(
-                    gesturesEnabled = gesturesEnabled,
-                    selectionMode = selectionMode,
-                    canCreateGesture = canCreateGesture,
-                    onSetGesturesEnabled = onSetGesturesEnabled,
-                    onToggleSelectionMode = {
-                        if (selectionMode) exitSelection() else selectionMode = true
-                    },
-                    onNewGesture = onNewGesture,
-                )
-
-                actionError?.let { err ->
-                    LinkpointInlineStatusBanner(
-                        feedback = AsyncActionFeedback.Error(err),
-                        onDismiss = onDismissActionError,
-                        testTag = "gestures_action_error_banner",
-                    )
-                }
-
-                if (!gesturesEnabled) {
-                    ThemedSurface(
-                        role = ThemedSurfaceRole.CARD,
-                        shape = MaterialTheme.shapes.small,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("gestures_disabled_banner"),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(densityTokens.listSpacing),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.world_gestures_disabled_banner),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            ThemedButton(
-                                onClick = { onSetGesturesEnabled(true) },
-                                variant = ThemedButtonVariant.PRIMARY,
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("gestures_enable_banner_button"),
-                            ) {
-                                Text(stringResource(R.string.world_gestures_enable_action))
-                            }
-                        }
-                    }
-                }
-
-                GesturesSearchAndFilterBar(
-                    searchQuery = searchQuery,
-                    onSearchQueryChange = { searchQuery = it },
-                    filterMode = filterMode,
-                    onFilterModeChange = { filterMode = it },
-                    sortOrder = sortOrder,
-                    onSortOrderChange = { sortOrder = it },
-                )
-
+            Column(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag("gestures_list"),
                     contentPadding = PaddingValues().withShellOverlayBottom(),
-                    verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
+                    verticalArrangement = Arrangement.spacedBy(look.compactCardStackSpacing),
                 ) {
+                    item(key = "gestures_controls") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = headerExtraBottomSpace),
+                            verticalArrangement = Arrangement.spacedBy(densityTokens.compactSpacing),
+                        ) {
+                            GesturesControlBar(
+                                gesturesEnabled = gesturesEnabled,
+                                selectionMode = selectionMode,
+                                canCreateGesture = canCreateGesture,
+                                onSetGesturesEnabled = onSetGesturesEnabled,
+                                onToggleSelectionMode = {
+                                    if (selectionMode) exitSelection() else selectionMode = true
+                                },
+                                onNewGesture = onNewGesture,
+                            )
+
+                            actionError?.let { err ->
+                                LinkpointInlineStatusBanner(
+                                    feedback = AsyncActionFeedback.Error(err),
+                                    onDismiss = onDismissActionError,
+                                    testTag = "gestures_action_error_banner",
+                                )
+                            }
+
+                            if (!gesturesEnabled) {
+                                ThemedSurface(
+                                    role = ThemedSurfaceRole.CARD,
+                                    shape = MaterialTheme.shapes.small,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("gestures_disabled_banner"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
+                                        verticalArrangement = Arrangement.spacedBy(densityTokens.listSpacing),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.world_gestures_disabled_banner),
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        ThemedButton(
+                                            onClick = { onSetGesturesEnabled(true) },
+                                            variant = ThemedButtonVariant.PRIMARY,
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("gestures_enable_banner_button"),
+                                        ) {
+                                            Text(stringResource(R.string.world_gestures_enable_action))
+                                        }
+                                    }
+                                }
+                            }
+
+                            GesturesSearchAndFilterBar(
+                                searchQuery = searchQuery,
+                                onSearchQueryChange = { searchQuery = it },
+                                filterMode = filterMode,
+                                onFilterModeChange = { filterMode = it },
+                                sortOrder = sortOrder,
+                                onSortOrderChange = { sortOrder = it },
+                            )
+                        }
+                    }
+
                     item(key = "sec_active") {
                         ThemedSectionTitle(
-                            stringResource(R.string.world_gestures_active_section, filtered.activeGestures.size),
+                            title = stringResource(R.string.world_gestures_active_section, filtered.activeGestures.size),
+                            modifier = Modifier.padding(bottom = headerExtraBottomSpace),
                         )
                     }
                     if (filtered.activeGestures.isEmpty()) {
@@ -411,7 +454,8 @@ internal fun GesturesScreenContent(
                         item(key = "sec_inv") {
                             Spacer(Modifier.height(4.dp))
                             ThemedSectionTitle(
-                                stringResource(R.string.world_gestures_inventory_section, filtered.inventoryGestures.size),
+                                title = stringResource(R.string.world_gestures_inventory_section, filtered.inventoryGestures.size),
+                                modifier = Modifier.padding(bottom = headerExtraBottomSpace),
                             )
                         }
                         if (filtered.inventoryGestures.isEmpty()) {
@@ -606,7 +650,7 @@ private fun GesturesSearchAndFilterBar(
             leadingIcon = if (filterMode == GestureFilterMode.ACTIVE_ONLY) {
                 {
                     Icon(
-                        Icons.Filled.Check,
+                        LinkpointIcons.Status.Confirm,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -631,7 +675,7 @@ private fun GesturesSearchAndFilterBar(
                     ) {
                         Text(stringResource(R.string.world_gestures_sort_chip, sortLabel))
                         Icon(
-                            Icons.Filled.ArrowDropDown,
+                            LinkpointIcons.Nav.ArrowDropDown,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -698,20 +742,14 @@ private fun ActiveGestureRow(
     val hotkeyLabel = GestureEngine.formatHotkeyLabel(gesture.key, gesture.mask)
     val hotkeyBadgeCd = hotkeyLabel?.let { stringResource(R.string.world_gestures_hotkey_badge_cd, it) }
 
-    ThemedSurface(
-        role = ThemedSurfaceRole.CARD,
-        shape = MaterialTheme.shapes.small,
-        containerColor = if (isSelected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
-        },
-        modifier = Modifier.fillMaxWidth(),
+    ThemedCard(
+        containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("gesture_active_card_${gesture.itemId}"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
@@ -825,7 +863,7 @@ private fun ActiveGestureRow(
                         .minimumInteractiveComponentSize(),
                 ) {
                     Icon(
-                        Icons.Filled.Close,
+                        LinkpointIcons.Action.Close,
                         contentDescription = stringResource(R.string.world_gestures_deactivate_cd, gestureName),
                     )
                 }
@@ -858,20 +896,12 @@ private fun InventoryGestureRow(
     val selectItemCd = stringResource(R.string.world_gestures_select_item_cd, itemName)
     val playItemCd = stringResource(R.string.world_gestures_play_cd, itemName)
 
-    ThemedSurface(
-        role = ThemedSurfaceRole.CARD,
-        shape = MaterialTheme.shapes.small,
-        containerColor = if (isSelected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-        },
+    ThemedCard(
+        containerColor = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else null,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
@@ -948,7 +978,7 @@ private fun InventoryGestureRow(
                     modifier = Modifier.minimumInteractiveComponentSize(),
                 ) {
                     Icon(
-                        Icons.Filled.PowerSettingsNew,
+                        LinkpointIcons.System.PowerDisconnect,
                         contentDescription = stringResource(
                             if (isActive) {
                                 R.string.world_gestures_deactivate_cd
@@ -989,7 +1019,9 @@ private fun GesturesBulkActionBar(
         ),
         horizontalSpacing = densityTokens.listSpacing,
         verticalSpacing = densityTokens.listSpacing,
-        modifier = Modifier.testTag("gestures_bulk_action_bar"),
+        modifier = Modifier
+            .shellOverlayBottomPadding()
+            .testTag("gestures_bulk_action_bar"),
         summary = {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(densityTokens.listSpacing),
