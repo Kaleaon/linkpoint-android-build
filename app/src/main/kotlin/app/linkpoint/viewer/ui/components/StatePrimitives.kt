@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,13 +44,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.theme.ChromeProfile
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalDecorativeMotionAllowed
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.currentEffectiveFontScale
-import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.theme.resolveFeedbackCardChrome
+import app.linkpoint.viewer.theme.themedSubtleContainerTint
 import app.linkpoint.viewer.ui.crystal.CrystalLoader
 import app.linkpoint.viewer.ui.crystal.CrystalLoaderVariant
 
@@ -68,6 +71,10 @@ enum class StateBlockKind {
 /** Shared defaults and pure helpers for [LinkpointStateBlock] and skeleton primitives. */
 object StatePrimitivesDefaults {
     val MIN_CTA_TOUCH_TARGET: Dp = 48.dp
+    val MIN_SKELETON_HEIGHT: Dp = 320.dp
+    const val SKELETON_TREE_DEFAULT_ROWS: Int = 7
+    val SKELETON_TREE_DEPTH_PATTERN: List<Int> = listOf(0, 0, 1, 1, 2, 0, 1)
+    val SKELETON_TREE_LABEL_WIDTH_FRACTIONS: List<Float> = listOf(0.56f, 0.68f, 0.44f, 0.62f, 0.50f, 0.72f, 0.38f)
     const val SHIMMER_MIN_ALPHA: Float = 0.32f
     const val SHIMMER_MAX_ALPHA: Float = 0.78f
     const val SHIMMER_DURATION_MS: Int = 1_050
@@ -75,7 +82,7 @@ object StatePrimitivesDefaults {
     fun defaultIcon(kind: StateBlockKind): ImageVector = when (kind) {
         StateBlockKind.EMPTY -> LinkpointIcons.Comms.Inbox
         StateBlockKind.LOADING -> Icons.Filled.HourglassEmpty
-        StateBlockKind.ERROR -> Icons.Filled.ErrorOutline
+        StateBlockKind.ERROR -> LinkpointIcons.Status.ErrorOutline
         StateBlockKind.OFFLINE -> LinkpointIcons.Status.CloudOffline
         StateBlockKind.STALE -> LinkpointIcons.Nav.History
     }
@@ -86,6 +93,13 @@ object StatePrimitivesDefaults {
     }
 
     fun clampProgress(progress: Float?): Float? = progress?.coerceIn(0f, 1f)
+
+    /**
+     * Own scrolling only under a finite, positive height bound. Infinite
+     * (unbounded host), NaN, zero, and negative heights leave scrolling to
+     * the parent; Compose throws on verticalScroll under infinite bounds.
+     */
+    fun shouldScroll(scrollable: Boolean, maxHeight: Dp): Boolean = scrollable && maxHeight.value.isFinite() && maxHeight.value > 0f
 }
 
 /**
@@ -106,6 +120,8 @@ fun LinkpointStateBlock(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
     scrollable: Boolean = true,
+    primaryActionTestTag: String = "linkpoint_state_block_primary_cta",
+    messageTestTag: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val lp = LocalLinkpoint.current
@@ -124,11 +140,21 @@ fun LinkpointStateBlock(
         StateBlockKind.STALE -> cs.onSurfaceVariant
     }
     val containerColor: Color? = when (kind) {
-        StateBlockKind.ERROR -> cs.subtleContainerTint(ContainerTone.ERROR)
+        StateBlockKind.ERROR -> cs.themedSubtleContainerTint(ContainerTone.ERROR)
         else -> null
     }
-    val borderStroke: BorderStroke? = if (kind == StateBlockKind.ERROR && look.cardBorder != null) {
-        LocalLinkpointLook.current.borderStroke(color = cs.error.copy(alpha = 0.45f))
+    val isError = kind == StateBlockKind.ERROR
+    val isBrutalist = look.chromeProfile == ChromeProfile.BRUTALIST
+    val feedbackChrome = resolveFeedbackCardChrome(
+        look = look,
+        colorScheme = cs,
+        accentColor = accentColor,
+        isActive = isError,
+        containerColor = containerColor,
+        baseTitleStyle = MaterialTheme.typography.titleSmall,
+    )
+    val borderStroke: BorderStroke? = if (isError || isBrutalist) {
+        feedbackChrome.border
     } else {
         null
     }
@@ -170,7 +196,7 @@ fun LinkpointStateBlock(
             containerColor = containerColor,
             contentColor = if (kind == StateBlockKind.ERROR) cs.onSurface else null,
             border = borderStroke,
-            useDefaultBorder = kind != StateBlockKind.ERROR,
+            useDefaultBorder = !isError && !isBrutalist,
             accentBarColor = accentBarColor,
             contentPadding = compactCardPadding,
             modifier = Modifier
@@ -178,126 +204,158 @@ fun LinkpointStateBlock(
                 .fillMaxWidth()
                 .testTag("linkpoint_state_block_${kind.name.lowercase()}"),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(contentSpacing),
-            ) {
-                if (kind == StateBlockKind.LOADING && clampedProgress == null) {
-                    CrystalLoader(
-                        size = if (compactInline) 32.dp else 40.dp,
-                        variant = CrystalLoaderVariant.Block,
-                        bounded = false,
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(if (compactInline) 32.dp else 44.dp)
-                            .clip(look.badgeShape)
-                            .background(accentColor.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(if (compactInline) 18.dp else 24.dp),
-                        )
-                    }
-                }
-
-                if (!title.isNullOrBlank()) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = cs.onSurface,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+            // A state block hosted in an unbounded-height parent (e.g. a
+            // LazyColumn item) must not verticalScroll: Compose throws on
+            // infinite max-height constraints. Only scroll when bounded.
+            // Remembered unconditionally so a bounded/unbounded host flip
+            // keeps the same composition slot and scroll position.
+            val scrollState = rememberScrollState()
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(
-                            if (kind == StateBlockKind.ERROR) {
-                                Modifier.linkpointAssertiveAlert()
+                            if (StatePrimitivesDefaults.shouldScroll(scrollable, maxHeight)) {
+                                Modifier.verticalScroll(scrollState)
                             } else {
-                                Modifier.linkpointPoliteStatus()
+                                Modifier
                             },
                         ),
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(contentSpacing),
+                ) {
+                    if (kind == StateBlockKind.LOADING && clampedProgress == null) {
+                        CrystalLoader(
+                            size = if (compactInline) 32.dp else 40.dp,
+                            variant = CrystalLoaderVariant.Block,
+                            bounded = false,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(if (compactInline) 32.dp else 44.dp)
+                                .clip(look.badgeShape)
+                                .background(feedbackChrome.iconBoxContainerColor)
+                                .then(
+                                    if (feedbackChrome.iconBoxBorder != null) {
+                                        Modifier.themedBorder(
+                                            border = feedbackChrome.iconBoxBorder,
+                                            shape = look.badgeShape,
+                                            containerColor = feedbackChrome.iconBoxContainerColor,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = feedbackChrome.iconTint,
+                                modifier = Modifier.size(if (compactInline) 18.dp else 24.dp),
+                            )
+                        }
+                    }
 
-                if (clampedProgress != null) {
-                    ThemedLinearTrack(
-                        progress = clampedProgress,
-                        fillColor = accentColor,
-                        contentDescription = stringResource(R.string.state_block_loading_progress_cd),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp),
-                    )
-                }
-
-                if (!diagnosticLog.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(look.tileShape)
-                            .background(cs.surfaceContainerLowest)
-                            .themedBorder(color = cs.outlineVariant, shape = look.tileShape),
-                    ) {
+                    if (!title.isNullOrBlank()) {
                         Text(
-                            text = diagnosticLog,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = LocalLinkpointLook.current.monoFontFamily,
-                            ),
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(10.dp),
+                            text = feedbackChrome.formatTitle(title),
+                            style = feedbackChrome.headerTitleStyle,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                }
 
-                if ((!actionLabel.isNullOrBlank() && onAction != null) ||
-                    (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null)
-                ) {
-                    ThemedFlowActionRow(
-                        horizontalSpacing = 8.dp,
-                        verticalSpacing = contentSpacing,
-                    ) {
-                        if (!actionLabel.isNullOrBlank() && onAction != null) {
-                            ThemedButton(
-                                onClick = onAction,
-                                modifier = Modifier
-                                    .defaultMinSize(
-                                        minWidth = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
-                                        minHeight = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
-                                    )
-                                    .testTag("linkpoint_state_block_primary_cta"),
-                                variant = ThemedButtonVariant.PRIMARY,
-                            ) {
-                                Text(actionLabel)
-                            }
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (messageTestTag != null) {
+                                    Modifier.testTag(messageTestTag)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (kind == StateBlockKind.ERROR) {
+                                    Modifier.linkpointAssertiveAlert()
+                                } else {
+                                    Modifier.linkpointPoliteStatus()
+                                },
+                            ),
+                    )
+
+                    if (clampedProgress != null) {
+                        ThemedLinearTrack(
+                            progress = clampedProgress,
+                            fillColor = accentColor,
+                            contentDescription = stringResource(R.string.state_block_loading_progress_cd),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp),
+                        )
+                    }
+
+                    if (!diagnosticLog.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(look.tileShape)
+                                .background(cs.surfaceContainerLowest)
+                                .themedBorder(color = cs.outlineVariant, shape = look.tileShape),
+                        ) {
+                            Text(
+                                text = diagnosticLog,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = LocalLinkpointLook.current.monoFontFamily,
+                                ),
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(LocalLinkpointDensity.current.listSpacing),
+                            )
                         }
-                        if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
-                            ThemedButton(
-                                onClick = onSecondaryAction,
-                                modifier = Modifier
-                                    .defaultMinSize(
-                                        minWidth = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
-                                        minHeight = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
-                                    )
-                                    .testTag("linkpoint_state_block_secondary_cta"),
-                                variant = ThemedButtonVariant.OUTLINED,
-                            ) {
-                                Text(secondaryActionLabel)
+                    }
+
+                    if ((!actionLabel.isNullOrBlank() && onAction != null) ||
+                        (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null)
+                    ) {
+                        ThemedFlowActionRow(
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = contentSpacing,
+                        ) {
+                            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                                ThemedButton(
+                                    onClick = onAction,
+                                    modifier = Modifier
+                                        .defaultMinSize(
+                                            minWidth = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
+                                            minHeight = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
+                                        )
+                                        .testTag(primaryActionTestTag),
+                                    variant = ThemedButtonVariant.PRIMARY,
+                                ) {
+                                    Text(actionLabel)
+                                }
+                            }
+                            if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
+                                ThemedButton(
+                                    onClick = onSecondaryAction,
+                                    modifier = Modifier
+                                        .defaultMinSize(
+                                            minWidth = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
+                                            minHeight = StatePrimitivesDefaults.MIN_CTA_TOUCH_TARGET,
+                                        )
+                                        .testTag("linkpoint_state_block_secondary_cta"),
+                                    variant = ThemedButtonVariant.OUTLINED,
+                                ) {
+                                    Text(secondaryActionLabel)
+                                }
                             }
                         }
                     }
@@ -359,6 +417,7 @@ fun SkeletonCardList(
     modifier: Modifier = Modifier,
     count: Int = 3,
     contentDescription: String? = null,
+    minHeight: Dp = StatePrimitivesDefaults.MIN_SKELETON_HEIGHT,
 ) {
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
@@ -373,8 +432,9 @@ fun SkeletonCardList(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .linkpointLoadingStatusSemantics(resolved)
-            .testTag("skeleton_card_list"),
+            .then(if (minHeight > 0.dp) Modifier.defaultMinSize(minHeight = minHeight) else Modifier)
+            .testTag("skeleton_card_list")
+            .linkpointLoadingStatusSemantics(resolved),
         verticalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
     ) {
         repeat(count.coerceAtLeast(1)) { index ->
@@ -414,6 +474,76 @@ fun SkeletonCardList(
 }
 
 /**
+ * Themed shimmer skeleton for hierarchical folder trees (e.g., Inventory) with indented chevron,
+ * folder icon, and variable label placeholders, reduced-motion support, and polite TalkBack
+ * live-region announcements.
+ */
+@Composable
+fun SkeletonTree(
+    modifier: Modifier = Modifier,
+    rows: Int = StatePrimitivesDefaults.SKELETON_TREE_DEFAULT_ROWS,
+    contentDescription: String? = null,
+    minHeight: Dp = StatePrimitivesDefaults.MIN_SKELETON_HEIGHT,
+) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val fallback = stringResource(R.string.loading_state_default)
+    val resolved = LinkpointLoadingStateDefaults.resolveContentDescription(
+        contentDescription = contentDescription,
+        label = null,
+        fallbackDescription = fallback,
+    )
+    val shimmerAlpha = rememberSkeletonShimmerAlpha()
+    val depthPattern = StatePrimitivesDefaults.SKELETON_TREE_DEPTH_PATTERN
+    val labelWidths = StatePrimitivesDefaults.SKELETON_TREE_LABEL_WIDTH_FRACTIONS
+    val rowCount = rows.coerceAtLeast(1)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (minHeight > 0.dp) Modifier.defaultMinSize(minHeight = minHeight) else Modifier)
+            .testTag("skeleton_tree")
+            .linkpointLoadingStatusSemantics(resolved),
+    ) {
+        repeat(rowCount) { index ->
+            val depth = depthPattern[index % depthPattern.size]
+            val startIndent = 16.dp + (depth * 18).dp
+            val widthFraction = labelWidths[index % labelWidths.size]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .padding(start = startIndent, end = look.densityTokens.sectionSpacing)
+                    .testTag("skeleton_tree_row_$index"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(look.badgeShape)
+                        .background(cs.surfaceContainerHighest.copy(alpha = shimmerAlpha * 0.85f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(look.badgeShape)
+                        .background(cs.surfaceContainerHighest.copy(alpha = shimmerAlpha)),
+                )
+                SkeletonBar(
+                    widthFraction = widthFraction,
+                    height = 14.dp,
+                    shimmerAlpha = shimmerAlpha,
+                )
+            }
+            if (index < rowCount - 1) {
+                ThemedHorizontalDivider()
+            }
+        }
+    }
+}
+
+/**
  * Themed shimmer skeleton for detail panels, previews, and media cards with polite TalkBack
  * live-region announcements.
  */
@@ -421,6 +551,7 @@ fun SkeletonCardList(
 fun SkeletonDetail(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
+    minHeight: Dp = StatePrimitivesDefaults.MIN_SKELETON_HEIGHT,
 ) {
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
@@ -435,8 +566,9 @@ fun SkeletonDetail(
     ThemedCard(
         modifier = modifier
             .fillMaxWidth()
-            .linkpointLoadingStatusSemantics(resolved)
-            .testTag("skeleton_detail"),
+            .then(if (minHeight > 0.dp) Modifier.defaultMinSize(minHeight = minHeight) else Modifier)
+            .testTag("skeleton_detail")
+            .linkpointLoadingStatusSemantics(resolved),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
