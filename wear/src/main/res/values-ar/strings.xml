@@ -14,6 +14,11 @@
     <string name="wear_action_sync">مزامنة الهاتف</string>
     <string name="wear_action_teleport_home">الانتقال إلى المنزل</string>
     <string name="wear_action_unmute">إلغاء كتم الميكروفون</string>
+    <string name="wear_audio_phone_muted">مكتوم على الهاتف</string>
+    <string name="wear_audio_sounds_muted">أصوات الساعة مكتومة</string>
+    <string name="wear_audio_sounds_on">أصوات الساعة مفعّلة</string>
+    <string name="wear_audio_tap_to_mute">انقر لكتم الساعة</string>
+    <string name="wear_audio_tap_to_unmute">انقر لإلغاء كتم الساعة</string>
     <string name="wear_camera_capturing">جارٍ الالتقاط…</string>
     <string name="wear_camera_countdown">الالتقاط خلال %1$d…</string>
     <string name="wear_camera_error_viewport">افتح العرض ثلاثي الأبعاد على هاتفك أولاً</string>
@@ -129,7 +134,7 @@
         <item quantity="many">%1$d روتينًا متاحًا</item>
         <item quantity="other">%1$d روتين متاح</item>
     </plurals>
-    <string name="wear_offer_confirm_group_fee_body">هل تريد الانضمام إلى %1$s مقابل L$%2$d؟</string>
+    <string name="wear_offer_confirm_group_fee_body">هل تريد الانضمام إلى %1$s مقابل &#x2066;L$%2$d&#x2069;؟</string>
     <string name="wear_offer_confirm_group_fee_title">الانضمام إلى مجموعة مدفوعة؟</string>
     <string name="wear_offer_confirm_lure_body">هل تقبل دعوة الانتقال من %1$s؟</string>
     <string name="wear_offer_confirm_lure_title">قبول الانتقال؟</string>
@@ -140,7 +145,7 @@
     <string name="wear_offer_kind_lure">دعوة انتقال</string>
     <string name="wear_offer_kind_tp_request">طلب انتقال</string>
     <string name="wear_offers_empty">لا توجد عروض معلقة</string>
-    <string name="wear_offers_fee_linden">الرسوم: L$%1$d</string>
+    <string name="wear_offers_fee_linden">الرسوم: &#x2066;L$%1$d&#x2069;</string>
     <string name="wear_offers_title">العروض المعلقة</string>
     <string name="wear_outfits_active_badge">نشط</string>
     <string name="wear_outfits_empty">لا توجد أزياء محفوظة</string>

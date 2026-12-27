@@ -1,20 +1,27 @@
+import app.linkpoint.buildlogic.DEFAULT_ANDROID_UNIT_TEST_FORK_EVERY
+import app.linkpoint.buildlogic.DEFAULT_ANDROID_UNIT_TEST_MAX_METASPACE_SIZE
+import app.linkpoint.buildlogic.DEFAULT_ANDROID_UNIT_TEST_METHOD_TIMEOUT_SECONDS
 import app.linkpoint.buildlogic.StampReleaseManifestTask
 import app.linkpoint.buildlogic.configureAdaptiveMaxParallelForks
+import app.linkpoint.buildlogic.configureTestWorkerIsolation
+import app.linkpoint.buildlogic.configureUnitTestMethodTimeoutWatchdog
 import app.linkpoint.buildlogic.resolveConfiguredMaxTestForks
-import java.io.File
+import app.linkpoint.buildlogic.resolveConfiguredTestForkEvery
+import app.linkpoint.buildlogic.resolveConfiguredUnitTestMethodTimeoutSeconds
 import java.time.Duration
 
 plugins {
     id("linkpoint.build-logic")
+    id("linkpoint.android-signing")
     id("linkpoint.lint-limiter")
+    id("linkpoint.verification-dependencies")
+    id("linkpoint.git-hooks")
+    id("linkpoint.spotless")
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
 
-apply(from = rootProject.file("gradle/signing.gradle.kts"))
-
 val hasWearUnitTestSources = layout.projectDirectory.dir("src/test").asFile.isDirectory
-
 
 
 android {
@@ -30,33 +37,21 @@ android {
         versionName = "2.0.0"
     }
 
-    val hasDebugSigning = project.extra["linkpointHasDebugSigning"] as Boolean
-    val debugKeystoreFile = project.extra["linkpointDebugKeystoreFile"] as File?
-    val debugKeystorePassword = project.extra["linkpointDebugKeystorePassword"] as String?
-    val debugKeyAlias = project.extra["linkpointDebugKeyAlias"] as String?
-    val debugKeyPassword = project.extra["linkpointDebugKeyPassword"] as String?
-
-    val hasReleaseSigning = project.extra["linkpointHasReleaseSigning"] as Boolean
-    val releaseKeystoreFile = project.extra["linkpointReleaseKeystoreFile"] as File?
-    val releaseStorePassword = project.extra["linkpointReleaseStorePassword"] as String?
-    val releaseKeyAlias = project.extra["linkpointReleaseKeyAlias"] as String?
-    val releaseKeyPassword = project.extra["linkpointReleaseKeyPassword"] as String?
-
     signingConfigs {
-        if (hasDebugSigning) {
+        linkpointSigning.debug?.let { debugSigning ->
             getByName("debug") {
-                storeFile = debugKeystoreFile
-                storePassword = debugKeystorePassword
-                keyAlias = debugKeyAlias
-                keyPassword = debugKeyPassword
+                storeFile = debugSigning.storeFile
+                storePassword = debugSigning.storePassword
+                keyAlias = debugSigning.keyAlias
+                keyPassword = debugSigning.keyPassword
             }
         }
-        if (hasReleaseSigning) {
+        linkpointSigning.release?.let { releaseSigning ->
             create("release") {
-                storeFile = releaseKeystoreFile
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
+                storeFile = releaseSigning.storeFile
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
             }
         }
     }
@@ -70,7 +65,13 @@ android {
             // Respect repository no-R8 build policy (Dec 15, 2026 directive).
             isMinifyEnabled = false
             isShrinkResources = false
-            if (hasReleaseSigning) {
+            ndk {
+                // Release APKs intentionally ship ARM ABIs only; ChromeOS runs ARM
+                // binaries via binary translation.
+                //noinspection ChromeOsAbiSupport
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+            if (linkpointSigning.hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
@@ -98,6 +99,11 @@ android {
     }
 
     packaging {
+        dex {
+            // Compress unminified classes*.dex inside the APK while keeping
+            // isMinifyEnabled = false per the repository no-R8 policy.
+            useLegacyPackaging = true
+        }
         resources {
             excludes +=
                 setOf(
@@ -131,11 +137,24 @@ android {
             ?.takeIf { it.isNotEmpty() }
             ?: "1536m"
 
+    val configuredWearTestForkEvery =
+        resolveConfiguredTestForkEvery(
+            providers = providers,
+            moduleProp = "linkpoint.wearTestForkEvery",
+            defaultForkEvery = DEFAULT_ANDROID_UNIT_TEST_FORK_EVERY,
+        )
+    val wearUnitTestMethodTimeoutSeconds =
+        resolveConfiguredUnitTestMethodTimeoutSeconds(
+            providers = providers,
+            defaultSeconds = DEFAULT_ANDROID_UNIT_TEST_METHOD_TIMEOUT_SECONDS,
+        )
+
 
     lint {
         abortOnError = true
         warningsAsErrors = true
         checkReleaseBuilds = false // build-only mirror: no lint tasks run here
+        ignoreTestSources = true
         informational += "LintBaseline"
         informational += "ObsoleteLintCustomCheck"
         error += "LintBaselineFixed"
@@ -182,8 +201,8 @@ androidComponents {
 }
 
 dependencies {
-    // Lightweight shared presence contract and PresenceStatus only (no Filament, WebRTC, or native libs).
-    implementation(project(":core"))
+    // Lightweight shared Wear Data Layer contract and PresenceStatus only (no :core, Filament, WebRTC, or native libs).
+    implementation(project(":wear-contract"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -195,6 +214,7 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.wear.compose.foundation)
     implementation(libs.wear.compose.material3)
+    implementation(libs.wear.compose.navigation)
     implementation(libs.wear.tiles)
     implementation(libs.wear.protolayout)
     implementation(libs.wear.protolayout.material3)
@@ -213,7 +233,7 @@ kotlin {
 
 composeCompiler {
     stabilityConfigurationFiles.add(
-        rootProject.layout.projectDirectory.file("compose_stability.conf"),
+        isolated.rootProject.projectDirectory.file("compose_stability.conf"),
     )
     if (providers.gradleProperty("linkpoint.composeMetrics").orNull?.toBoolean() == true) {
         val composeCompilerOut = layout.buildDirectory.dir("compose_compiler")
