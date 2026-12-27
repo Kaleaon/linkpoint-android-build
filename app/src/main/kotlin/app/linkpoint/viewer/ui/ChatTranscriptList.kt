@@ -1,7 +1,6 @@
 package app.linkpoint.viewer.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -12,11 +11,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -27,13 +26,19 @@ import androidx.compose.ui.unit.dp
 import app.linkpoint.core.QueuedChatMessage
 import app.linkpoint.core.chat.TranslationExclusionPolicy
 import app.linkpoint.core.model.PendingOffer
+import app.linkpoint.core.model.TeleportHistoryEntry
+import app.linkpoint.core.net.MapBlockInfo
 import app.linkpoint.core.tools.ResolvedContactSetInfo
 import app.linkpoint.core.tools.SlurlDestination
 import app.linkpoint.viewer.KeywordAlertMatcher
 import app.linkpoint.viewer.KeywordAlertScope
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.chat.MessageTranslationState
+import app.linkpoint.viewer.data.ChatFontSize
+import app.linkpoint.viewer.data.MapTileLoader
 import app.linkpoint.viewer.theme.KeywordAlertStyleResolver
+import app.linkpoint.viewer.theme.LocalHighContrastEnabled
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.ResolvedKeywordAlertStyle
 import app.linkpoint.viewer.ui.components.KeywordAlertBadge
@@ -49,9 +54,9 @@ import app.linkpoint.viewer.ui.components.TranscriptScrollItem
 import app.linkpoint.viewer.ui.components.TranscriptSearchField
 import app.linkpoint.viewer.ui.components.TranscriptSearchMatch
 import app.linkpoint.viewer.ui.components.audioCombinedClickable
+import app.linkpoint.viewer.ui.components.audioCustomAccessibilityAction
 import app.linkpoint.viewer.ui.components.buildSearchHighlightedText
 import app.linkpoint.viewer.ui.components.rememberTranscriptAutoScrollState
-import java.util.Locale
 import java.util.UUID
 
 @Composable
@@ -65,7 +70,7 @@ internal fun TranscriptList(
     onCopiedMessage: ((String) -> Unit)? = null,
     selfId: UUID? = null,
     mutedIds: Set<UUID> = emptySet(),
-    pendingLures: List<PendingOffer.Lure> = emptyList(),
+    lures: List<TranscriptLureItem> = emptyList(),
     onAcceptLure: ((PendingOffer.Lure) -> Unit)? = null,
     onDeclineLure: ((PendingOffer.Lure) -> Unit)? = null,
     onToggleBlock: ((id: UUID, name: String, isObject: Boolean, currentlyMuted: Boolean) -> Unit)? = null,
@@ -74,6 +79,11 @@ internal fun TranscriptList(
     onTeleportLandmark: ((SlurlDestination) -> Unit)? = null,
     onViewLandmarkOnMap: ((SlurlDestination) -> Unit)? = null,
     onSaveLandmark: ((SlurlDestination) -> Unit)? = null,
+    isConnected: Boolean = true,
+    savedLandmarks: List<TeleportHistoryEntry> = emptyList(),
+    mapBlocks: Map<Pair<Int, Int>, MapBlockInfo> = emptyMap(),
+    mapServerUrl: String? = null,
+    mapTileLoader: MapTileLoader? = null,
     onLinkClick: ((uri: String, sender: String) -> Unit)? = null,
     resolveAgentName: ((UUID) -> String?)? = null,
     resolveGroupName: ((UUID) -> String?)? = null,
@@ -94,29 +104,37 @@ internal fun TranscriptList(
     searchQuery: String = "",
     activeSearchMatch: TranscriptSearchMatch? = null,
     searchPausedAutoScroll: Boolean = false,
+    headerContent: (@Composable () -> Unit)? = null,
+    footerContent: (@Composable () -> Unit)? = null,
+    chatFontSize: ChatFontSize = ChatFontSize.MEDIUM,
+    showChatTimestamps: Boolean = true,
+    showChatTimestampSeconds: Boolean = false,
 ) {
     ChatDraftRecompositionHooks.onTranscriptListComposed?.invoke()
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
+    val highContrast = LocalHighContrastEnabled.current
     val isCommandPromptChrome = look.isCommandPromptChrome
-    val resolvedAlertStyle = remember(keywordAlertStyle, keywordHighlightColor, cs.surfaceContainer, cs.onSurface) {
+    val resolvedAlertStyle = remember(keywordAlertStyle, keywordHighlightColor, cs.surfaceContainer, cs.onSurface, highContrast) {
         keywordAlertStyle ?: KeywordAlertStyleResolver.resolveFromAccent(
             rawAccent = keywordHighlightColor,
             baseSurface = cs.surfaceContainer,
             onSurface = cs.onSurface,
+            highContrast = highContrast,
         )
     }
     val keywordAlertStateA11y = stringResource(R.string.chat_keyword_alert_state_a11y)
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var actionTarget by remember { mutableStateOf<ChatMessageActionTarget?>(null) }
     val dividerIndex = remember(messages) { findHistoryDividerIndex(messages.map { it.isHistorical }) }
+    val mapBlocksByName = remember(mapBlocks) { indexMapBlocksByRegionName(mapBlocks) }
 
-    val scrollItems = remember(messages, queuedMessages, pendingLures) {
-        buildList(messages.size + queuedMessages.size + pendingLures.size) {
+    val scrollItems = remember(messages, queuedMessages, lures) {
+        buildList(messages.size + queuedMessages.size + lures.size) {
             messages.forEach { add(TranscriptScrollItem(id = "msg_${it.id}", isOutgoing = it.outgoing)) }
             queuedMessages.forEach { add(TranscriptScrollItem(id = "queued_${it.clientId}", isOutgoing = true)) }
-            pendingLures.forEach { add(TranscriptScrollItem(id = "lure_${it.id}", isOutgoing = false)) }
+            lures.forEach { add(TranscriptScrollItem(id = "lure_${it.id}", isOutgoing = false)) }
         }
     }
     val autoScroll = rememberTranscriptAutoScrollState(
@@ -126,6 +144,7 @@ internal fun TranscriptList(
         conversationKey = conversationKey,
         paused = searchPausedAutoScroll,
         initialAtBottom = initialAtBottom,
+        extraLayoutItems = (if (headerContent != null) 1 else 0) + (if (footerContent != null) 1 else 0),
     )
 
     if (!readOnly) {
@@ -152,7 +171,8 @@ internal fun TranscriptList(
         }
     }
 
-    if (messages.isEmpty() && queuedMessages.isEmpty() && pendingLures.isEmpty()) {
+    val isEmptyTranscript = messages.isEmpty() && queuedMessages.isEmpty() && lures.isEmpty()
+    if (isEmptyTranscript && headerContent == null && footerContent == null) {
         Box(modifier) {
             LinkpointStateBlock(
                 message = emptyMessage,
@@ -161,18 +181,33 @@ internal fun TranscriptList(
         }
         return
     }
-    Box(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val availableHeight = maxHeight
         ResponsiveLazyColumn(
             modifier = Modifier.fillMaxSize(),
             listModifier = Modifier.testTag("chat_transcript_list"),
             state = listState,
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+            contentPadding = LocalLinkpointDensity.current.cardContentPadding,
         ) {
+            if (headerContent != null) item(key = "transcript_header") { headerContent() }
+            if (isEmptyTranscript) {
+                item(key = "transcript_empty_state") {
+                    LinkpointStateBlock(
+                        message = emptyMessage,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             itemsIndexed(messages, key = { _, msg -> msg.id }) { idx, msg ->
-                val locale = Locale.getDefault()
-                val time = remember(msg.timestampMs, locale) {
-                    LocaleFormatters.formatLocalizedShortTime(msg.timestampMs, locale = locale)
+                val locale = LocalConfiguration.current.locales.get(0)
+                    ?: LocaleFormatters.defaultLocale()
+                val time = remember(msg.timestampMs, showChatTimestamps, showChatTimestampSeconds, locale) {
+                    formatChatTimestamp(
+                        timestampMs = msg.timestampMs,
+                        showTimestamps = showChatTimestamps,
+                        showSeconds = showChatTimestampSeconds,
+                        locale = locale,
+                    )
                 }
                 val senderId = msg.senderId
                 val canBlock = !readOnly && onToggleBlock != null && !msg.outgoing && senderId != null && senderId != selfId
@@ -287,11 +322,13 @@ internal fun TranscriptList(
                     activeOccurrenceIndex = activeSenderOccurrence,
                 )
                 val primarySet = senderSetInfo?.primarySet
-                val messageBodyStyle = if (isCommandPromptChrome) {
-                    MaterialTheme.typography.bodyMedium.copy(fontFamily = look.monoFontFamily)
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                }
+                val messageBodyStyle = (
+                    if (isCommandPromptChrome) {
+                        MaterialTheme.typography.bodyMedium.copy(fontFamily = look.monoFontFamily)
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    }
+                    ).scaledBy(chatFontSize)
                 val (rowSurfaceStyle, effectiveBodyColor) = resolveChatTranscriptRowVisuals(
                     look = look,
                     colorScheme = cs,
@@ -342,6 +379,11 @@ internal fun TranscriptList(
                                 onTeleport = { onTeleportLandmark?.invoke(dest) },
                                 onViewOnMap = { onViewLandmarkOnMap?.invoke(dest) },
                                 onSave = { onSaveLandmark?.invoke(dest) },
+                                isConnected = isConnected,
+                                isSaved = isLandmarkDestinationSaved(dest, savedLandmarks),
+                                regionBlock = findLandmarkMapBlock(dest, mapBlocksByName),
+                                mapServerUrl = mapServerUrl,
+                                mapTileLoader = mapTileLoader,
                             )
                         }
                     }
@@ -355,6 +397,7 @@ internal fun TranscriptList(
                         isHistorical = msg.isHistorical,
                         isOutgoing = msg.outgoing,
                         isCommandPromptChrome = true,
+                        highContrast = look.highContrast,
                     )
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -371,6 +414,7 @@ internal fun TranscriptList(
                             isActiveSearchMessage = isActiveSearchMessage,
                             containerColor = rowSurfaceStyle.containerColor,
                             borderColor = terminalBorderColor,
+                            border = rowSurfaceStyle.border,
                             keywordAlertStateA11y = keywordAlertStateA11y,
                             messageActionLabel = messageActionLabel,
                             rowTestTag = "$rowTestTagPrefix${msg.id}",
@@ -434,15 +478,17 @@ internal fun TranscriptList(
                                     modifier = Modifier.testTag("chat_set_badge_${msg.id}"),
                                 )
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "· $time",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                softWrap = false,
-                            )
+                            if (time != null) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "· $time",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
+                                )
+                            }
                             if (isKeywordMatch) {
                                 Spacer(Modifier.width(6.dp))
                                 KeywordAlertBadge(
@@ -450,6 +496,10 @@ internal fun TranscriptList(
                                     modifier = Modifier.testTag("chat_keyword_alert_badge_${msg.id}"),
                                 )
                             }
+                        }
+                        val messageCustomAction = audioCustomAccessibilityAction(label = messageActionLabel) {
+                            openActions()
+                            true
                         }
                         ThemedSurface(
                             role = ThemedSurfaceRole.CARD,
@@ -465,17 +515,12 @@ internal fun TranscriptList(
                                     if (isKeywordMatch) {
                                         stateDescription = keywordAlertStateA11y
                                     }
-                                    customActions = listOf(
-                                        CustomAccessibilityAction(label = messageActionLabel) {
-                                            openActions()
-                                            true
-                                        },
-                                    )
+                                    customActions = listOf(messageCustomAction)
                                 }
                                 .testTag("$rowTestTagPrefix${msg.id}"),
                         ) {
                             Column(
-                                modifier = Modifier.padding(start = rowSurfaceStyle.startAccentBarWidth).padding(12.dp),
+                                modifier = Modifier.padding(start = rowSurfaceStyle.startAccentBarWidth).padding(LocalLinkpointDensity.current.cardPadding),
                                 verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                             ) {
                                 renderMessageBody()
@@ -491,20 +536,27 @@ internal fun TranscriptList(
                 QueuedChatBubble(
                     queued = queued,
                     onCancel = onCancelQueued?.let { cancel -> { cancel(queued.clientId) } },
+                    chatFontSize = chatFontSize,
+                    showChatTimestamps = showChatTimestamps,
+                    showChatTimestampSeconds = showChatTimestampSeconds,
                 )
             }
-            items(pendingLures, key = { "lure_${it.id}" }) { lure ->
+            items(lures, key = { "lure_${it.id}" }) { item ->
                 LureCard(
-                    lure = lure,
-                    onAccept = { onAcceptLure?.invoke(lure) },
-                    onDecline = { onDeclineLure?.invoke(lure) },
+                    lure = item.lure,
+                    status = item.status,
+                    isConnected = isConnected,
+                    onAccept = { onAcceptLure?.invoke(item.lure) },
+                    onDecline = { onDeclineLure?.invoke(item.lure) },
                 )
             }
+            if (footerContent != null) item(key = "transcript_footer") { footerContent() }
         }
         TranscriptJumpToBottomOverlay(
-            visible = autoScroll.showJumpPill,
+            visible = !isEmptyTranscript && autoScroll.showJumpPill,
             unreadBelowCount = autoScroll.unreadBelowCount,
             onClick = autoScroll.jumpToBottom,
+            availableHeight = availableHeight,
         )
     }
 }

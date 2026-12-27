@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -19,18 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CommentsDisabled
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SyncProblem
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,15 +39,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.linkpoint.core.QueuedChatMessage
@@ -65,21 +69,37 @@ import app.linkpoint.core.model.Friend
 import app.linkpoint.core.model.GroupChatEntry
 import app.linkpoint.core.model.GroupMember
 import app.linkpoint.core.model.GroupSessionParticipant
+import app.linkpoint.core.model.LureResponseStatus
 import app.linkpoint.core.model.NearbyAvatar
 import app.linkpoint.core.model.PendingOffer
+import app.linkpoint.core.model.ResolvedLure
+import app.linkpoint.core.model.TeleportHistoryEntry
+import app.linkpoint.core.net.MapBlockInfo
 import app.linkpoint.core.net.Messages
 import app.linkpoint.core.tools.Contact
+import app.linkpoint.core.tools.MapTiles
+import app.linkpoint.core.tools.RegionRatingKind
 import app.linkpoint.core.tools.SlurlDestination
 import app.linkpoint.core.tools.SlurlParser
 import app.linkpoint.core.voice.VoiceParticipant
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.SubViewEntry
 import app.linkpoint.viewer.ViewerHost
+import app.linkpoint.viewer.data.ChatFontSize
+import app.linkpoint.viewer.data.MapTileLoader
+import app.linkpoint.viewer.theme.CardStyle
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
-import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.theme.ResolvedLook
+import app.linkpoint.viewer.theme.currentEffectiveFontScale
+import app.linkpoint.viewer.theme.themedSubtleContainerTint
+import app.linkpoint.viewer.ui.components.AdaptiveActionButtonGroup
+import app.linkpoint.viewer.ui.components.AdaptiveContentActionRow
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
+import app.linkpoint.viewer.ui.components.COMPACT_CHROME_MIN_BODY_HEIGHT_DP
 import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.OverflowMenuAction
 import app.linkpoint.viewer.ui.components.SafeListItem
@@ -95,13 +115,17 @@ import app.linkpoint.viewer.ui.components.ThemedDividerStyle
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
 import app.linkpoint.viewer.ui.components.ThemedIconButton
+import app.linkpoint.viewer.ui.components.ThemedInitialsBadge
 import app.linkpoint.viewer.ui.components.ThemedInlineStatusBanner
 import app.linkpoint.viewer.ui.components.ThemedOverflowActionMenu
+import app.linkpoint.viewer.ui.components.ThemedSegmentedSubViewBar
 import app.linkpoint.viewer.ui.components.ThemedStatusBadge
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.ThemedToolPanel
+import app.linkpoint.viewer.ui.components.scaledAvatarSize
+import app.linkpoint.viewer.ui.components.themedBorder
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -133,6 +157,19 @@ internal fun extractSlurlDestinations(text: String): List<SlurlDestination> {
     return results
 }
 
+private fun lureMatchesPeer(
+    lure: PendingOffer.Lure,
+    peerId: UUID,
+    peerName: String,
+): Boolean {
+    val agentId = lure.fromAgentId?.takeUnless { it == Messages.NULL_UUID }
+    return when {
+        agentId != null -> agentId == peerId
+        peerName.isNotBlank() -> lure.fromName.equals(peerName, ignoreCase = true)
+        else -> false
+    }
+}
+
 /**
  * Returns pending [PendingOffer.Lure] entries from [offers] belonging to the IM peer identified
  * by [peerId] (or matching [peerName] when the lure did not carry a sender UUID).
@@ -142,12 +179,32 @@ internal fun matchLuresForPeer(
     peerId: UUID,
     peerName: String,
 ): List<PendingOffer.Lure> = offers.filterIsInstance<PendingOffer.Lure>().filter { lure ->
-    val agentId = lure.fromAgentId?.takeUnless { it == Messages.NULL_UUID }
-    when {
-        agentId != null -> agentId == peerId
-        peerName.isNotBlank() -> lure.fromName.equals(peerName, ignoreCase = true)
-        else -> false
-    }
+    lureMatchesPeer(lure, peerId, peerName)
+}
+
+internal data class TranscriptLureItem(
+    val lure: PendingOffer.Lure,
+    val status: LureResponseStatus = LureResponseStatus.PENDING,
+) {
+    val id: UUID get() = lure.id
+}
+
+/**
+ * Merges session-resolved lures and active pending lures for the open IM peer so accepted and
+ * declined lures remain visible in the transcript above any pending lures awaiting response.
+ */
+internal fun matchTranscriptLuresForPeer(
+    offers: List<PendingOffer>,
+    resolvedLures: List<ResolvedLure>,
+    peerId: UUID,
+    peerName: String,
+): List<TranscriptLureItem> {
+    val pending = matchLuresForPeer(offers, peerId, peerName)
+    val pendingIds = pending.mapTo(HashSet(pending.size)) { it.id }
+    val resolved = resolvedLures
+        .filter { it.id !in pendingIds && lureMatchesPeer(it.lure, peerId, peerName) }
+        .map { TranscriptLureItem(lure = it.lure, status = it.status) }
+    return resolved + pending.map { TranscriptLureItem(lure = it, status = LureResponseStatus.PENDING) }
 }
 
 internal data class ImThreadSummary(
@@ -171,6 +228,8 @@ internal fun buildImThreadSummaries(
     openPeerName: String,
     selfId: UUID?,
     dismissedAtMs: Map<UUID, Long> = emptyMap(),
+    residentFallback: String = "Resident",
+    teleportOfferFallback: String = "Teleport offer",
 ): List<ImThreadSummary> {
     val byPeer = LinkedHashMap<UUID, ImThreadSummary>()
     val grouped = ims.groupBy { it.sessionId }.values
@@ -182,7 +241,7 @@ internal fun buildImThreadSummaries(
             val peerId = peerEntry.fromId?.takeUnless { it == Messages.NULL_UUID } ?: return@mapNotNull null
             val peerName = thread.lastOrNull { !it.outgoing }?.fromName?.takeIf { it.isNotBlank() }
                 ?: thread.lastOrNull { !it.peerName.isNullOrBlank() }?.peerName
-                ?: peerEntry.fromName.ifBlank { "Resident" }
+                ?: peerEntry.fromName.ifBlank { residentFallback }
             ImThreadSummary(
                 peerId = peerId,
                 peerName = peerName,
@@ -204,8 +263,8 @@ internal fun buildImThreadSummaries(
         } else {
             byPeer[lurePeer] = ImThreadSummary(
                 peerId = lurePeer,
-                peerName = lure.fromName.ifBlank { "Resident" },
-                preview = lure.text.ifBlank { "Teleport offer" },
+                peerName = lure.fromName.ifBlank { residentFallback },
+                preview = lure.text.ifBlank { teleportOfferFallback },
                 lastTimestampMs = Long.MAX_VALUE - 1L,
                 hasPendingLure = true,
             )
@@ -215,7 +274,7 @@ internal fun buildImThreadSummaries(
     if (openPeerId != null && !byPeer.containsKey(openPeerId)) {
         byPeer[openPeerId] = ImThreadSummary(
             peerId = openPeerId,
-            peerName = openPeerName.ifBlank { "Resident" },
+            peerName = openPeerName.ifBlank { residentFallback },
             preview = "",
             lastTimestampMs = Long.MAX_VALUE,
         )
@@ -285,6 +344,7 @@ internal fun buildGroupRosterParticipants(
     context: android.content.Context? = null,
     groupMembers: List<GroupMember> = emptyList(),
     voiceParticipants: Map<UUID, VoiceParticipant> = emptyMap(),
+    residentFallback: String = "Resident",
 ): List<GroupRosterParticipant> {
     val friendById = friends.associateBy { it.id }
     val nearbyById = nearby.associateBy { it.id }
@@ -325,7 +385,7 @@ internal fun buildGroupRosterParticipants(
             ?: friend?.name?.takeIf { it.isNotBlank() }
             ?: nearbyAvatar?.name?.takeIf { it.isNotBlank() }
             ?: context?.getString(app.linkpoint.viewer.R.string.social_people_resident_fallback)
-            ?: "Resident"
+            ?: residentFallback
         GroupRosterParticipant(
             id = id,
             name = resolvedName,
@@ -368,6 +428,111 @@ internal data class ChatMessageActionTarget(
     val showingOriginal: Boolean = false,
 )
 
+internal fun isLandmarkDestinationSaved(
+    destination: SlurlDestination,
+    savedLocations: List<TeleportHistoryEntry>,
+): Boolean {
+    val targetRegion = destination.region.trim()
+    if (targetRegion.isEmpty()) return false
+    return savedLocations.any { entry ->
+        entry.regionName.trim().equals(targetRegion, ignoreCase = true) &&
+            kotlin.math.round(entry.x).toInt() == destination.x &&
+            kotlin.math.round(entry.y).toInt() == destination.y &&
+            kotlin.math.round(entry.z).toInt() == destination.z
+    }
+}
+
+internal fun indexMapBlocksByRegionName(
+    mapBlocks: Map<Pair<Int, Int>, MapBlockInfo>,
+): Map<String, MapBlockInfo> {
+    if (mapBlocks.isEmpty()) return emptyMap()
+    val indexed = LinkedHashMap<String, MapBlockInfo>(mapBlocks.size)
+    for (block in mapBlocks.values) {
+        val normalized = block.name.trim().lowercase(Locale.getDefault())
+        if (normalized.isEmpty()) continue
+        val existing = indexed[normalized]
+        if (existing == null || (!MapTiles.isBlockOnline(existing) && MapTiles.isBlockOnline(block))) {
+            indexed[normalized] = block
+        }
+    }
+    return indexed
+}
+
+internal fun findLandmarkMapBlock(
+    destination: SlurlDestination,
+    mapBlocksByName: Map<String, MapBlockInfo>,
+): MapBlockInfo? {
+    val normalized = destination.region.trim().lowercase(Locale.getDefault())
+    if (normalized.isEmpty()) return null
+    return mapBlocksByName[normalized]
+}
+
+internal fun landmarkMaturityRatingKind(regionBlock: MapBlockInfo?): RegionRatingKind? {
+    val kind = MapTiles.ratingKind(regionBlock?.access)
+    return when (kind) {
+        RegionRatingKind.GENERAL,
+        RegionRatingKind.MODERATE,
+        RegionRatingKind.ADULT,
+        -> kind
+
+        RegionRatingKind.OFFLINE,
+        RegionRatingKind.WATER,
+        RegionRatingKind.UNKNOWN,
+        -> null
+    }
+}
+
+@Composable
+private fun LandmarkMapFallbackPanel(
+    maturityLabel: String?,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val hatchColor = cs.outlineVariant.copy(alpha = 0.22f)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .background(cs.surfaceContainerLow)
+            .drawBehind {
+                val step = 7.dp.toPx()
+                val stroke = 1.dp.toPx()
+                var offset = -size.height
+                while (offset < size.width + size.height) {
+                    drawLine(
+                        color = hatchColor,
+                        start = Offset(offset, size.height),
+                        end = Offset(offset + size.height, 0f),
+                        strokeWidth = stroke,
+                    )
+                    offset += step
+                }
+            }
+            .padding(horizontal = 6.dp, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
+            .testTag("landmark_card_fallback_panel"),
+        verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = LinkpointIcons.World.LocationPlace,
+            contentDescription = null,
+            tint = cs.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        if (maturityLabel != null) {
+            Text(
+                text = maturityLabel.uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("landmark_card_fallback_rating"),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun LandmarkCard(
     destination: SlurlDestination,
@@ -375,98 +540,190 @@ internal fun LandmarkCard(
     onViewOnMap: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
+    isConnected: Boolean = true,
+    isSaved: Boolean = false,
+    regionBlock: MapBlockInfo? = null,
+    mapServerUrl: String? = null,
+    mapTileLoader: MapTileLoader? = null,
 ) {
     val cs = MaterialTheme.colorScheme
-    var saved by remember(destination) { mutableStateOf(false) }
+    val look = LocalLinkpointLook.current
+    val maturityKind = remember(regionBlock) { landmarkMaturityRatingKind(regionBlock) }
+    val maturityLabel = maturityKind?.let { localizedRegionRatingLabel(it) }
+    val tileUrl = remember(regionBlock?.x, regionBlock?.y, mapServerUrl) {
+        regionBlock?.let { MapTiles.tileUrl(it.x, it.y, mapServerUrl) }
+    }
+    val liveAvatarCount = remember(regionBlock) {
+        if (regionBlock != null && MapTiles.isBlockOnline(regionBlock)) {
+            regionBlock.agents.coerceAtLeast(0)
+        } else {
+            null
+        }
+    }
+    val coordinatesText = "${destination.x}, ${destination.y}, ${destination.z}"
+    val avatarsLabel = liveAvatarCount?.let { count ->
+        pluralStringResource(R.plurals.social_chat_landmark_avatars, count, count)
+    }
 
+    val fontScale = currentEffectiveFontScale()
     ThemedCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("chat_landmark_card"),
+        contentPadding = PaddingValues(0.dp), // guardrail-allow-zero-padding: full-bleed left map preview panel with padded right column
     ) {
-        Column(
+        Layout(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-            ) {
+            content = {
                 Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(MaterialTheme.shapes.small)
-                        .background(cs.subtleContainerTint(ContainerTone.PRIMARY)),
-                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.testTag("landmark_card_preview_panel"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Place,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    if (tileUrl != null && mapTileLoader != null) {
+                        MapTileImage(
+                            tileUrl = tileUrl,
+                            mapTileLoader = mapTileLoader,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("landmark_card_map_tile"),
+                            fallback = {
+                                LandmarkMapFallbackPanel(maturityLabel = maturityLabel)
+                            },
+                        )
+                    } else {
+                        LandmarkMapFallbackPanel(maturityLabel = maturityLabel)
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = destination.region,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = cs.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${destination.x}, ${destination.y}, ${destination.z}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            ThemedFlowActionRow(
-                horizontalSpacing = 6.dp,
-                verticalSpacing = 6.dp,
-            ) {
-                ThemedButton(
-                    onClick = onTeleport,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("landmark_card_teleport"),
+                Box(
+                    modifier = Modifier.background(cs.outlineVariant),
+                )
+                Column(
+                    modifier = Modifier.padding(look.densityTokens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
                 ) {
-                    Text(text = stringResource(R.string.social_info_teleport))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(look.densityTokens.microSpacing),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
+                        ) {
+                            Text(
+                                text = destination.region,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (maturityLabel != null) {
+                                Text(
+                                    text = maturityLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.extraSmall)
+                                        .background(cs.surfaceContainerLow)
+                                        .themedBorder(width = 1.dp, color = cs.outlineVariant, shape = MaterialTheme.shapes.extraSmall)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .testTag("landmark_card_maturity_badge"),
+                                )
+                            }
+                        }
+                        Text(
+                            text = buildAnnotatedString {
+                                append(coordinatesText)
+                                if (avatarsLabel != null) {
+                                    append(" · ")
+                                    withStyle(
+                                        SpanStyle(
+                                            color = cs.primary,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                    ) {
+                                        append(avatarsLabel)
+                                    }
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("landmark_card_metadata"),
+                        )
+                    }
+                    ThemedFlowActionRow(
+                        horizontalSpacing = 6.dp,
+                        verticalSpacing = 6.dp,
+                    ) {
+                        ThemedButton(
+                            onClick = onTeleport,
+                            enabled = isConnected,
+                            contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 6.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("landmark_card_teleport"),
+                        ) {
+                            Text(text = stringResource(R.string.social_info_teleport))
+                        }
+                        ThemedButton(
+                            onClick = onViewOnMap,
+                            variant = ThemedButtonVariant.OUTLINED,
+                            contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 6.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("landmark_card_view_map"),
+                        ) {
+                            Text(text = stringResource(R.string.social_chat_landmark_view_map))
+                        }
+                        ThemedButton(
+                            onClick = onSave,
+                            variant = ThemedButtonVariant.OUTLINED,
+                            enabled = !isSaved,
+                            colors = if (isSaved) {
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = cs.themedSubtleContainerTint(ContainerTone.PRIMARY),
+                                    contentColor = cs.primary,
+                                    disabledContainerColor = cs.themedSubtleContainerTint(ContainerTone.PRIMARY),
+                                    disabledContentColor = cs.primary,
+                                )
+                            } else {
+                                null
+                            },
+                            border = if (isSaved) look.borderStroke(color = cs.primary, width = 1.dp, enforceContrast = false) else null,
+                            contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 6.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("landmark_card_save"),
+                        ) {
+                            if (isSaved) {
+                                Icon(
+                                    imageVector = LinkpointIcons.Status.Confirm,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isSaved) R.string.social_chat_landmark_saved else R.string.social_chat_landmark_save,
+                                ),
+                            )
+                        }
+                    }
                 }
-                ThemedButton(
-                    onClick = onViewOnMap,
-                    variant = ThemedButtonVariant.OUTLINED,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("landmark_card_view_map"),
-                ) {
-                    Text(text = stringResource(R.string.social_chat_landmark_view_map))
-                }
-                ThemedButton(
-                    onClick = {
-                        onSave()
-                        saved = true
-                    },
-                    variant = ThemedButtonVariant.OUTLINED,
-                    enabled = !saved,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("landmark_card_save"),
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (saved) R.string.social_chat_landmark_saved else R.string.social_chat_landmark_save,
-                        ),
-                    )
-                }
-            }
+            },
+        ) { measurables, constraints ->
+            measureAdaptivePreviewCard(
+                measurables = measurables,
+                constraints = constraints,
+                fontScale = fontScale,
+            )
         }
     }
 }
@@ -477,17 +734,40 @@ internal fun LureCard(
     onAccept: () -> Unit,
     onDecline: () -> Unit,
     modifier: Modifier = Modifier,
+    isConnected: Boolean = true,
+    status: LureResponseStatus = LureResponseStatus.PENDING,
 ) {
     val cs = MaterialTheme.colorScheme
+    val residentFallback = stringResource(R.string.notif_fallback_resident)
     val embeddedDest = remember(lure.text) { extractSlurlDestinations(lure.text).firstOrNull() }
     val subtitle = embeddedDest?.toDisplayLabel()
-        ?: stringResource(R.string.social_chat_lure_from, lure.fromName.ifBlank { "Resident" })
+        ?: stringResource(R.string.social_chat_lure_from, lure.fromName.ifBlank { residentFallback })
+    val accentBarColor = when (status) {
+        LureResponseStatus.PENDING -> cs.secondary
+        LureResponseStatus.ACCEPTED -> cs.primary
+        LureResponseStatus.DECLINED -> cs.outlineVariant
+    }
+    val iconContainerColor = when (status) {
+        LureResponseStatus.PENDING -> cs.secondary.copy(alpha = 0.16f)
+        LureResponseStatus.ACCEPTED -> cs.primary.copy(alpha = 0.16f)
+        LureResponseStatus.DECLINED -> cs.surfaceContainerHigh
+    }
+    val iconTint = when (status) {
+        LureResponseStatus.PENDING -> cs.secondary
+        LureResponseStatus.ACCEPTED -> cs.primary
+        LureResponseStatus.DECLINED -> cs.onSurfaceVariant
+    }
+    val titleColor = when (status) {
+        LureResponseStatus.PENDING -> cs.secondary
+        LureResponseStatus.ACCEPTED -> cs.primary
+        LureResponseStatus.DECLINED -> cs.onSurfaceVariant
+    }
 
     ThemedCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("chat_lure_card_${lure.id}"),
-        accentBarColor = cs.secondary,
+        accentBarColor = accentBarColor,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -502,13 +782,13 @@ internal fun LureCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(MaterialTheme.shapes.small)
-                        .background(cs.secondary.copy(alpha = 0.16f)),
+                        .background(iconContainerColor),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Explore,
+                        imageVector = LinkpointIcons.World.Compass,
                         contentDescription = null,
-                        tint = cs.secondary,
+                        tint = iconTint,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -517,7 +797,7 @@ internal fun LureCard(
                         text = stringResource(R.string.social_chat_teleport_offer),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = cs.secondary,
+                        color = titleColor,
                     )
                     Text(
                         text = subtitle,
@@ -527,44 +807,77 @@ internal fun LureCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                when (status) {
+                    LureResponseStatus.ACCEPTED -> {
+                        ThemedStatusBadge(
+                            label = stringResource(R.string.social_chat_lure_status_accepted),
+                            icon = LinkpointIcons.Status.Confirm,
+                            tone = StatusBadgeTone.PRIMARY,
+                            modifier = Modifier.testTag("lure_card_status_${lure.id}"),
+                        )
+                    }
+
+                    LureResponseStatus.DECLINED -> {
+                        ThemedStatusBadge(
+                            label = stringResource(R.string.social_chat_lure_status_declined),
+                            icon = LinkpointIcons.Action.Close,
+                            tone = StatusBadgeTone.NEUTRAL,
+                            modifier = Modifier.testTag("lure_card_status_${lure.id}"),
+                        )
+                    }
+
+                    LureResponseStatus.PENDING -> Unit
+                }
             }
             if (lure.text.isNotBlank()) {
                 ThemedSurface(
                     shape = MaterialTheme.shapes.small,
-                    containerColor = cs.surfaceContainerHigh.copy(alpha = 0.75f),
-                    border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant.copy(alpha = 0.4f)),
+                    border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = "\"${lure.text.trim()}\"",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                     )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-            ) {
-                ThemedButton(
-                    onClick = onAccept,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("lure_card_accept_${lure.id}"),
-                ) {
-                    Text(stringResource(R.string.social_chat_accept))
+            if (status == LureResponseStatus.PENDING) {
+                AdaptiveActionButtonGroup(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                ) { itemModifier ->
+                    ThemedButton(
+                        onClick = onAccept,
+                        enabled = isConnected,
+                        modifier = itemModifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("lure_card_accept_${lure.id}"),
+                    ) {
+                        Text(stringResource(R.string.social_chat_accept))
+                    }
+                    ThemedButton(
+                        onClick = onDecline,
+                        variant = ThemedButtonVariant.OUTLINED,
+                        enabled = isConnected,
+                        modifier = itemModifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("lure_card_decline_${lure.id}"),
+                    ) {
+                        Text(stringResource(R.string.social_chat_decline))
+                    }
                 }
-                ThemedButton(
-                    onClick = onDecline,
-                    variant = ThemedButtonVariant.OUTLINED,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("lure_card_decline_${lure.id}"),
-                ) {
-                    Text(stringResource(R.string.social_chat_decline))
+                if (!isConnected) {
+                    Text(
+                        text = stringResource(R.string.social_chat_lure_offline_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lure_card_offline_hint_${lure.id}"),
+                    )
                 }
             }
         }
@@ -587,12 +900,13 @@ internal fun ChatMessageActionSheet(
     onCopyLink: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val residentFallback = stringResource(R.string.notif_fallback_resident)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val detectedLinks = remember(target.bodyText) { SlurlParser.extractInlineLinks(target.bodyText) }
     ThemedBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        title = target.senderName.ifBlank { stringResource(R.string.notif_fallback_resident) },
+        title = target.senderName.ifBlank { residentFallback },
         subtitle = stringResource(R.string.social_chat_message_actions),
         onClose = onDismiss,
         scrollableBody = true,
@@ -602,7 +916,7 @@ internal fun ChatMessageActionSheet(
         if (target.senderId != null) {
             ThemedButton(
                 onClick = {
-                    onOpenProfile(target.senderId, target.senderName.ifBlank { "Resident" })
+                    onOpenProfile(target.senderId, target.senderName.ifBlank { residentFallback })
                     onDismiss()
                 },
                 variant = ThemedButtonVariant.TEXT,
@@ -610,7 +924,7 @@ internal fun ChatMessageActionSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("chat_message_action_profile"),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                contentPadding = LocalLinkpointDensity.current.textButtonContentPadding,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -629,7 +943,7 @@ internal fun ChatMessageActionSheet(
         if (onSendIm != null && target.canSendIm && target.senderId != null) {
             ThemedButton(
                 onClick = {
-                    onSendIm(target.senderId, target.senderName.ifBlank { "Resident" })
+                    onSendIm(target.senderId, target.senderName.ifBlank { residentFallback })
                     onDismiss()
                 },
                 variant = ThemedButtonVariant.TEXT,
@@ -637,14 +951,14 @@ internal fun ChatMessageActionSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("chat_message_action_send_im"),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                contentPadding = LocalLinkpointDensity.current.textButtonContentPadding,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = cs.onSurfaceVariant)
+                    Icon(LinkpointIcons.Comms.ChatThread, contentDescription = null, tint = cs.onSurfaceVariant)
                     Text(
                         text = stringResource(R.string.social_chat_send_im),
                         style = MaterialTheme.typography.bodyLarge,
@@ -663,7 +977,7 @@ internal fun ChatMessageActionSheet(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .testTag("chat_message_action_copy"),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            contentPadding = LocalLinkpointDensity.current.textButtonContentPadding,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -704,14 +1018,14 @@ internal fun ChatMessageActionSheet(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("chat_message_action_open_link_$idx"),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    contentPadding = LocalLinkpointDensity.current.textButtonContentPadding,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = cs.primary)
+                        Icon(LinkpointIcons.Action.OpenExternal, contentDescription = null, tint = cs.primary)
                         Text(
                             text = openLabel,
                             style = MaterialTheme.typography.bodyLarge,
@@ -732,14 +1046,14 @@ internal fun ChatMessageActionSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("chat_message_action_copy_link_$idx"),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                contentPadding = LocalLinkpointDensity.current.textButtonContentPadding,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
-                    Icon(Icons.Filled.Link, contentDescription = null, tint = cs.primary)
+                    Icon(LinkpointIcons.Action.LinkSlurl, contentDescription = null, tint = cs.primary)
                     Text(
                         text = copyLabel,
                         style = MaterialTheme.typography.bodyLarge,
@@ -777,14 +1091,14 @@ internal fun ChatMessageActionSheet(
                             "chat_message_action_translate"
                         },
                     ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                contentPadding = LocalLinkpointDensity.current.textButtonContentPadding,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
-                    Icon(Icons.Filled.Translate, contentDescription = null, tint = cs.primary)
+                    Icon(LinkpointIcons.System.Locale, contentDescription = null, tint = cs.primary)
                     Text(
                         text = actionLabel,
                         style = MaterialTheme.typography.bodyLarge,
@@ -806,7 +1120,7 @@ internal fun ChatMessageActionSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("chat_message_action_block"),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                contentPadding = LocalLinkpointDensity.current.textButtonContentPadding,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -977,7 +1291,7 @@ internal fun GroupRosterPanel(
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier
-                        .padding(vertical = 8.dp)
+                        .padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
                         .testTag("group_roster_empty_state"),
                 )
             } else {
@@ -986,7 +1300,7 @@ internal fun GroupRosterPanel(
                         .fillMaxWidth()
                         .weight(1f, fill = false),
                 ) {
-                    val stackRowActions = maxWidth < 220.dp || (canModerate && maxWidth < 260.dp)
+                    val stackRowActions = shouldStackCompactRosterActions(containerWidth = maxWidth, canModerate = canModerate)
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1031,7 +1345,7 @@ internal fun GroupRosterPanel(
                                             onClick = { onOpenProfile(p.id, p.name) },
                                             modifier = Modifier
                                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .testTag("group_roster_profile_${p.id}"),
+                                                .testTagForPersonId("group_roster_profile", p.id),
                                         ) {
                                             Icon(
                                                 imageVector = LinkpointIcons.Avatar.Profile,
@@ -1075,7 +1389,7 @@ internal fun GroupRosterPanel(
                                                 modifier = Modifier
                                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                     .semantics { stateDescription = textMuteState }
-                                                    .testTag("group_roster_mute_text_${p.id}"),
+                                                    .testTagForPersonId("group_roster_mute_text", p.id),
                                             ) {
                                                 Icon(
                                                     imageVector = if (effectiveTextMuted) {
@@ -1119,11 +1433,11 @@ internal fun GroupRosterPanel(
                                                 modifier = Modifier
                                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                     .semantics { stateDescription = voiceMuteState }
-                                                    .testTag("group_roster_mute_voice_${p.id}"),
+                                                    .testTagForPersonId("group_roster_mute_voice", p.id),
                                             ) {
                                                 Icon(
                                                     imageVector = if (effectiveVoiceMuted) {
-                                                        Icons.Filled.MicOff
+                                                        LinkpointIcons.Media.VoiceMicOff
                                                     } else {
                                                         LinkpointIcons.Media.VoiceMic
                                                     },
@@ -1133,12 +1447,14 @@ internal fun GroupRosterPanel(
                                             }
                                         }
 
+                                        val profileActionTag = personIdTestTag("group_roster_profile", p.id)
+                                        val blockActionTag = personIdTestTag("group_roster_block", p.id)
                                         val menuActions = buildList {
                                             add(
                                                 OverflowMenuAction(
                                                     label = openProfileLabel,
                                                     icon = LinkpointIcons.Avatar.Profile,
-                                                    testTag = "group_roster_profile_${p.id}",
+                                                    testTag = profileActionTag,
                                                     onClick = { onOpenProfile(p.id, p.name) },
                                                 ),
                                             )
@@ -1147,18 +1463,19 @@ internal fun GroupRosterPanel(
                                                     label = if (p.isBlocked) unblockPersonallyLabel else blockPersonallyLabel,
                                                     icon = LinkpointIcons.Action.BlockBan,
                                                     destructive = !p.isBlocked,
-                                                    testTag = "group_roster_block_${p.id}",
+                                                    testTag = blockActionTag,
                                                     onClick = { onToggleBlock(p.id, p.name, p.isBlocked) },
                                                 ),
                                             )
                                             if (canEject && onRequestEject != null && !p.isOwner) {
+                                                val ejectActionTag = personIdTestTag("group_roster_eject", p.id)
                                                 add(
                                                     OverflowMenuAction(
                                                         label = ejectMemberLabel,
                                                         icon = LinkpointIcons.Avatar.RemoveBlock,
                                                         enabled = p.id !in pendingEjectIds,
                                                         destructive = true,
-                                                        testTag = "group_roster_eject_${p.id}",
+                                                        testTag = ejectActionTag,
                                                         onClick = { onRequestEject(p.id, p.name) },
                                                     ),
                                                 )
@@ -1172,15 +1489,15 @@ internal fun GroupRosterPanel(
                                                 p.name,
                                             ),
                                             iconTint = cs.onSurfaceVariant,
-                                            triggerTestTag = "group_roster_more_${p.id}",
-                                            menuTestTag = "group_roster_more_menu_${p.id}",
+                                            triggerTestTag = personIdTestTag("group_roster_more", p.id),
+                                            menuTestTag = personIdTestTag("group_roster_more_menu", p.id),
                                         )
                                     } else {
                                         ThemedIconButton(
                                             onClick = { onOpenProfile(p.id, p.name) },
                                             modifier = Modifier
                                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .testTag("group_roster_profile_${p.id}"),
+                                                .testTagForPersonId("group_roster_profile", p.id),
                                         ) {
                                             Icon(
                                                 imageVector = LinkpointIcons.Avatar.Profile,
@@ -1195,7 +1512,7 @@ internal fun GroupRosterPanel(
                                             onClick = { onToggleBlock(p.id, p.name, p.isBlocked) },
                                             modifier = Modifier
                                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .testTag("group_roster_block_${p.id}"),
+                                                .testTagForPersonId("group_roster_block", p.id),
                                         ) {
                                             Icon(
                                                 imageVector = LinkpointIcons.Action.BlockBan,
@@ -1245,7 +1562,7 @@ internal fun GroupRosterPanel(
                                                 } else {
                                                     StatusBadgeTone.NEUTRAL
                                                 },
-                                                modifier = Modifier.testTag("group_roster_role_${p.id}"),
+                                                modifier = Modifier.testTagForPersonId("group_roster_role", p.id),
                                             )
                                         }
                                         if (p.isVoiceSpeaking) {
@@ -1253,7 +1570,7 @@ internal fun GroupRosterPanel(
                                                 label = speakingBadgeLabel,
                                                 icon = LinkpointIcons.Media.VoiceMic,
                                                 tone = StatusBadgeTone.POSITIVE,
-                                                modifier = Modifier.testTag("group_roster_voice_${p.id}"),
+                                                modifier = Modifier.testTagForPersonId("group_roster_voice", p.id),
                                             )
                                         }
                                     }
@@ -1280,7 +1597,7 @@ internal fun GroupRosterPanel(
                                 } else {
                                     null
                                 },
-                                modifier = Modifier.testTag("group_roster_row_${p.id}"),
+                                modifier = Modifier.testTagForPersonId("group_roster_row", p.id),
                             )
                             ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
                         }
@@ -1293,8 +1610,9 @@ internal fun GroupRosterPanel(
 
 /**
  * Bottom sheet for starting a new 1-to-1 IM directly from the Messages tab.
- * Reuses [buildResidentSuggestions] and [parseFallbackUuid] to search friends, nearby avatars,
- * and grid directory people while excluding the resident's own avatar.
+ * Presents dedicated `FRIENDS`, `NEARBY`, and `SEARCH` tabs with online status dots,
+ * distance-sorted meter pills, inline friendship controls (`FRIEND`, pending, `OFFERED`, `ADD`),
+ * and direct UUID fallback while excluding the resident's own avatar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1304,16 +1622,25 @@ internal fun ImComposeResidentSheet(
     onDismiss: () -> Unit,
     onSelectResident: (peerId: UUID, peerName: String) -> Unit,
 ) {
+    val context = LocalContext.current
     val friends by host.session.friends.collectAsStateWithLifecycle()
     val nearby by host.session.nearby.collectAsStateWithLifecycle()
     val knownNames by host.session.knownNames.collectAsStateWithLifecycle()
     val gridSearch by host.session.gridSearch.collectAsStateWithLifecycle()
+    val outgoingFriendRequests by host.session.outgoingFriendRequests.collectAsStateWithLifecycle()
     val selfId = host.session.selfId
+
+    var selectedTab by remember { mutableStateOf(ImComposeTab.FRIENDS) }
     var searchQuery by remember { mutableStateOf("") }
+    var sendingFriendRequests by remember { mutableStateOf<Set<UUID>>(emptySet()) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+
     val trimmedQuery = searchQuery.trim()
     val fallbackUuid = remember(trimmedQuery, selfId) {
         parseFallbackUuid(trimmedQuery)?.takeIf { it != selfId }
     }
+    val friendIds = remember(friends) { friends.mapTo(HashSet()) { it.id } }
 
     LaunchedEffect(friends, nearby) {
         val unknownIds = buildList {
@@ -1331,187 +1658,564 @@ internal fun ImComposeResidentSheet(
         }
     }
 
-    LaunchedEffect(trimmedQuery, isConnected, fallbackUuid) {
-        if (isConnected && trimmedQuery.length >= 2 && fallbackUuid == null) {
+    LaunchedEffect(selectedTab, trimmedQuery, isConnected, fallbackUuid) {
+        if (selectedTab == ImComposeTab.SEARCH && isConnected && trimmedQuery.length >= 2 && fallbackUuid == null) {
             delay(250)
             host.session.searchPeople(trimmedQuery)
         }
     }
 
-    val directUuidSource = stringResource(R.string.chat_im_compose_uuid_source)
-    val residentSourceLabels = residentSuggestionSourceLabels()
-    val suggestions = remember(
+    val tabEntries = remember {
+        listOf(
+            SubViewEntry(
+                id = ImComposeTab.FRIENDS.id,
+                code = "01",
+                labelRes = R.string.chat_im_compose_tab_friends,
+                shortLabelRes = R.string.chat_im_compose_tab_friends,
+            ),
+            SubViewEntry(
+                id = ImComposeTab.NEARBY.id,
+                code = "02",
+                labelRes = R.string.chat_im_compose_tab_nearby,
+                shortLabelRes = R.string.chat_im_compose_tab_nearby,
+            ),
+            SubViewEntry(
+                id = ImComposeTab.SEARCH.id,
+                code = "03",
+                labelRes = R.string.chat_im_compose_tab_search,
+                shortLabelRes = R.string.chat_im_compose_tab_search,
+            ),
+        )
+    }
+
+    val rows = remember(
+        selectedTab,
         trimmedQuery,
-        gridSearch.people,
-        nearby,
         friends,
+        nearby,
+        gridSearch.people,
         knownNames,
         selfId,
         fallbackUuid,
-        directUuidSource,
-        residentSourceLabels,
+        context,
     ) {
-        val merged = buildResidentSuggestions(
-            query = trimmedQuery,
-            directoryPeople = gridSearch.people,
-            nearbyAvatars = nearby,
-            friends = friends,
-            knownNames = knownNames,
-            selfId = selfId,
-            sourceLabels = residentSourceLabels,
-        )
-        if (fallbackUuid != null && merged.none { it.agentId == fallbackUuid }) {
-            val resolvedName = resolveResidentDisplayName(knownNames[fallbackUuid], null)
+        val baseRows = when (selectedTab) {
+            ImComposeTab.FRIENDS -> buildImComposeFriends(
+                query = trimmedQuery,
+                friends = friends,
+                knownNames = knownNames,
+                selfId = selfId,
+                context = context,
+            )
+
+            ImComposeTab.NEARBY -> buildImComposeNearby(
+                query = trimmedQuery,
+                nearbyAvatars = nearby,
+                friends = friends,
+                knownNames = knownNames,
+                selfId = selfId,
+                context = context,
+            )
+
+            ImComposeTab.SEARCH -> buildImComposeSearchResults(
+                query = trimmedQuery,
+                directoryPeople = gridSearch.people,
+                friends = friends,
+                selfId = selfId,
+                context = context,
+            )
+        }
+        if (fallbackUuid != null && baseRows.none { it.agentId == fallbackUuid }) {
+            val resolvedName = resolveResidentDisplayName(knownNames[fallbackUuid], null, context)
             listOf(
-                ResidentSuggestion(
+                ImComposeResidentItem(
                     agentId = fallbackUuid,
                     name = resolvedName,
-                    source = directUuidSource,
+                    isFriend = fallbackUuid in friendIds,
+                    isDirectUuid = true,
                 ),
-            ) + merged
+            ) + baseRows
         } else {
-            merged
+            baseRows
         }
     }
 
+    val disconnectedAddMessage = stringResource(R.string.chat_im_compose_disconnected_add_friend)
+    val disconnectedSearchMessage = stringResource(R.string.shell_reconnecting_action_unavailable)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val cs = MaterialTheme.colorScheme
+    val density = LocalLinkpointDensity.current
+    val listSpacing = LocalLinkpointLook.current.densityTokens.listSpacing
+
     ThemedBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         title = stringResource(R.string.chat_im_compose_title),
         subtitle = stringResource(R.string.chat_im_compose_subtitle),
         onClose = onDismiss,
+        scrollableBody = false,
+        compactMinBodyHeight = COMPACT_CHROME_MIN_BODY_HEIGHT_DP + 160.dp,
         modifier = Modifier.testTag("im_compose_resident_sheet"),
         archetype = AdaptiveSheetArchetype.CONTENT_READER,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-        ) {
-            ThemedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(stringResource(R.string.chat_im_compose_search_placeholder))
-                },
-                leadingIcon = {
-                    Icon(LinkpointIcons.Action.Search, contentDescription = null)
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        ThemedIconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Clear,
-                                contentDescription = stringResource(R.string.chat_im_compose_clear_search_cd),
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .worldTextInputFocus(host.worldInput)
-                    .testTag("im_compose_search_input"),
-            )
+        ThemedSegmentedSubViewBar(
+            entries = tabEntries,
+            selectedId = selectedTab.id,
+            onSelect = { selectedId ->
+                ImComposeTab.entries.firstOrNull { it.id == selectedId }?.let { nextTab ->
+                    selectedTab = nextTab
+                    statusMessage = null
+                }
+            },
+            scrollable = false,
+            rowTestTag = "im_compose_tab_bar",
+            testTagProvider = { entry -> "im_compose_tab_${entry.id}" },
+            modifier = Modifier.fillMaxWidth(),
+        )
 
-            if (suggestions.isEmpty()) {
-                Text(
-                    text = stringResource(
-                        if (trimmedQuery.isEmpty()) {
-                            R.string.chat_im_compose_empty_initial
-                        } else {
-                            R.string.chat_im_compose_empty
+        val searchPlaceholderRes = when (selectedTab) {
+            ImComposeTab.FRIENDS,
+            ImComposeTab.NEARBY,
+            -> R.string.chat_im_compose_filter_placeholder
+
+            ImComposeTab.SEARCH -> R.string.chat_im_compose_search_people_placeholder
+        }
+
+        ThemedTextField(
+            value = searchQuery,
+            onValueChange = {
+                searchQuery = it
+                statusMessage = null
+            },
+            placeholder = {
+                Text(stringResource(searchPlaceholderRes))
+            },
+            leadingIcon = {
+                Icon(LinkpointIcons.Action.Search, contentDescription = null)
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    ThemedIconButton(
+                        onClick = {
+                            searchQuery = ""
+                            statusMessage = null
                         },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                        .testTag("im_compose_empty_state"),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = 360.dp)
-                        .testTag("im_compose_resident_list"),
-                ) {
-                    items(suggestions, key = { it.agentId }) { suggestion ->
-                        ThemedClickableSurface(
-                            onClick = {
-                                onSelectResident(suggestion.agentId, suggestion.name)
-                            },
-                            color = Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("im_compose_resident_row_${suggestion.agentId}"),
-                        ) {
-                            SafeListItem(
-                                containerColor = Color.Transparent,
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = LinkpointIcons.Avatar.Profile,
-                                        contentDescription = null,
-                                        tint = cs.primary,
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(
-                                        text = suggestion.name,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = suggestion.source,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                            )
-                        }
-                        ThemedHorizontalDivider(style = ThemedDividerStyle.SUBTLE)
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = LinkpointIcons.Action.ClearInput,
+                            contentDescription = stringResource(R.string.chat_im_compose_clear_search_cd),
+                        )
                     }
                 }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .worldTextInputFocus(host.worldInput)
+                .testTag("im_compose_search_input"),
+        )
+
+        statusMessage?.let { feedback ->
+            ThemedInlineStatusBanner(
+                message = feedback,
+                tone = if (statusIsError) StatusBadgeTone.ERROR else StatusBadgeTone.POSITIVE,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("im_compose_status_message"),
+            )
+        }
+
+        val renderResidentList: @Composable (List<ImComposeResidentItem>) -> Unit = { visibleRows ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .adaptiveSheetListHeight(
+                        columnScope = this,
+                        phoneMaxHeight = 360.dp,
+                        useWeightOnBottomSheet = true,
+                    )
+                    .testTag("im_compose_resident_list"),
+                verticalArrangement = Arrangement.spacedBy(listSpacing),
+            ) {
+                items(visibleRows.indices.toList(), key = { idx -> visibleRows[idx].agentId }) { index ->
+                    val item = visibleRows[index]
+                    val relationship = resolvePeopleSearchRelationship(
+                        agentId = item.agentId,
+                        selfId = selfId,
+                        friendIds = friendIds,
+                        outgoingFriendRequests = outgoingFriendRequests,
+                    )
+                    val friendActionState = when {
+                        item.isDirectUuid -> ImComposeFriendActionState.NONE
+
+                        selectedTab == ImComposeTab.SEARCH -> resolveImComposeFriendActionState(
+                            relationship = relationship,
+                            isSending = item.agentId in sendingFriendRequests,
+                            showFriendBadge = true,
+                        )
+
+                        selectedTab == ImComposeTab.NEARBY -> resolveImComposeFriendActionState(
+                            relationship = relationship,
+                            isSending = item.agentId in sendingFriendRequests,
+                            showFriendBadge = false,
+                        )
+
+                        else -> ImComposeFriendActionState.NONE
+                    }
+                    ImComposeResidentCard(
+                        item = item,
+                        tab = selectedTab,
+                        friendActionState = friendActionState,
+                        highlightImAction = index == 0 && (item.online == true || selectedTab == ImComposeTab.FRIENDS),
+                        onOpenIm = { onSelectResident(item.agentId, item.name) },
+                        onAddFriend = {
+                            if (!isConnected) {
+                                statusMessage = disconnectedAddMessage
+                                statusIsError = true
+                            } else if (item.agentId != selfId && item.agentId !in sendingFriendRequests) {
+                                statusMessage = null
+                                sendingFriendRequests = sendingFriendRequests + item.agentId
+                                try {
+                                    val dispatched = runConnectedSessionAction(
+                                        session = host.session,
+                                        disconnectedMessage = disconnectedAddMessage,
+                                        onDisconnected = {
+                                            statusMessage = it
+                                            statusIsError = true
+                                        },
+                                    ) {
+                                        host.session.sendFriendRequest(item.agentId)
+                                    }
+                                    if (dispatched) {
+                                        statusMessage = context.getString(
+                                            R.string.group_member_friend_request_sent,
+                                            LocaleFormatters.isolateBidi(item.name),
+                                        )
+                                        statusIsError = false
+                                    }
+                                } finally {
+                                    sendingFriendRequests = sendingFriendRequests - item.agentId
+                                }
+                            }
+                        },
+                    )
+                }
             }
+        }
+
+        if (selectedTab == ImComposeTab.SEARCH && fallbackUuid == null && trimmedQuery.length >= 2) {
+            ImComposeSearchAsyncResults(
+                gridSearch = gridSearch,
+                rows = rows,
+                query = trimmedQuery,
+                isConnected = isConnected,
+                unavailableMessage = disconnectedSearchMessage,
+                onRetry = {
+                    statusMessage = null
+                    val _ = runConnectedSessionAction(
+                        session = host.session,
+                        disconnectedMessage = disconnectedSearchMessage,
+                        onDisconnected = {
+                            statusMessage = it
+                            statusIsError = true
+                        },
+                    ) {
+                        host.session.searchPeople(trimmedQuery)
+                    }
+                },
+                loadedContent = renderResidentList,
+            )
+        } else if (rows.isEmpty()) {
+            val emptyText = when (selectedTab) {
+                ImComposeTab.FRIENDS -> stringResource(
+                    if (trimmedQuery.isEmpty()) {
+                        R.string.chat_im_compose_empty_friends
+                    } else {
+                        R.string.chat_im_compose_empty_friends_filtered
+                    },
+                )
+
+                ImComposeTab.NEARBY -> stringResource(
+                    if (trimmedQuery.isEmpty()) {
+                        R.string.chat_im_compose_empty_nearby
+                    } else {
+                        R.string.chat_im_compose_empty_nearby_filtered
+                    },
+                )
+
+                ImComposeTab.SEARCH -> stringResource(R.string.chat_im_compose_empty_search_prompt)
+            }
+            Text(
+                text = emptyText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = density.cardPadding)
+                    .testTag("im_compose_empty_state"),
+            )
+        } else {
+            renderResidentList(rows)
         }
     }
 }
 
-/**
- * Excludes [excludedIds] (e.g. current conference participants or the active 1:1 IM peer)
- * from a list of resident picker suggestions while preserving source ordering.
- */
-internal fun filterResidentSuggestionsExcluding(
-    suggestions: List<ResidentSuggestion>,
-    excludedIds: Set<UUID>,
-): List<ResidentSuggestion> {
-    if (excludedIds.isEmpty()) return suggestions
-    return suggestions.filterNot { it.agentId in excludedIds }
-}
+internal data class ImComposeResidentShapeTokens(
+    val avatarShape: Shape,
+    val statusDotShape: Shape,
+)
 
-/**
- * Computes a 1-2 character uppercase monogram for a resident name (e.g. `"Elena Vance"` -> `"EV"`).
- */
-internal fun residentMonogramInitials(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    if (parts.isEmpty()) return "?"
-    val first = parts.first().first().uppercaseChar()
-    val second = parts.getOrNull(1)?.first()?.uppercaseChar()
-    return if (second != null) "$first$second" else "$first"
+internal fun resolveImComposeResidentShapeTokens(look: ResolvedLook): ImComposeResidentShapeTokens = ImComposeResidentShapeTokens(
+    avatarShape = look.badgeShape,
+    statusDotShape = look.statusDotShape,
+)
+
+@Composable
+private fun ImComposeResidentCard(
+    item: ImComposeResidentItem,
+    tab: ImComposeTab,
+    friendActionState: ImComposeFriendActionState,
+    highlightImAction: Boolean,
+    onOpenIm: () -> Unit,
+    onAddFriend: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val lp = LocalLinkpoint.current
+    val look = LocalLinkpointLook.current
+    val shapes = resolveImComposeResidentShapeTokens(look)
+    val distanceLabel = remember(item.distanceMeters) {
+        formatImComposeDistancePill(item.distanceMeters)
+    }
+    val subtitle = when {
+        item.isDirectUuid -> stringResource(R.string.chat_im_compose_uuid_source)
+
+        tab == ImComposeTab.FRIENDS -> when (item.online) {
+            true -> stringResource(R.string.chat_im_compose_meta_friend_online)
+            false -> stringResource(R.string.chat_im_compose_meta_friend_offline)
+            null -> stringResource(R.string.social_people_badge_friend)
+        }
+
+        tab == ImComposeTab.NEARBY -> if (item.isFriend) {
+            stringResource(R.string.chat_im_compose_meta_friend_nearby)
+        } else {
+            stringResource(R.string.chat_im_compose_meta_nearby_resident)
+        }
+
+        else -> when (item.online) {
+            true -> stringResource(R.string.presence_status_online)
+            false -> stringResource(R.string.presence_status_offline)
+            null -> stringResource(R.string.social_people_status_unknown)
+        }
+    }
+    val showStatusDot = !item.isDirectUuid && (tab == ImComposeTab.FRIENDS || item.online != null)
+    val isOnline = item.online == true
+    val showMonogram = item.isFriend || tab == ImComposeTab.FRIENDS
+    val monogram = remember(item.name) { residentMonogramInitials(item.name) }
+    val imActionLabel = stringResource(R.string.social_profile_action_im)
+    val imActionCd = stringResource(R.string.chat_im_compose_action_im_cd, item.name)
+    val addActionLabel = stringResource(R.string.chat_im_compose_action_add)
+    val addActionCd = stringResource(R.string.chat_im_compose_action_add_cd, item.name)
+    val pendingLabel = stringResource(R.string.chat_im_compose_action_pending)
+    val pendingCd = stringResource(R.string.chat_im_compose_action_pending_cd, item.name)
+    val offeredLabel = stringResource(R.string.chat_im_compose_action_offered)
+    val friendBadgeLabel = stringResource(R.string.chat_im_compose_action_friend)
+
+    ThemedClickableSurface(
+        onClick = onOpenIm,
+        role = ThemedSurfaceRole.CARD,
+        shape = look.cardShape,
+        color = cs.surfaceContainerLow,
+        border = look.cardBorder,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .testTagForPersonId("im_compose_resident_row", item.agentId),
+    ) {
+        AdaptiveContentActionRow(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+            verticalSpacing = LocalLinkpointLook.current.densityTokens.compactSpacing,
+            content = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                ) {
+                    val avatarSize = scaledAvatarSize(40.dp)
+                    Box(
+                        modifier = Modifier.defaultMinSize(minWidth = avatarSize, minHeight = avatarSize),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val avatarBorder = look.cardBorder
+                        ThemedInitialsBadge(
+                            text = if (showMonogram) monogram else "",
+                            baseSize = 40.dp,
+                            containerColor = cs.surfaceContainerHigh,
+                            contentColor = if (isOnline) cs.onSurface else cs.onSurfaceVariant,
+                            modifier = Modifier.testTagForPersonId("im_compose_avatar", item.agentId),
+                            shape = shapes.avatarShape,
+                            textStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            border = avatarBorder,
+                            fallbackContent = {
+                                Icon(
+                                    imageVector = LinkpointIcons.Avatar.Profile,
+                                    contentDescription = null,
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                        )
+                        if (showStatusDot) {
+                            val dotCd = stringResource(
+                                if (isOnline) R.string.presence_status_online else R.string.presence_status_offline,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(11.dp)
+                                    .clip(shapes.statusDotShape)
+                                    .background(if (isOnline) lp.ok else cs.outline)
+                                    .themedBorder(
+                                        color = cs.surfaceContainerLow,
+                                        width = LocalLinkpointLook.current.emphasisBorderWidth(2.dp),
+                                        shape = shapes.statusDotShape,
+                                        enforceContrast = false,
+                                        allowOnRetroBevel = true,
+                                    )
+                                    .semantics { contentDescription = dotCd }
+                                    .testTagForPersonId(
+                                        if (isOnline) "im_compose_online_dot" else "im_compose_offline_dot",
+                                        item.agentId,
+                                    ),
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
+                    ) {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
+            actions = {
+                if (distanceLabel != null) {
+                    ThemedSurface(
+                        role = ThemedSurfaceRole.BADGE,
+                        containerColor = cs.surfaceContainer,
+                        // guardrail-allow-literal-content-padding: compact distance badge pill
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.testTagForPersonId("im_compose_distance_pill", item.agentId),
+                    ) {
+                        Text(
+                            text = distanceLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                when (friendActionState) {
+                    ImComposeFriendActionState.FRIEND -> {
+                        ThemedStatusBadge(
+                            label = friendBadgeLabel,
+                            tone = StatusBadgeTone.POSITIVE,
+                            stateDescriptionText = friendBadgeLabel,
+                            modifier = Modifier.testTagForPersonId("im_compose_friend_badge", item.agentId),
+                        )
+                    }
+
+                    ImComposeFriendActionState.PENDING -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(look.badgeShape)
+                                .background(cs.surfaceContainerHigh)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .semantics { contentDescription = pendingCd }
+                                .testTagForPersonId("im_compose_pending_badge", item.agentId),
+                        ) {
+                            Text(
+                                text = pendingLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    ImComposeFriendActionState.OFFERED -> {
+                        ThemedStatusBadge(
+                            label = offeredLabel,
+                            tone = StatusBadgeTone.NEUTRAL,
+                            stateDescriptionText = offeredLabel,
+                            modifier = Modifier.testTagForPersonId("im_compose_offered_badge", item.agentId),
+                        )
+                    }
+
+                    ImComposeFriendActionState.ADD -> {
+                        ThemedButton(
+                            onClick = onAddFriend,
+                            variant = ThemedButtonVariant.OUTLINED,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = addActionCd }
+                                .testTagForPersonId("im_compose_add_friend_button", item.agentId),
+                        ) {
+                            Text(
+                                text = addActionLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    ImComposeFriendActionState.NONE -> Unit
+                }
+
+                ThemedButton(
+                    onClick = onOpenIm,
+                    variant = if (highlightImAction) {
+                        ThemedButtonVariant.PRIMARY
+                    } else {
+                        ThemedButtonVariant.OUTLINED
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics { contentDescription = imActionCd }
+                        .testTagForPersonId("im_compose_im_button", item.agentId),
+                ) {
+                    Text(
+                        text = imActionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+        )
+    }
 }
 
 /**
@@ -1542,6 +2246,19 @@ internal fun ConferenceParticipantPickerSheet(
     var searchQuery by remember { mutableStateOf("") }
     var selectedMap by remember { mutableStateOf<Map<UUID, String>>(emptyMap()) }
     val trimmedQuery = searchQuery.trim()
+    val eligibleSelection = remember(selectedMap, excludedIds) {
+        if (excludedIds.isEmpty()) {
+            selectedMap
+        } else {
+            selectedMap.filterKeys { it !in excludedIds }
+        }
+    }
+
+    LaunchedEffect(excludedIds) {
+        if (excludedIds.isNotEmpty() && selectedMap.keys.any { it in excludedIds }) {
+            selectedMap = selectedMap - excludedIds
+        }
+    }
 
     LaunchedEffect(friends, nearby) {
         val unknownIds = buildList {
@@ -1585,10 +2302,10 @@ internal fun ConferenceParticipantPickerSheet(
 
     fun toggleResident(id: UUID, name: String) {
         if (isSubmitting) return
-        selectedMap = if (id in selectedMap) {
-            selectedMap - id
-        } else {
-            selectedMap + (id to name)
+        if (id in selectedMap) {
+            selectedMap = selectedMap - id
+        } else if (id !in excludedIds) {
+            selectedMap = selectedMap + (id to name)
         }
     }
 
@@ -1601,19 +2318,20 @@ internal fun ConferenceParticipantPickerSheet(
         subtitle = subtitle,
         onClose = { if (!isSubmitting) onDismiss() },
         canDismiss = !isSubmitting,
+        scrollableBody = false,
         modifier = modifier.testTag("conference_participant_picker_sheet"),
         archetype = AdaptiveSheetArchetype.CONTENT_READER,
         footer = {
             ThemedButton(
-                onClick = { onConfirm(selectedMap.keys.toList()) },
-                enabled = selectedMap.isNotEmpty() && !isSubmitting,
+                onClick = { onConfirm(eligibleSelection.keys.toList()) },
+                enabled = eligibleSelection.isNotEmpty() && !isSubmitting,
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("conference_picker_confirm_button"),
             ) {
                 Text(
-                    text = confirmLabel(selectedMap.size),
+                    text = confirmLabel(eligibleSelection.size),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1624,7 +2342,7 @@ internal fun ConferenceParticipantPickerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = LocalLinkpointDensity.current.sectionSpacing),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.sectionSpacing),
         ) {
             if (!infoNote.isNullOrBlank()) {
@@ -1638,7 +2356,7 @@ internal fun ConferenceParticipantPickerSheet(
                         text = infoNote,
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                     )
                 }
             }
@@ -1672,8 +2390,8 @@ internal fun ConferenceParticipantPickerSheet(
                     .testTag("conference_picker_search_input"),
             )
 
-            if (selectedMap.isNotEmpty()) {
-                val selectedEntries = selectedMap.entries.toList()
+            if (eligibleSelection.isNotEmpty()) {
+                val selectedEntries = eligibleSelection.entries.toList()
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1705,7 +2423,7 @@ internal fun ConferenceParticipantPickerSheet(
                                     )
                                 }
                             },
-                            modifier = Modifier.testTag("conference_picker_selected_chip_$selectedId"),
+                            modifier = Modifier.testTagForPersonId("conference_picker_selected_chip", selectedId),
                         )
                     }
                 }
@@ -1724,45 +2442,37 @@ internal fun ConferenceParticipantPickerSheet(
                     color = cs.onSurfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp)
+                        .padding(vertical = LocalLinkpointDensity.current.cardPadding)
                         .testTag("conference_picker_empty"),
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = 320.dp)
+                        .adaptiveSheetListHeight(this, phoneMaxHeight = 320.dp, useWeightOnBottomSheet = true)
                         .testTag("conference_picker_list"),
                 ) {
                     items(suggestions, key = { it.agentId }) { suggestion ->
-                        val isSelected = suggestion.agentId in selectedMap
+                        val isSelected = suggestion.agentId in eligibleSelection
                         ThemedClickableSurface(
                             onClick = { toggleResident(suggestion.agentId, suggestion.name) },
                             color = Color.Transparent,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 60.dp)
-                                .testTag("conference_picker_row_${suggestion.agentId}"),
+                                .testTagForPersonId("conference_picker_row", suggestion.agentId),
                         ) {
                             SafeListItem(
                                 containerColor = Color.Transparent,
                                 leadingContent = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(LocalLinkpointLook.current.chipShape)
-                                            .background(cs.surfaceContainerHighest),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = residentMonogramInitials(suggestion.name),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (isSelected) cs.primary else cs.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    ThemedInitialsBadge(
+                                        text = residentMonogramInitials(suggestion.name),
+                                        baseSize = 40.dp,
+                                        containerColor = cs.surfaceContainerHighest,
+                                        contentColor = if (isSelected) cs.primary else cs.onSurfaceVariant,
+                                        shape = LocalLinkpointLook.current.chipShape,
+                                        textStyle = MaterialTheme.typography.labelLarge,
+                                    )
                                 },
                                 headlineContent = {
                                     Text(
@@ -1787,7 +2497,7 @@ internal fun ConferenceParticipantPickerSheet(
                                         checked = isSelected,
                                         enabled = !isSubmitting,
                                         onCheckedChange = { toggleResident(suggestion.agentId, suggestion.name) },
-                                        modifier = Modifier.testTag("conference_picker_checkbox_${suggestion.agentId}"),
+                                        modifier = Modifier.testTagForPersonId("conference_picker_checkbox", suggestion.agentId),
                                     )
                                 },
                             )
@@ -1804,9 +2514,14 @@ internal fun ConferenceParticipantPickerSheet(
 internal fun QueuedChatBubble(
     queued: QueuedChatMessage,
     onCancel: (() -> Unit)?,
+    chatFontSize: ChatFontSize = ChatFontSize.MEDIUM,
+    showChatTimestamps: Boolean = true,
+    showChatTimestampSeconds: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val lp = LocalLinkpoint.current
+    val look = LocalLinkpointLook.current
+    val isQuietCard = look.look.card == CardStyle.QUIET
     val isFailed = queued.status == QueuedChatStatus.FAILED
     val statusText = when (queued.status) {
         QueuedChatStatus.PENDING -> stringResource(R.string.chat_queued_will_send_on_reconnect)
@@ -1814,11 +2529,21 @@ internal fun QueuedChatBubble(
         QueuedChatStatus.FAILED -> stringResource(R.string.chat_queued_failed)
     }
     val accentColor = if (isFailed) cs.error else lp.warn
-    val bubbleBg = if (isFailed) cs.subtleContainerTint(ContainerTone.ERROR) else lp.warn.copy(alpha = 0.12f)
-    val bubbleBorder = accentColor.copy(alpha = 0.50f)
+    val bubbleBg = if (isFailed) {
+        cs.themedSubtleContainerTint(ContainerTone.ERROR)
+    } else {
+        cs.themedSubtleContainerTint(ContainerTone.TERTIARY, alpha = 0.12f)
+    }
+    val rowSurfaceStyle = resolveQueuedChatRowSurfaceStyle(
+        look = look,
+        colorScheme = cs,
+        rawAccentColor = accentColor,
+        bubbleBg = bubbleBg,
+        bubbleBorder = accentColor.copy(alpha = 0.50f),
+    )
     val locale = Locale.getDefault()
-    val time = remember(queued.enqueuedAtMs, locale) {
-        LocaleFormatters.formatLocalizedShortTime(queued.enqueuedAtMs, locale = locale)
+    val time = remember(queued.enqueuedAtMs, showChatTimestamps, showChatTimestampSeconds, locale) {
+        formatChatTimestamp(queued.enqueuedAtMs, showChatTimestamps, showChatTimestampSeconds, locale = locale)
     }
 
     Column(
@@ -1826,7 +2551,7 @@ internal fun QueuedChatBubble(
             .fillMaxWidth()
             .testTag("chat_queued_row_${queued.clientId}"),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
+        verticalArrangement = Arrangement.spacedBy(look.densityTokens.microSpacing),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1837,7 +2562,7 @@ internal fun QueuedChatBubble(
                 .semantics(mergeDescendants = true) {},
         ) {
             Icon(
-                imageVector = if (isFailed) Icons.Filled.SyncProblem else Icons.Filled.Schedule,
+                imageVector = if (isFailed) Icons.Filled.SyncProblem else LinkpointIcons.Status.PresenceAway,
                 contentDescription = null,
                 tint = accentColor,
                 modifier = Modifier.size(14.dp),
@@ -1850,29 +2575,43 @@ internal fun QueuedChatBubble(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "· $time",
-                style = MaterialTheme.typography.labelSmall,
-                color = cs.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                softWrap = false,
-            )
+            if (time != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "· $time",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                )
+            }
         }
         ThemedSurface(
             role = ThemedSurfaceRole.CARD,
-            containerColor = bubbleBg,
-            borderColor = bubbleBorder,
-            modifier = Modifier.widthIn(max = 320.dp),
+            containerColor = rowSurfaceStyle.containerColor,
+            border = rowSurfaceStyle.border,
+            borderColor = rowSurfaceStyle.borderColor,
+            useDefaultBorder = rowSurfaceStyle.useDefaultBorder,
+            modifier = Modifier
+                .then(
+                    if (isQuietCard) {
+                        Modifier.fillMaxWidth().clip(look.cardShape).chatTranscriptRowDecoration(rowSurfaceStyle)
+                    } else {
+                        Modifier.widthIn(max = 320.dp)
+                    },
+                )
+                .testTag("chat_queued_surface_${queued.clientId}"),
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
+                modifier = Modifier
+                    .padding(start = rowSurfaceStyle.startAccentBarWidth)
+                    .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.rowVerticalPadding),
+                verticalArrangement = Arrangement.spacedBy(look.densityTokens.compactSpacing),
             ) {
                 Text(
                     text = queued.text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.scaledBy(chatFontSize),
                     color = cs.onSurface,
                 )
                 if (onCancel != null && queued.status != QueuedChatStatus.SENDING) {
@@ -1883,7 +2622,7 @@ internal fun QueuedChatBubble(
                         ThemedButton(
                             onClick = onCancel,
                             variant = ThemedButtonVariant.TEXT,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = 4.dp),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("chat_queued_cancel_${queued.clientId}"),
@@ -1930,7 +2669,7 @@ internal fun PreviousSessionDivider(
             ThemedButton(
                 onClick = onOpenFullLog,
                 variant = ThemedButtonVariant.TEXT,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 4.dp),
                 modifier = Modifier.testTag("chat_history_full_log_button"),
             ) {
                 Text(

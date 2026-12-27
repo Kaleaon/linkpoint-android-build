@@ -19,9 +19,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material3.ButtonDefaults
@@ -61,8 +58,11 @@ import app.linkpoint.core.cache.GridCacheSummary
 import app.linkpoint.viewer.CacheOperationState
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
+import app.linkpoint.viewer.data.clearAllSavedPasswords
+import app.linkpoint.viewer.data.savedPasswordCount
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.Palettes
 import app.linkpoint.viewer.theme.currentEffectiveFontScale
@@ -77,7 +77,6 @@ import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
-import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedLinearTrack
 import app.linkpoint.viewer.ui.components.ThemedSectionTitle
@@ -91,6 +90,7 @@ import app.linkpoint.viewer.ui.components.TrackSegment
 import app.linkpoint.viewer.ui.components.isCompactActionBarSpace
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
+import app.linkpoint.viewer.ui.components.rememberThemedControlStateTokens
 import app.linkpoint.viewer.ui.crystal.CrystalLoader
 import app.linkpoint.viewer.ui.crystal.CrystalLoaderVariant
 import java.util.Locale
@@ -265,12 +265,12 @@ internal fun CacheOperationStatusBanner(
                     .testTag("settings_cache_operation_banner"),
                 role = ThemedSurfaceRole.CARD,
                 containerColor = cs.surfaceContainerHigh,
-                borderColor = cs.outlineVariant.copy(alpha = 0.6f),
+                borderColor = cs.outlineVariant,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.rowVerticalPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
@@ -300,17 +300,17 @@ internal fun CacheOperationStatusBanner(
                     .testTag("settings_cache_operation_banner"),
                 role = ThemedSurfaceRole.CARD,
                 containerColor = cs.surfaceContainerHigh,
-                borderColor = cs.primary.copy(alpha = 0.45f),
+                borderColor = cs.primary,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.rowVerticalPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.CheckCircle,
+                        imageVector = LinkpointIcons.Status.CheckCircle,
                         contentDescription = null,
                         tint = cs.primary,
                         modifier = Modifier.size(16.dp),
@@ -334,17 +334,17 @@ internal fun CacheOperationStatusBanner(
                     .testTag("settings_cache_operation_banner"),
                 role = ThemedSurfaceRole.CARD,
                 containerColor = cs.surfaceContainerHigh,
-                borderColor = cs.error.copy(alpha = 0.6f),
+                borderColor = cs.error,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.rowVerticalPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.ErrorOutline,
+                        imageVector = LinkpointIcons.Status.ErrorOutline,
                         contentDescription = null,
                         tint = cs.error,
                         modifier = Modifier.size(16.dp),
@@ -637,6 +637,9 @@ internal fun sharedContributorLabel(contributorId: String): String = when (contr
     AssetCacheManager.CONTRIBUTOR_INVENTORY_SNAPSHOTS ->
         stringResource(R.string.settings_cache_shared_inventory_snapshots_label)
 
+    AssetCacheManager.CONTRIBUTOR_GROUP_NOTICE_DIGEST ->
+        stringResource(R.string.settings_cache_shared_group_notice_digest_label)
+
     AssetCacheManager.CONTRIBUTOR_SNAPSHOT_JOURNAL_THUMBNAILS ->
         stringResource(R.string.settings_cache_shared_snapshot_journal_thumbnails_label)
 
@@ -667,6 +670,9 @@ internal fun sharedContributorLabel(contributorId: String): String = when (contr
     AssetCacheManager.CONTRIBUTOR_STUDIO_LOCAL_TEXTURES ->
         stringResource(R.string.settings_cache_shared_studio_local_textures_label)
 
+    AssetCacheManager.CONTRIBUTOR_STUDIO_BUILD_SYNC ->
+        stringResource(R.string.settings_cache_shared_studio_build_sync_label)
+
     AssetCacheManager.CONTRIBUTOR_UPDATE_APKS ->
         stringResource(R.string.settings_cache_shared_update_apks_label)
 
@@ -675,6 +681,27 @@ internal fun sharedContributorLabel(contributorId: String): String = when (contr
 
     AssetCacheManager.CONTRIBUTOR_UI_SOUNDS ->
         stringResource(R.string.settings_cache_shared_ui_sounds_label)
+
+    AssetCacheManager.CONTRIBUTOR_INBOUND_SHARES ->
+        stringResource(R.string.settings_cache_shared_inbound_shares_label)
+
+    AssetCacheManager.CONTRIBUTOR_BULK_UPLOAD_SPOOL ->
+        stringResource(R.string.settings_cache_shared_bulk_upload_spool_label)
+
+    AssetCacheManager.CONTRIBUTOR_VIDEO_CLIP_TEMP ->
+        stringResource(R.string.settings_cache_shared_video_clip_temp_label)
+
+    AssetCacheManager.CONTRIBUTOR_COLLADA_EXPORT_STAGE ->
+        stringResource(R.string.settings_cache_shared_collada_export_stage_label)
+
+    AssetCacheManager.CONTRIBUTOR_SPATIAL_PINS ->
+        stringResource(R.string.settings_cache_shared_spatial_pins_label)
+
+    AssetCacheManager.CONTRIBUTOR_PERFORMANCE_DECK ->
+        stringResource(R.string.settings_cache_shared_performance_deck_label)
+
+    AssetCacheManager.CONTRIBUTOR_GESTURE_SOUNDBOARD ->
+        stringResource(R.string.settings_cache_shared_gesture_soundboard_label)
 
     else ->
         contributorId
@@ -960,7 +987,7 @@ private fun CacheBudgetAndLocationControls(
         verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
     ) {
         for (presetMb in CACHE_PRESETS_MB) {
-            ThemedHudChip(
+            ThemedChip(
                 label = cachePresetLabel(presetMb),
                 selected = sliderMb == presetMb,
                 role = Role.RadioButton,
@@ -1165,7 +1192,7 @@ private fun CacheBackgroundMaintenancePanel(
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
         ) {
             for (presetMb in MIN_FREE_DISK_PRESETS_MB) {
-                ThemedHudChip(
+                ThemedChip(
                     label = cachePresetLabel(presetMb),
                     selected = minFreeMb == presetMb,
                     role = Role.RadioButton,
@@ -1251,7 +1278,7 @@ private fun CacheBackgroundMaintenancePanel(
                 .testTag("settings_cache_purge_now"),
             variant = ThemedButtonVariant.OUTLINED,
         ) {
-            Icon(Icons.Filled.DeleteSweep, contentDescription = null)
+            Icon(LinkpointIcons.Action.ClearList, contentDescription = null)
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.settings_cache_settings_purge_older_assets_now))
         }
@@ -1402,12 +1429,16 @@ private fun CacheSavedPasswordsCard(
             .testTag("settings_saved_passwords_panel"),
     ) {
         val look = LocalLinkpointLook.current
+        val stateTokens = rememberThemedControlStateTokens()
         ThemedButton(
             enabled = savedPwdCount > 0,
             onClick = onRequestClearPasswords,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = cs.error,
+                disabledContentColor = stateTokens.destructiveDisabledContentColor,
+            ),
             border = look.borderStroke(
-                color = if (savedPwdCount > 0) cs.error else cs.error.copy(alpha = 0.38f),
+                color = if (savedPwdCount > 0) cs.error else stateTokens.destructiveDisabledBorderColor,
                 width = 1.dp,
             ),
             modifier =
