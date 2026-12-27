@@ -26,7 +26,6 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         target.pluginManager.apply("linkpoint.build-logic")
         target.pluginManager.apply("linkpoint.lint-limiter")
-        target.pluginManager.apply("linkpoint.robolectric-test-limiter")
         target.pluginManager.apply("linkpoint.verification-dependencies")
         target.pluginManager.apply("linkpoint.git-hooks")
         target.pluginManager.apply("linkpoint.spotless")
