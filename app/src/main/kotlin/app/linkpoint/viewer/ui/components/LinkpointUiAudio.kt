@@ -70,6 +70,7 @@ fun Modifier.audioClickable(
 ): Modifier {
     val performUiAudio = LocalUiAudioFeedback.current
     val performHaptic = rememberHapticPerformer()
+    // ui-audio-primitive: Modifier.audioClickable delegates to Compose clickable with UI audio
     return this.clickable(
         enabled = enabled,
         onClickLabel = onClickLabel,
@@ -103,6 +104,7 @@ fun Modifier.audioClickable(
 ): Modifier {
     val performUiAudio = LocalUiAudioFeedback.current
     val performHaptic = rememberHapticPerformer()
+    // ui-audio-primitive: Modifier.audioClickable overload delegates to Compose clickable with UI audio
     return this.clickable(
         interactionSource = interactionSource,
         indication = indication,
@@ -168,6 +170,7 @@ fun Modifier.audioCombinedClickable(
             handler()
         }
     }
+    // ui-audio-primitive: Modifier.audioCombinedClickable delegates to Compose combinedClickable with UI audio
     val base = this.combinedClickable(
         enabled = enabled,
         onClickLabel = onClickLabel,
@@ -199,6 +202,7 @@ fun Modifier.audioCombinedClickable(
     return if (enabled && wrappedLongClick != null && !onLongClickLabel.isNullOrBlank()) {
         base.semantics {
             customActions = listOf(
+                // ui-audio-primitive: Modifier.audioCombinedClickable wraps wrappedLongClick with longClickSound
                 CustomAccessibilityAction(label = onLongClickLabel) {
                     wrappedLongClick()
                     true
@@ -211,9 +215,62 @@ fun Modifier.audioCombinedClickable(
 }
 
 /**
+ * Creates a [CustomAccessibilityAction] that reads [LocalUiAudioFeedback] and dispatches [sound]
+ * (defaulting to [UiInteractionSound.BUTTON_TAP]) and optional [hapticEffect] (via
+ * [rememberHapticPerformer]) before invoking [action]. Pass `sound = null` for intentionally quiet
+ * actions or callbacks that already emit UI interaction audio.
+ */
+@Composable
+fun audioCustomAccessibilityAction(
+    label: String,
+    sound: UiInteractionSound? = UiInteractionSound.BUTTON_TAP,
+    hapticEffect: HapticEffect? = null,
+    action: () -> Boolean,
+): CustomAccessibilityAction {
+    val performUiAudio = LocalUiAudioFeedback.current
+    val performHaptic = rememberHapticPerformer()
+    return audioCustomAccessibilityAction(
+        label = label,
+        performUiAudio = performUiAudio,
+        sound = sound,
+        performHaptic = performHaptic,
+        hapticEffect = hapticEffect,
+        action = action,
+    )
+}
+
+/**
+ * Non-composable [CustomAccessibilityAction] builder for pure-Kotlin semantics helpers and
+ * `Modifier.semantics { ... }` blocks that dispatches [sound] (defaulting to
+ * [UiInteractionSound.BUTTON_TAP]) via [performUiAudio] and optional [hapticEffect] via
+ * [performHaptic] before invoking [action]. Pass `sound = null` for intentionally quiet actions or
+ * callbacks that already emit UI interaction audio.
+ */
+fun audioCustomAccessibilityAction(
+    label: String,
+    performUiAudio: (UiInteractionSound) -> Unit,
+    sound: UiInteractionSound? = UiInteractionSound.BUTTON_TAP,
+    performHaptic: ((HapticEffect) -> Unit)? = null,
+    hapticEffect: HapticEffect? = null,
+    action: () -> Boolean,
+): CustomAccessibilityAction {
+    // ui-audio-primitive: audioCustomAccessibilityAction delegates to CustomAccessibilityAction with UI audio
+    return CustomAccessibilityAction(label = label) {
+        if (sound != null) {
+            performUiAudio(sound)
+        }
+        if (hapticEffect != null) {
+            performHaptic?.invoke(hapticEffect)
+        }
+        action()
+    }
+}
+
+/**
  * Audio-aware [toggleable] modifier that reads [LocalUiAudioFeedback] and dispatches
  * [LinkpointUiAudio.performToggle] (`TOGGLE_ON` / `TOGGLE_OFF`) by default, or the cue returned
- * by [sound] when overridden, before invoking [onValueChange] when [enabled] is `true`.
+ * by [sound] when overridden, and optional [hapticEffect] (via [rememberHapticPerformer]) before
+ * invoking [onValueChange] when [enabled] is `true`.
  */
 @Composable
 fun Modifier.audioToggleable(
@@ -222,9 +279,11 @@ fun Modifier.audioToggleable(
     role: Role? = null,
     onClickLabel: String? = null,
     sound: ((Boolean) -> UiInteractionSound?)? = null,
+    hapticEffect: ((Boolean) -> HapticEffect?)? = null,
     onValueChange: (Boolean) -> Unit,
 ): Modifier {
     val performUiAudio = LocalUiAudioFeedback.current
+    val performHaptic = rememberHapticPerformer()
     val base = if (onClickLabel != null) {
         this.semantics {
             onClick(label = onClickLabel, action = null)
@@ -232,6 +291,7 @@ fun Modifier.audioToggleable(
     } else {
         this
     }
+    // ui-audio-primitive: Modifier.audioToggleable delegates to Compose toggleable with UI audio
     return base.toggleable(
         value = value,
         enabled = enabled,
@@ -242,6 +302,7 @@ fun Modifier.audioToggleable(
             } else {
                 LinkpointUiAudio.performToggle(performUiAudio, nextValue)
             }
+            hapticEffect?.invoke(nextValue)?.let(performHaptic)
             onValueChange(nextValue)
         },
     )
@@ -250,7 +311,7 @@ fun Modifier.audioToggleable(
 /**
  * Audio-aware [toggleable] modifier overload accepting explicit [interactionSource] and
  * [indication] (for controls with custom ripples or focus rings such as desktop menu items
- * and taskbar toggles).
+ * and taskbar toggles), with optional [hapticEffect] (via [rememberHapticPerformer]).
  */
 @Composable
 fun Modifier.audioToggleable(
@@ -261,9 +322,11 @@ fun Modifier.audioToggleable(
     role: Role? = null,
     onClickLabel: String? = null,
     sound: ((Boolean) -> UiInteractionSound?)? = null,
+    hapticEffect: ((Boolean) -> HapticEffect?)? = null,
     onValueChange: (Boolean) -> Unit,
 ): Modifier {
     val performUiAudio = LocalUiAudioFeedback.current
+    val performHaptic = rememberHapticPerformer()
     val base = if (onClickLabel != null) {
         this.semantics {
             onClick(label = onClickLabel, action = null)
@@ -271,6 +334,7 @@ fun Modifier.audioToggleable(
     } else {
         this
     }
+    // ui-audio-primitive: Modifier.audioToggleable overload delegates to Compose toggleable with UI audio
     return base.toggleable(
         value = value,
         interactionSource = interactionSource,
@@ -283,6 +347,7 @@ fun Modifier.audioToggleable(
             } else {
                 LinkpointUiAudio.performToggle(performUiAudio, nextValue)
             }
+            hapticEffect?.invoke(nextValue)?.let(performHaptic)
             onValueChange(nextValue)
         },
     )
@@ -315,6 +380,7 @@ fun Modifier.audioSelectable(
     } else {
         this
     }
+    // ui-audio-primitive: Modifier.audioSelectable delegates to Compose selectable with UI audio
     return base.selectable(
         selected = selected,
         enabled = enabled,
@@ -358,6 +424,7 @@ fun Modifier.audioSelectable(
     } else {
         this
     }
+    // ui-audio-primitive: Modifier.audioSelectable overload delegates to Compose selectable with UI audio
     return base.selectable(
         selected = selected,
         interactionSource = interactionSource,

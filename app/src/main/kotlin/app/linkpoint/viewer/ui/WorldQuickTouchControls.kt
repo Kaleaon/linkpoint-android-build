@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.linkpoint.core.RlvaTouchBlockReason
 import app.linkpoint.core.ViewerSession
 import app.linkpoint.core.scene.ClickAction
 import app.linkpoint.core.scene.PickHit
@@ -33,7 +34,9 @@ import app.linkpoint.core.scene.SimObject
 import app.linkpoint.core.scene.Vec3
 import app.linkpoint.core.scene.WorldPicker
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.theme.CardStyle
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.hudOverlaySurface
 import app.linkpoint.viewer.ui.components.ThemedHoldActionButton
@@ -98,7 +101,11 @@ internal fun ContextualFireButton(
         shape = look.buttonShape,
         containerColor = if (pressed) cs.primary else cs.hudOverlaySurface(look),
         contentColor = if (pressed) cs.onPrimary else cs.primary,
-        border = look.borderStroke(cs.primary, width = 2.dp),
+        border = if (look.look.card == CardStyle.TONAL && !look.highContrast) {
+            null
+        } else {
+            look.borderStroke(cs.primary, width = look.emphasisBorderWidth())
+        },
         tonalElevation = look.cardTonalElevation,
         shadowElevation = look.cardShadowElevation,
         modifier = modifier
@@ -106,7 +113,7 @@ internal fun ContextualFireButton(
             .testTag("world_fire_button"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -158,9 +165,17 @@ internal fun isSitChipRlvaLocked(
     rlvaCanUnsit: Boolean,
 ): Boolean = !rlvaCanSitGround || (isSeated && !rlvaCanUnsit)
 
-internal fun resolveSitTargetId(hit: PickHit?): java.util.UUID? {
-    if (hit == null || hit.isAvatar) return null
-    return hit.fullId ?: hit.obj.fullId
+internal fun resolveSitTargetId(hit: PickHit?, scene: SceneStore? = null): java.util.UUID? {
+    if (hit == null || hit.isAvatar || hit.obj.isAvatar) return null
+    val targetId = hit.fullId ?: hit.obj.fullId
+    if (scene != null) {
+        if (!scene.canSitOn(hit.obj)) return null
+        val liveObj = targetId?.let { scene.findByFullId(it) } ?: scene.get(hit.obj.localId)
+        if (liveObj != null && !scene.canSitOn(liveObj)) return null
+    } else if (hit.obj.attachmentPoint != 0) {
+        return null
+    }
+    return targetId
 }
 
 internal data class QuickTouchOutcome(
@@ -168,12 +183,7 @@ internal data class QuickTouchOutcome(
     val performHaptic: Boolean,
 )
 
-internal fun resolveEffectiveClickAction(obj: SimObject, scene: SceneStore): Int {
-    if (obj.clickAction == ClickAction.TOUCH && obj.parentId != 0L) {
-        return scene.get(obj.parentId)?.clickAction ?: obj.clickAction
-    }
-    return obj.clickAction
-}
+internal fun resolveEffectiveClickAction(obj: SimObject, scene: SceneStore): Int = ClickAction.resolveEffective(obj, scene)
 
 internal fun dispatchQuickTouch(
     hit: PickHit,
@@ -199,7 +209,9 @@ internal fun dispatchQuickTouch(
     fun dispatchTouch(): QuickTouchOutcome {
         val touchReach = if (rlvaEnabled) evaluateTouchReach() else ViewerSession.RlvaTouchReach(allowed = true)
         if (touchReach.blockedByRlva) {
-            val maxTouch = touchReach.maxDistanceMeters
+            val maxTouch = touchReach.maxDistanceMeters.takeIf {
+                touchReach.blockReason == RlvaTouchBlockReason.DISTANCE_EXCEEDED
+            }
             val blockedMessage = if (maxTouch != null && maxTouch.isFinite() && maxTouch >= 0f) {
                 UiText.StringResource(
                     R.string.world_screen_banner_touch_blocked_rlva,
@@ -235,7 +247,7 @@ internal fun dispatchQuickTouch(
         )
 
         ClickAction.SIT -> {
-            val sitTargetId = resolveSitTargetId(hit)
+            val sitTargetId = if (scene.canSitOn(liveObj)) resolveSitTargetId(hit, scene) else null
             if (sitTargetId != null) {
                 val sitOffset = WorldPicker.localSitOffset(hit, scene)
                 val sat = onSit(sitTargetId, sitOffset)
@@ -264,6 +276,10 @@ internal fun dispatchQuickTouch(
 
                             sitReach.blockedBySitRestriction -> {
                                 UiText.StringResource(R.string.world_action_sit_blocked_rlva)
+                            }
+
+                            sitReach.blockedByUnsitRestriction -> {
+                                UiText.StringResource(R.string.world_action_stand_blocked_rlva)
                             }
 
                             else -> {

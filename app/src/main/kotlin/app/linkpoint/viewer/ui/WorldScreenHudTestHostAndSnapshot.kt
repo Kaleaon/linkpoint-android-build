@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +30,6 @@ import kotlinx.coroutines.withContext
  * probing and mounts [WorldScreenActiveContent] directly with an injected [WorldRenderEngine]
  * (such as `FakeWorldRenderEngine` under Robolectric).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WorldScreenHudTestHost(
     host: ViewerHost,
@@ -48,6 +46,7 @@ internal fun WorldScreenHudTestHost(
     onOpenDockedPane: ((SplitCockpitPane) -> Unit)? = null,
     onFirstViewportFrameReady: () -> Unit = {},
     desktopCameraHudVisible: Boolean? = null,
+    hasDesktopTaskbar: Boolean = false,
     onToggleDesktopCameraHud: (() -> Unit)? = null,
     onDismissDesktopCameraHud: (() -> Unit)? = null,
 ) {
@@ -102,6 +101,7 @@ internal fun WorldScreenHudTestHost(
             onOpenDockedPane = onOpenDockedPane,
             onFirstViewportFrameReady = onFirstViewportFrameReady,
             desktopCameraHudVisible = effectiveDesktopCameraHudVisible,
+            hasDesktopTaskbar = hasDesktopTaskbar,
             onToggleDesktopCameraHud = effectiveToggleDesktopCameraHud,
             onDismissDesktopCameraHud = effectiveDismissDesktopCameraHud,
         )
@@ -113,7 +113,6 @@ internal const val STEP_TURN_RAD = 0.28f
 internal const val KEY_TAP_PULSE_MS = 160L
 internal const val KEY_TAP_TURN_RAD = 0.08f
 
-@OptIn(ExperimentalMaterial3Api::class)
 internal suspend fun captureViewportSnapshotBitmap(
     sv: WorldSurfaceView,
     renderer: WorldRenderEngine,
@@ -133,6 +132,7 @@ internal suspend fun captureViewportSnapshotBitmap(
             surfaceView = sv,
             cameraBackgroundProvider = passthroughCameraBackgroundProvider,
             preferredColorSpace = preferredColorSpace,
+            maxLongEdgePx = maxLongEdgePx,
         )
     } else {
         SnapshotCapture.captureSurfaceBitmap(

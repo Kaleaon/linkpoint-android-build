@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.isVisible
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.world.WorldSurfaceView
@@ -37,7 +38,7 @@ internal fun WorldScreenState.WorldViewportSurface(
 ) {
     with(boxScope) {
         val transparentSurfaceActive = cameraPassthroughState.isCameraXActive
-        if (transparentSurfaceActive && showPrimarySurface) {
+        if (transparentSurfaceActive && showPrimarySurface && arSpatialInspectorSubject == null) {
             CameraPassthroughPreviewLayer(
                 lens = passthroughLens,
                 lifecycleOwner = owner,
@@ -46,6 +47,7 @@ internal fun WorldScreenState.WorldViewportSurface(
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("world_camera_passthrough_preview"),
+                deviceTier = deviceTier,
             )
         }
         key(renderEngineBackend, filamentGraphicsApi, transparentSurfaceActive) {
@@ -127,6 +129,8 @@ internal fun WorldScreenState.WorldViewportSurface(
                                                     val targetId = hit.fullId ?: hit.obj.fullId
                                                     if (!hit.isAvatar) {
                                                         host.session.requestObjectProperties(hit.obj.localId, targetId)
+                                                    } else if (targetId != null) {
+                                                        host.session.requestAgentName(targetId)
                                                     }
                                                     openPick(hit)
                                                 } else {
@@ -146,10 +150,13 @@ internal fun WorldScreenState.WorldViewportSurface(
                                     sv.onPointerCaptureStateChanged = { hasCapture ->
                                         host.worldInput.setPointerCaptured(hasCapture)
                                     }
+                                    sv.setViewportPointerSuppressed(
+                                        !latestIsActive || latestIsInPip || currentAnyOverlayOpen || (hud2dEditLayoutMode && !zenMode),
+                                    )
                                     renderer.attach(sv)
-                                    if (isActive && !anyOverlayOpen) {
+                                    if (isActive && !anyOverlayOpen && !desktopFloaterFocused) {
                                         sv.post {
-                                            if (sv.isAttachedToWindow && sv.isVisible && !composeHudFocused && !host.worldInput.textInputFocused) {
+                                            if (sv.isAttachedToWindow && sv.isVisible && !anyOverlayOpen && !composeHudFocused && !desktopFloaterFocused && !host.worldInput.textInputFocused) {
                                                 sv.requestFocus()
                                             }
                                         }
@@ -160,9 +167,9 @@ internal fun WorldScreenState.WorldViewportSurface(
                                 val desiredVisibility = if (showPrimarySurface) View.VISIBLE else View.GONE
                                 if (sv.visibility != desiredVisibility) {
                                     sv.visibility = desiredVisibility
-                                    if (desiredVisibility == View.VISIBLE && !anyOverlayOpen && !composeHudFocused && !host.worldInput.textInputFocused) {
+                                    if (desiredVisibility == View.VISIBLE && !anyOverlayOpen && !composeHudFocused && !desktopFloaterFocused && !host.worldInput.textInputFocused) {
                                         sv.post {
-                                            if (sv.isAttachedToWindow && sv.isVisible && !composeHudFocused && !host.worldInput.textInputFocused) {
+                                            if (sv.isAttachedToWindow && sv.isVisible && !anyOverlayOpen && !composeHudFocused && !desktopFloaterFocused && !host.worldInput.textInputFocused) {
                                                 sv.requestFocus()
                                             }
                                         }
@@ -179,6 +186,8 @@ internal fun WorldScreenState.WorldViewportSurface(
                                 sv.onStylusHover = null
                                 sv.onStylusHoverPrimaryButton = null
                                 sv.onMouseScroll = null
+                                sv.isViewportPointerSuppressedProvider = null
+                                sv.setViewportPointerSuppressed(false)
                                 sv.shouldConsumePrimaryMouseClickForRecapture = null
                                 pointerCaptureTracker.onPolicyUpdated(false)
                                 mouselookRecapturePromptVisible = false
@@ -212,6 +221,19 @@ internal fun WorldScreenState.WorldRadialAndCaptureOverlays(
                     selectedPick = null
                     host.openProfile(profileId, profileName)
                 },
+                onInspectAttachments = { avatarId, avatarLocalId, avatarName ->
+                    selectedPick = null
+                    inspectAvatarAttachmentsTarget = InspectAvatarAttachmentsTarget(
+                        avatarId = avatarId,
+                        avatarLocalId = avatarLocalId,
+                        fallbackDisplayName = avatarName,
+                    )
+                },
+                onSelectPick = { nextHit -> selectedPick = nextHit },
+                onInspectPickedAttachment = { attachmentHit ->
+                    selectedPick = attachmentHit
+                    selectedPickPresentation = WorldPickPresentation.ACTION_SHEET
+                },
                 onDismiss = { selectedPick = null },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -235,7 +257,7 @@ internal fun WorldScreenState.WorldRadialAndCaptureOverlays(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(24.dp),
+                        .padding(LocalLinkpointDensity.current.controlHorizontalPadding),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -249,7 +271,7 @@ internal fun WorldScreenState.WorldRadialAndCaptureOverlays(
                         text = stringResource(R.string.world_world_capturing_360_panorama),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 12.dp),
+                        modifier = Modifier.padding(top = LocalLinkpointDensity.current.cardPadding),
                     )
                     Text(
                         text = stringResource(R.string.world_world_holding_steady_display_while_6),

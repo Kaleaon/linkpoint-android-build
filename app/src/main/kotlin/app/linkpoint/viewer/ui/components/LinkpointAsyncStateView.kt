@@ -1,15 +1,13 @@
 package app.linkpoint.viewer.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,8 +20,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.linkpoint.viewer.R
+import app.linkpoint.viewer.theme.CardStyle
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.theme.resolveFeedbackCardChrome
 
 /**
  * Shared sizing, accessibility, and message resolution defaults for
@@ -57,6 +58,7 @@ fun <T> LinkpointAsyncStateContainer(
     modifier: Modifier = Modifier,
     loadingLabel: String? = null,
     loadingLayout: LinkpointLoadingLayout = LinkpointLoadingLayout.Block,
+    loadingContent: (@Composable (String?) -> Unit)? = null,
     idleContent: (@Composable () -> Unit)? = null,
     emptyMessage: String? = null,
     emptyAction: (@Composable () -> Unit)? = null,
@@ -79,19 +81,27 @@ fun <T> LinkpointAsyncStateContainer(
         }
 
         is AsyncLoadState.Loading -> {
-            LinkpointLoadingState(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (testTagPrefix != null) {
-                            Modifier.testTag("${testTagPrefix}_loading")
-                        } else {
-                            Modifier
-                        },
-                    ),
-                layout = loadingLayout,
-                label = state.label ?: loadingLabel,
-            )
+            val resolvedLoadingLabel = state.label ?: loadingLabel
+            val loadingModifier = modifier
+                .fillMaxWidth()
+                .then(
+                    if (testTagPrefix != null) {
+                        Modifier.testTag("${testTagPrefix}_loading")
+                    } else {
+                        Modifier
+                    },
+                )
+            if (loadingContent != null) {
+                Box(modifier = loadingModifier) {
+                    loadingContent(resolvedLoadingLabel)
+                }
+            } else {
+                LinkpointLoadingState(
+                    modifier = loadingModifier,
+                    layout = loadingLayout,
+                    label = resolvedLoadingLabel,
+                )
+            }
         }
 
         is AsyncLoadState.Loaded -> {
@@ -107,7 +117,7 @@ fun <T> LinkpointAsyncStateContainer(
             Column(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp)
+                    .padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
                     .then(
                         if (testTagPrefix != null) {
                             Modifier.testTag("${testTagPrefix}_empty")
@@ -176,7 +186,7 @@ private fun AsyncFailureCard(
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
     val borderStroke = if (look.cardBorder != null) {
-        LocalLinkpointLook.current.borderStroke(color = cs.error.copy(alpha = 0.45f))
+        LocalLinkpointLook.current.borderStroke(color = cs.error)
     } else {
         null
     }
@@ -184,7 +194,7 @@ private fun AsyncFailureCard(
         containerColor = cs.errorContainer,
         contentColor = cs.onErrorContainer,
         border = borderStroke,
-        useDefaultBorder = false,
+        useDefaultBorder = look.look.card == CardStyle.RULE || look.look.card == CardStyle.QUIET,
         accentBarColor = cs.error,
         modifier = modifier
             .fillMaxWidth()
@@ -196,7 +206,7 @@ private fun AsyncFailureCard(
             horizontalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
         ) {
             Icon(
-                imageVector = if (isTimeout) LinkpointIcons.Status.PresenceAway else Icons.Filled.ErrorOutline,
+                imageVector = if (isTimeout) LinkpointIcons.Status.PresenceAway else LinkpointIcons.Status.ErrorOutline,
                 contentDescription = null,
                 tint = cs.onErrorContainer,
                 modifier = Modifier.size(20.dp),
@@ -272,11 +282,15 @@ fun LinkpointInlineStatusBanner(
             val containerColor = if (isError) cs.errorContainer else cs.primaryContainer
             val contentColor = if (isError) cs.onErrorContainer else cs.onPrimaryContainer
             val accentColor = if (isError) cs.error else cs.primary
-            val borderStroke = if (look.cardBorder != null) {
-                LocalLinkpointLook.current.borderStroke(color = accentColor.copy(alpha = 0.45f))
-            } else {
-                null
-            }
+            val feedbackChrome = resolveFeedbackCardChrome(
+                look = look,
+                colorScheme = cs,
+                accentColor = accentColor,
+                isActive = true,
+                containerColor = containerColor,
+                nonBrutalistBorderColor = accentColor.copy(alpha = 0.45f),
+            )
+            val borderStroke = feedbackChrome.border
             val resolvedRetry = retryLabel ?: stringResource(R.string.action_retry)
             val resolvedDismiss = dismissLabel ?: stringResource(R.string.social_info_dismiss)
 
@@ -284,62 +298,67 @@ fun LinkpointInlineStatusBanner(
                 containerColor = containerColor,
                 contentColor = contentColor,
                 border = borderStroke,
-                useDefaultBorder = false,
+                useDefaultBorder = look.look.card == CardStyle.RULE || look.look.card == CardStyle.QUIET,
                 accentBarColor = accentColor,
                 modifier = modifier
                     .fillMaxWidth()
                     .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
             ) {
-                Row(
+                AdaptiveContentActionRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
-                ) {
-                    Icon(
-                        imageVector = if (isError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor,
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (isError) {
-                                    Modifier.linkpointAssertiveAlert()
-                                } else {
-                                    Modifier.linkpointPoliteStatus()
-                                },
-                            ),
-                    )
-                    if (isError && onRetry != null) {
-                        ThemedButton(
-                            onClick = onRetry,
-                            variant = ThemedButtonVariant.TEXT,
-                            modifier = Modifier.defaultMinSize(
-                                minWidth = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
-                                minHeight = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
-                            ),
+                    content = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(look.densityTokens.listSpacing),
                         ) {
-                            Text(resolvedRetry)
+                            Icon(
+                                imageVector = if (isError) LinkpointIcons.Status.ErrorOutline else LinkpointIcons.Status.CheckCircle,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentColor,
+                                modifier = Modifier
+                                    .then(
+                                        if (isError) {
+                                            Modifier.linkpointAssertiveAlert()
+                                        } else {
+                                            Modifier.linkpointPoliteStatus()
+                                        },
+                                    ),
+                            )
                         }
-                    }
-                    if (onDismiss != null) {
-                        ThemedButton(
-                            onClick = onDismiss,
-                            variant = ThemedButtonVariant.TEXT,
-                            modifier = Modifier.defaultMinSize(
-                                minWidth = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
-                                minHeight = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
-                            ),
-                        ) {
-                            Text(resolvedDismiss)
+                    },
+                    actions = {
+                        if (isError && onRetry != null) {
+                            ThemedButton(
+                                onClick = onRetry,
+                                variant = ThemedButtonVariant.TEXT,
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
+                                    minHeight = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
+                                ),
+                            ) {
+                                Text(resolvedRetry)
+                            }
                         }
-                    }
-                }
+                        if (onDismiss != null) {
+                            ThemedButton(
+                                onClick = onDismiss,
+                                variant = ThemedButtonVariant.TEXT,
+                                modifier = Modifier.defaultMinSize(
+                                    minWidth = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
+                                    minHeight = LinkpointAsyncStateDefaults.MIN_ACTION_TOUCH_TARGET,
+                                ),
+                            ) {
+                                Text(resolvedDismiss)
+                            }
+                        }
+                    },
+                )
             }
         }
     }

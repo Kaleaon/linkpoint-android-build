@@ -44,6 +44,7 @@ import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.currentEffectiveFontScale
 import app.linkpoint.viewer.theme.effectiveFontScale
+import app.linkpoint.viewer.ui.shouldStackCardActionRows
 
 /**
  * Shared breakpoints and sizing guarantees for adaptive action bars, composers, card actions,
@@ -118,8 +119,14 @@ data class AdaptiveCardButtonAction(
     val border: BorderStroke? = null,
     val colors: ButtonColors? = null,
     val contentPadding: PaddingValues? = null,
+    val stateDescription: String? = null,
     val testTag: String? = null,
     val overflowTestTag: String? = null,
+    val playInteractionSound: Boolean = true,
+    val selected: Boolean = false,
+    val modifier: Modifier = Modifier,
+    val weight: Float? = 1f,
+    val customContent: (@Composable RowScope.() -> Unit)? = null,
 )
 
 /**
@@ -141,10 +148,18 @@ private fun AdaptiveInlineActionButton(action: AdaptiveActionItem) {
         return
     }
     val cs = MaterialTheme.colorScheme
+    val stateTokens = rememberThemedControlStateTokens()
     val resolvedTint = action.iconTint ?: when {
-        !action.enabled -> cs.onSurfaceVariant.copy(alpha = 0.38f)
+        !action.enabled -> if (action.destructive) {
+            stateTokens.destructiveDisabledContentColor
+        } else {
+            stateTokens.iconButtonDisabledContentColor
+        }
+
         action.destructive -> cs.error
+
         action.selected == true -> cs.primary
+
         else -> LocalContentColor.current
     }
     ThemedIconButton(
@@ -189,15 +204,29 @@ private fun AdaptiveOverflowMenuItem(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val stateTokens = rememberThemedControlStateTokens()
     val fg = when {
-        !action.enabled -> cs.onSurface.copy(alpha = 0.38f)
+        !action.enabled -> if (action.destructive) {
+            stateTokens.destructiveDisabledContentColor
+        } else {
+            stateTokens.dropdownDisabledContentColor
+        }
+
         action.destructive -> cs.error
+
         else -> cs.onSurface
     }
     val iconFg = action.iconTint ?: when {
-        !action.enabled -> cs.onSurface.copy(alpha = 0.38f)
+        !action.enabled -> if (action.destructive) {
+            stateTokens.destructiveDisabledContentColor
+        } else {
+            stateTokens.dropdownDisabledContentColor
+        }
+
         action.destructive -> cs.error
+
         action.selected == true -> cs.primary
+
         else -> cs.onSurfaceVariant
     }
     val resolvedTag = action.overflowTestTag ?: action.testTag
@@ -517,7 +546,7 @@ fun AdaptiveCardActionBar(
                 for (action in actions) {
                     AdaptiveCardButton(
                         action = action,
-                        modifier = Modifier.weight(1f),
+                        modifier = action.weight?.let { Modifier.weight(it) } ?: Modifier,
                     )
                 }
             }
@@ -530,6 +559,8 @@ fun AdaptiveCardActionBar(
                     icon = btn.icon,
                     enabled = btn.enabled,
                     destructive = btn.destructive,
+                    stateDescription = btn.stateDescription,
+                    playInteractionSound = btn.playInteractionSound,
                     testTag = btn.testTag,
                     overflowTestTag = btn.overflowTestTag,
                 )
@@ -553,12 +584,15 @@ fun AdaptiveCardActionBar(
                 )
             }
         } else {
-            // STACKED_ROWS: at large font scales or narrow card widths (< 240.dp) stack every button
+            // STACKED_ROWS: at large font scales or narrow card widths (< 300.dp) stack every button
             // full-width so action labels never crush; otherwise pair the first two actions on row 1
             // and place any 3rd+ action on a clean second row.
             if (
-                fontScale >= AdaptiveActionBarDefaults.COMPACT_FONT_SCALE_THRESHOLD ||
-                maxWidth < 240.dp ||
+                shouldStackCardActionRows(
+                    containerWidth = maxWidth,
+                    effectiveFontScale = fontScale,
+                    collapseFontScale = AdaptiveActionBarDefaults.COMPACT_FONT_SCALE_THRESHOLD,
+                ) ||
                 actions.size <= 1
             ) {
                 Column(
@@ -585,7 +619,7 @@ fun AdaptiveCardActionBar(
                         for (action in actions.take(2)) {
                             AdaptiveCardButton(
                                 action = action,
-                                modifier = Modifier.weight(1f),
+                                modifier = action.weight?.let { Modifier.weight(it) } ?: Modifier,
                             )
                         }
                     }
@@ -608,8 +642,9 @@ private fun AdaptiveCardButton(
 ) {
     val buttonModifier = modifier
         .defaultMinSize(minHeight = AdaptiveActionBarDefaults.MIN_TOUCH_TARGET)
+        .then(action.modifier)
         .then(if (action.testTag != null) Modifier.testTag(action.testTag) else Modifier)
-    val content: @Composable RowScope.() -> Unit = {
+    val content: @Composable RowScope.() -> Unit = action.customContent ?: {
         if (action.icon != null) {
             Icon(
                 imageVector = action.icon,
@@ -620,7 +655,7 @@ private fun AdaptiveCardButton(
         }
         Text(
             text = action.label,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -629,9 +664,12 @@ private fun AdaptiveCardButton(
             onClick = action.onClick,
             enabled = action.enabled,
             variant = action.variant,
+            selected = action.selected,
             border = action.border,
             colors = action.colors,
             contentPadding = action.contentPadding,
+            stateDescription = action.stateDescription,
+            playInteractionSound = action.playInteractionSound,
             modifier = buttonModifier,
             content = content,
         )
@@ -640,8 +678,11 @@ private fun AdaptiveCardButton(
             onClick = action.onClick,
             enabled = action.enabled,
             variant = action.variant,
+            selected = action.selected,
             border = action.border,
             colors = action.colors,
+            stateDescription = action.stateDescription,
+            playInteractionSound = action.playInteractionSound,
             modifier = buttonModifier,
             content = content,
         )
@@ -758,6 +799,49 @@ fun AdaptiveCoordinateInputGroup(
                     yField(Modifier.weight(1f))
                 }
                 zField(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/**
+ * Adaptive equal-weight action button group that renders its children in a single [Row] on wide
+ * viewports and stacks them full-width in a [Column] when [isCompactActionBarSpace] is `true`.
+ *
+ * Each button receives an [itemModifier] (`Modifier.weight(1f)` in row mode,
+ * `Modifier.fillMaxWidth()` in stacked column mode), preserving custom button shapes, icons,
+ * loaders, `testTag`s, semantics, and `48.dp` touch targets across compact screens and large
+ * accessibility font scales.
+ */
+@Composable
+fun AdaptiveActionButtonGroup(
+    modifier: Modifier = Modifier,
+    horizontalSpacing: Dp = LocalLinkpointLook.current.densityTokens.listSpacing,
+    verticalSpacing: Dp = horizontalSpacing,
+    compactWidthThreshold: Dp = AdaptiveActionBarDefaults.COMPACT_WIDTH_THRESHOLD,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    content: @Composable (itemModifier: Modifier) -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val isCompact = isCompactActionBarSpace(
+            maxWidth = maxWidth,
+            fontScale = currentEffectiveFontScale(),
+            compactWidthThreshold = compactWidthThreshold,
+        )
+        if (!isCompact) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+                verticalAlignment = verticalAlignment,
+            ) {
+                content(Modifier.weight(1f))
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            ) {
+                content(Modifier.fillMaxWidth())
             }
         }
     }

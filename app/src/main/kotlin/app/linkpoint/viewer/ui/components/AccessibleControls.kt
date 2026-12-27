@@ -5,23 +5,21 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -32,26 +30,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +59,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,21 +68,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -93,19 +92,19 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -122,6 +121,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -130,8 +130,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.linkpoint.core.model.AutoPilotState
 import app.linkpoint.core.model.ChatEntry
 import app.linkpoint.core.model.ChatKind
@@ -140,29 +138,26 @@ import app.linkpoint.core.model.GroupChatEntry
 import app.linkpoint.core.scene.WaypointTarget
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.input.WorldInputController
+import app.linkpoint.viewer.theme.CardStyle
 import app.linkpoint.viewer.theme.ColorContrast
-import app.linkpoint.viewer.theme.ContainerTone
+import app.linkpoint.viewer.theme.DEFAULT_FOCUS_HALO_WIDTH
+import app.linkpoint.viewer.theme.DEFAULT_FOCUS_RING_WIDTH
+import app.linkpoint.viewer.theme.FocusRingStyle
 import app.linkpoint.viewer.theme.HUD_OVERLAY_SURFACE_ALPHA
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalFocusRingShape
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.MAX_SUBTLE_CONTAINER_TINT_ALPHA
-import app.linkpoint.viewer.theme.SyncDialogWindowSystemBars
+import app.linkpoint.viewer.theme.ResolvedLook
 import app.linkpoint.viewer.theme.linkpointFocusRingIndicator
-import app.linkpoint.viewer.theme.subtleContainerTint
-import app.linkpoint.viewer.ui.LocalKeypadMode
-import app.linkpoint.viewer.ui.LocalSoftKeyRegistry
-import app.linkpoint.viewer.ui.ModalSoftKeyBar
-import app.linkpoint.viewer.ui.RegisterSoftKeys
-import app.linkpoint.viewer.ui.SoftKeyAction
-import app.linkpoint.viewer.ui.rememberImeVisible
+import app.linkpoint.viewer.ui.BackHandlerWithSoftKey
 import kotlinx.coroutines.launch
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import java.util.UUID
-import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
@@ -210,65 +205,6 @@ data class MasterAudioMuteColors(
 )
 
 /**
- * Contrast-verified foreground, icon, and border colors for a teleport milestone card.
- */
-data class MilestoneAccessibleColors(
-    val effectiveBackground: Color,
-    val itemBackground: Color,
-    val borderColor: Color,
-    val iconTint: Color,
-    val textTint: Color,
-)
-
-/**
- * TalkBack state of one teleport milestone stage, localized at the call site via [labelRes]
- * so screen-reader users hear the state in their own language instead of hardcoded English.
- */
-enum class TeleportMilestoneState(@StringRes val labelRes: Int) {
-    COMPLETED(R.string.teleport_milestone_state_completed),
-    FAILED(R.string.teleport_milestone_state_failed),
-    IN_PROGRESS(R.string.teleport_milestone_state_in_progress),
-    PENDING(R.string.teleport_milestone_state_pending),
-}
-
-/**
- * Semantic tone for non-color status badges ([ThemedStatusBadge]).
- */
-enum class StatusBadgeTone {
-    NEUTRAL,
-    PRIMARY,
-    POSITIVE,
-    WARNING,
-    ERROR,
-}
-
-/**
- * Contrast-verified colors (`>= 4.5:1` text, `>= 3.0:1` icon and border) for [ThemedStatusBadge].
- */
-data class StatusBadgeColors(
-    val effectiveBackground: Color,
-    val containerColor: Color,
-    val borderColor: Color,
-    val iconTint: Color,
-    val textTint: Color,
-)
-
-/**
- * Contrast-verified multi-role colors (`>= 4.5:1` primary, title accent, and secondary metadata
- * text; `>= 3.0:1` icon and border against both parent surface and composited fill) for
- * [ThemedStatusCard].
- */
-data class StatusCardColors(
-    val effectiveBackground: Color,
-    val containerColor: Color,
-    val borderColor: Color,
-    val iconTint: Color,
-    val primaryTextColor: Color,
-    val titleAccentColor: Color,
-    val secondaryTextColor: Color,
-)
-
-/**
  * Visual button variant for [ThemedEntityActionButton].
  */
 enum class EntityActionButtonStyle {
@@ -285,6 +221,50 @@ enum class EntityActionButtonStyle {
 object AccessibleControlsDefaults {
     val MIN_CONTROL_ROW_HEIGHT: Dp = 48.dp
     const val CHAT_ANNOUNCE_THROTTLE_MS: Long = 1_500L
+
+    /**
+     * Optional compact 4.dp rounded focus ring shape for callers of
+     * [Modifier.linkpointFocusableHeader] that explicitly opt out of inheriting
+     * [app.linkpoint.viewer.theme.LocalFocusRingShape] / `look.tileShape`.
+     */
+    val FOCUSABLE_HEADER_FOCUS_RADIUS: Dp = 4.dp
+    val FOCUSABLE_HEADER_FOCUS_SHAPE: Shape = RoundedCornerShape(FOCUSABLE_HEADER_FOCUS_RADIUS)
+
+    /**
+     * Default horizontal inset padding inside [Modifier.linkpointFocusableHeader] so the inset
+     * focus ring (`2.dp` ring + `1.dp` halo on each side, plus Retro OS `2.dp` extra inset) clears
+     * title glyphs in both LTR and RTL.
+     */
+    val FOCUSABLE_HEADER_HORIZONTAL_PADDING: Dp = 6.dp
+
+    /**
+     * Default vertical inset padding for a solid focus ring. Dotted rings with an additional
+     * inset use [focusableHeaderContentPadding] to reserve their full inward stroke instead.
+     */
+    val FOCUSABLE_HEADER_VERTICAL_PADDING: Dp = 4.dp
+
+    /** Default inner content padding applied inside [Modifier.linkpointFocusableHeader]. */
+    val FOCUSABLE_HEADER_CONTENT_PADDING: PaddingValues = PaddingValues(
+        horizontal = FOCUSABLE_HEADER_HORIZONTAL_PADDING,
+        vertical = FOCUSABLE_HEADER_VERTICAL_PADDING,
+    )
+
+    /**
+     * The halo reaches its full stroke width plus the dotted extra inset inward from the edge
+     * (see drawInsetFocusRing). Reserve that distance on all four sides without changing the
+     * normal solid-ring padding or smaller explicit caller overrides.
+     */
+    fun focusableHeaderContentPadding(
+        focusRingStyle: FocusRingStyle,
+        extraInset: Dp,
+    ): PaddingValues {
+        val inwardClearance = DEFAULT_FOCUS_RING_WIDTH + DEFAULT_FOCUS_HALO_WIDTH * 2 +
+            if (focusRingStyle == FocusRingStyle.DOTTED) extraInset.coerceAtLeast(0.dp) else 0.dp
+        return PaddingValues(
+            horizontal = FOCUSABLE_HEADER_HORIZONTAL_PADDING.coerceAtLeast(inwardClearance),
+            vertical = FOCUSABLE_HEADER_VERTICAL_PADDING.coerceAtLeast(inwardClearance),
+        )
+    }
 
     fun formatPercent(normalizedValue: Float): String = "${(normalizedValue * 100f).roundToInt()}%"
 
@@ -616,27 +596,30 @@ object AccessibleControlsDefaults {
         rawText: Color = tintSource,
         rawIcon: Color = tintSource,
         rawBorder: Color = tintSource,
+        highContrast: Boolean = false,
     ): StatusBadgeColors {
         val opaqueParent = parentSurface.copy(alpha = 1f)
         val clampedFraction = blendFraction.coerceIn(0f, 1f)
-        val containerColor = tintSource.copy(alpha = clampedFraction)
         val effectiveBg = ColorContrast.blend(opaqueParent, tintSource, clampedFraction)
+        val containerColor = if (highContrast) effectiveBg else tintSource.copy(alpha = clampedFraction)
+        val chromeFloor = ColorContrast.chromeFloor(highContrast)
+        val textFloor = ColorContrast.textFloor(highContrast)
 
         val safeBorder = ColorContrast.ensureMinContrastAgainstBoth(
             fg = rawBorder,
             bg1 = opaqueParent,
             bg2 = effectiveBg,
-            minRatio = ColorContrast.WCAG_AA_CHROME,
+            minRatio = chromeFloor,
         )
         val safeIcon = ColorContrast.ensureMinContrast(
             fg = rawIcon,
             bg = effectiveBg,
-            minRatio = ColorContrast.WCAG_AA_CHROME,
+            minRatio = chromeFloor,
         )
         val safeText = ColorContrast.ensureMinContrast(
             fg = rawText,
             bg = effectiveBg,
-            minRatio = ColorContrast.WCAG_AA_TEXT,
+            minRatio = textFloor,
         )
 
         return StatusBadgeColors(
@@ -649,7 +632,8 @@ object AccessibleControlsDefaults {
     }
 
     /**
-     * Computes contrast-safe colors (`>= 4.5:1` text, `>= 3.0:1` icon and border) for
+     * Computes contrast-safe colors (`>= 4.5:1` text, `>= 3.0:1` icon and border, or `>= 7.0:1`
+     * text and `>= 4.5:1` icon and border when [highContrast] is `true`) for
      * [ThemedStatusBadge] across all palettes and layout packs (WCAG 2.2 G207).
      */
     fun resolveStatusBadgeColors(
@@ -664,6 +648,7 @@ object AccessibleControlsDefaults {
         warn: Color,
         outlineVariant: Color,
         blendFraction: Float? = null,
+        highContrast: Boolean = false,
     ): StatusBadgeColors {
         val accent = when (tone) {
             StatusBadgeTone.NEUTRAL -> onSurfaceVariant
@@ -684,6 +669,7 @@ object AccessibleControlsDefaults {
             rawText = rawText,
             rawIcon = accent,
             rawBorder = rawBorder,
+            highContrast = highContrast,
         )
     }
 
@@ -885,11 +871,13 @@ object AccessibleControlsDefaults {
         error: Color,
         outlineVariant: Color,
         tonalFloating: Boolean = false,
+        overlaySurfaceAlpha: Float = HUD_OVERLAY_SURFACE_ALPHA,
     ): MasterAudioMuteColors {
+        val floatingAlpha = overlaySurfaceAlpha.coerceIn(HUD_OVERLAY_SURFACE_ALPHA, 1f)
         val rawContainer = when {
-            !muted && tonalFloating -> ColorContrast.blend(surface, primaryContainer, 0.25f).copy(alpha = HUD_OVERLAY_SURFACE_ALPHA)
+            !muted && tonalFloating -> ColorContrast.blend(surface, primaryContainer, 0.25f).copy(alpha = floatingAlpha)
             !muted -> primaryContainer.copy(alpha = MAX_SUBTLE_CONTAINER_TINT_ALPHA)
-            tonalFloating -> surface.copy(alpha = HUD_OVERLAY_SURFACE_ALPHA)
+            tonalFloating -> surface.copy(alpha = floatingAlpha)
             else -> surfaceContainer
         }
         val effectiveBg = if (rawContainer.alpha < 0.999f) {
@@ -901,8 +889,8 @@ object AccessibleControlsDefaults {
         val rawBorder = if (muted) outlineVariant else primary
 
         val safeIcon = if (tonalFloating) {
-            val darkBackdropBg = compositeOverSrgb(rawContainer, Color.Black)
-            val lightBackdropBg = compositeOverSrgb(rawContainer, Color.White)
+            val darkBackdropBg = compositeOverSrgb(rawContainer, Color.Black) // guardrail-allow-hardcoded-color: WCAG worst-case backdrop
+            val lightBackdropBg = compositeOverSrgb(rawContainer, Color.White) // guardrail-allow-hardcoded-color: WCAG worst-case backdrop
             ColorContrast.ensureMinContrastAgainstAll(
                 fg = rawIcon,
                 backgrounds = listOf(effectiveBg, darkBackdropBg, lightBackdropBg),
@@ -916,8 +904,8 @@ object AccessibleControlsDefaults {
             )
         }
         val safeBorder = if (tonalFloating) {
-            val darkBackdropBg = compositeOverSrgb(rawContainer, Color.Black)
-            val lightBackdropBg = compositeOverSrgb(rawContainer, Color.White)
+            val darkBackdropBg = compositeOverSrgb(rawContainer, Color.Black) // guardrail-allow-hardcoded-color: WCAG worst-case backdrop
+            val lightBackdropBg = compositeOverSrgb(rawContainer, Color.White) // guardrail-allow-hardcoded-color: WCAG worst-case backdrop
             ColorContrast.ensureMinContrastAgainstAll(
                 fg = rawBorder,
                 backgrounds = listOf(surface, effectiveBg, darkBackdropBg, lightBackdropBg),
@@ -1527,7 +1515,13 @@ fun NonModalPanelFocusEffect(
     focusKey: Any? = Unit,
 ) {
     LaunchedEffect(focusKey) {
-        val _ = runCatching { panelFocusRequester.requestFocus() }
+        // Sheet/modal containers can attach (and steal focus) a few frames after this
+        // effect first runs; a single request is silently lost in that window.
+        // Re-request across the opening frames so the heading ends up focused.
+        repeat(30) {
+            val _ = runCatching { panelFocusRequester.requestFocus() }
+            withFrameNanos { }
+        }
     }
     DisposableEffect(restoreFocusRequester) {
         onDispose {
@@ -1611,6 +1605,177 @@ fun Modifier.linkpointBringIntoViewOnFocus(
                 }
             }
         }
+}
+
+/**
+ * CompositionLocal set to `true` inside [LinkpointHorizontalScrollStrip] so shared interactive
+ * controls (`ThemedHudChip`, `ThemedChip`, `ThemedIconButton`) automatically attach
+ * [Modifier.linkpointBringIntoViewOnFocus] when rendered inside a horizontal strip.
+ */
+val LocalInsideHorizontalScrollStrip = compositionLocalOf { false }
+
+/**
+ * Focus-safe horizontal scrolling strip for compact viewports. Provides
+ * [LocalInsideHorizontalScrollStrip] = `true` so shared controls automatically scroll into view
+ * when receiving keyboard or D-pad focus. Custom focusable children inside [content] should also
+ * attach [Modifier.linkpointBringIntoViewOnFocus].
+ */
+@Composable
+fun LinkpointHorizontalScrollStrip(
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    content: @Composable RowScope.() -> Unit,
+) {
+    CompositionLocalProvider(LocalInsideHorizontalScrollStrip provides true) {
+        Row(
+            modifier = modifier.horizontalScroll(scrollState),
+            horizontalArrangement = horizontalArrangement,
+            verticalAlignment = verticalAlignment,
+            content = content,
+        )
+    }
+}
+
+/**
+ * Focus-safe inline single-line text field wrapper modeled on the desktop taskbar chat input.
+ * Binds a shared [MutableInteractionSource] to [Modifier.linkpointFocusRing] on the outer
+ * [ThemedSurface] and [BasicTextField], preserves a 48 dp minimum touch target and accessible
+ * field label, and dispatches [onSubmit] on hardware `Key.Enter` / `Key.NumPadEnter` as well as
+ * IME action triggers.
+ */
+@Composable
+fun LinkpointInlineTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    fieldLabel: String,
+    modifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
+    placeholder: String? = null,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    placeholderStyle: TextStyle = textStyle,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    singleLine: Boolean = true,
+    imeAction: ImeAction = ImeAction.Done,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = imeAction),
+    onSubmit: (() -> Unit)? = null,
+    shape: Shape? = null,
+    containerColor: Color? = null,
+    border: BorderStroke? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+    fieldVerticalPadding: Dp = 12.dp,
+    minHeight: Dp = 48.dp,
+    interactionSource: MutableInteractionSource? = null,
+    leadingContent: (@Composable RowScope.() -> Unit)? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val density = look.densityTokens
+    val resolvedShape = shape ?: look.inputShape
+    val resolvedContainerColor = resolveLinkpointInlineTextFieldContainerColor(
+        look = look,
+        colorScheme = cs,
+        explicitContainerColor = containerColor,
+    )
+    val resolvedBorder = resolveLinkpointInlineTextFieldBorder(
+        look = look,
+        outlineColor = cs.outlineVariant,
+        explicitBorder = border,
+    )
+    val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
+    val resolvedKeyboardActions = if (onSubmit != null) {
+        KeyboardActions(
+            onDone = { onSubmit() },
+            onGo = { onSubmit() },
+            onSearch = { onSubmit() },
+            onSend = { onSubmit() },
+        )
+    } else {
+        KeyboardActions.Default
+    }
+
+    ThemedSurface(
+        role = ThemedSurfaceRole.TILE,
+        shape = resolvedShape,
+        containerColor = resolvedContainerColor,
+        border = resolvedBorder,
+        modifier = modifier
+            .defaultMinSize(minHeight = minHeight)
+            .linkpointFocusRing(interactionSource = resolvedInteractionSource, shape = resolvedShape),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+        ) {
+            if (leadingContent != null) {
+                leadingContent()
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                readOnly = readOnly,
+                singleLine = singleLine,
+                interactionSource = resolvedInteractionSource,
+                textStyle = textStyle.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.primary),
+                keyboardOptions = keyboardOptions,
+                keyboardActions = resolvedKeyboardActions,
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .padding(vertical = fieldVerticalPadding),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                            Text(
+                                text = placeholder,
+                                style = placeholderStyle,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .autoWorldTextInputFocus()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .linkpointFieldLabel(fieldLabel)
+                    .then(
+                        if (onSubmit != null) {
+                            // ui-audio-primitive: inline text field delegates Enter submission to caller onSubmit callback
+                            Modifier.onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown &&
+                                    (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter)
+                                ) {
+                                    onSubmit()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(inputModifier),
+            )
+            if (trailingContent != null) {
+                trailingContent()
+            }
+        }
+    }
 }
 
 /**
@@ -1699,6 +1864,7 @@ fun Modifier.linkpointDpadCapture(
     val currentOnExitCapture by rememberUpdatedState(onExitCapture)
     val currentOnNavigationKeyEvent by rememberUpdatedState(onNavigationKeyEvent)
     val currentOnCapturedKeyEvent by rememberUpdatedState(onCapturedKeyEvent)
+    val currentPerformUiAudio by rememberUpdatedState(rememberUiAudioPerformer())
 
     var captured by remember { mutableStateOf(false) }
     var swallowNextExitKeyUp by remember { mutableStateOf<Key?>(null) }
@@ -1707,34 +1873,38 @@ fun Modifier.linkpointDpadCapture(
     val fallbackShape = shape ?: LocalFocusRingShape.current ?: LocalLinkpointLook.current.cardShape
     val capturedStateLabel = stringResource(R.string.a11y_dpad_capture_active)
 
-    val exitCapture: () -> Unit = remember {
-        {
+    val exitCapture: (Boolean) -> Unit = remember {
+        { emitAudio ->
             if (captured) {
                 captured = false
+                if (emitAudio) {
+                    currentPerformUiAudio(UiInteractionSound.TOGGLE_OFF)
+                }
                 currentOnCaptureChanged?.invoke(false)
                 currentOnExitCapture?.invoke()
             }
         }
     }
+    val exitCaptureWithAudio: () -> Unit = remember {
+        { exitCapture(true) }
+    }
 
     LaunchedEffect(enabled, captureEnabled) {
         if ((!enabled || !captureEnabled) && captured) {
-            exitCapture()
+            exitCapture(false)
         }
     }
 
     DisposableEffect(coordinator, captured) {
         if (coordinator != null && captured) {
-            coordinator.register(exitCapture)
-            onDispose { coordinator.unregister(exitCapture) }
+            coordinator.register(exitCaptureWithAudio)
+            onDispose { coordinator.unregister(exitCaptureWithAudio) }
         } else {
             onDispose {}
         }
     }
 
-    BackHandler(enabled = captured) {
-        exitCapture()
-    }
+    BackHandlerWithSoftKey(enabled = captured, softKeyRightSound = null, onBack = exitCaptureWithAudio)
 
     return this
         .drawWithContent {
@@ -1770,10 +1940,11 @@ fun Modifier.linkpointDpadCapture(
             if (!focusState.hasFocus) {
                 swallowNextExitKeyUp = null
                 if (captured) {
-                    exitCapture()
+                    exitCapture(false)
                 }
             }
         }
+        // ui-audio-primitive: exits D-pad capture via exitCapture(true) which dispatches TOGGLE_OFF audio
         .onPreviewKeyEvent { event ->
             val pendingUp = swallowNextExitKeyUp
             if (pendingUp != null && event.type == KeyEventType.KeyUp && event.key == pendingUp) {
@@ -1782,7 +1953,7 @@ fun Modifier.linkpointDpadCapture(
             }
             if (captured && isDpadCaptureExitKey(event.key, event.type)) {
                 swallowNextExitKeyUp = event.key
-                exitCapture()
+                exitCapture(true)
                 return@onPreviewKeyEvent true
             }
             false
@@ -1792,12 +1963,13 @@ fun Modifier.linkpointDpadCapture(
             if (captured) {
                 if (isDpadCaptureExitKey(event.key, event.type)) {
                     swallowNextExitKeyUp = event.key
-                    exitCapture()
+                    exitCapture(true)
                     return@onKeyEvent true
                 }
                 currentOnCapturedKeyEvent(event)
             } else if (currentCaptureEnabled && isDpadCaptureEnterKey(event.key, event.type, event.isShiftPressed)) {
                 captured = true
+                currentPerformUiAudio(UiInteractionSound.TOGGLE_ON)
                 currentOnCaptureChanged?.invoke(true)
                 true
             } else {
@@ -1812,18 +1984,30 @@ fun Modifier.linkpointDpadCapture(
 }
 
 /**
- * Focus-managed panel or overlay heading composing [focusRequester], [linkpointFocusable], and
- * `semantics { heading() }` so initial focus landings from [NonModalPanelFocusEffect] and Tab
- * navigation always display a visible focus ring (WCAG 2.2 SC 2.4.3, SC 2.4.7).
+ * Focus-managed panel or overlay heading composing [focusRequester], [linkpointFocusable], inner
+ * [contentPadding], and `semantics { heading() }` so initial focus landings from
+ * [NonModalPanelFocusEffect] and Tab navigation always display a visible focus ring without
+ * clipping title glyphs in LTR or RTL (WCAG 2.2 SC 2.4.3, SC 2.4.7).
+ *
+ * When [shape] is `null`, delegates to [app.linkpoint.viewer.theme.LocalFocusRingShape] /
+ * `look.tileShape` (Brutalist `RectangleShape`; LCARS inherits `tileShape` unless overridden).
  */
 @Composable
 fun Modifier.linkpointFocusableHeader(
     focusRequester: FocusRequester,
     shape: Shape? = null,
     enabled: Boolean = true,
+    contentPadding: PaddingValues = AccessibleControlsDefaults.focusableHeaderContentPadding(
+        focusRingStyle = LocalLinkpointLook.current.focusRingStyle,
+        extraInset = LocalLinkpointLook.current.focusRingExtraInset,
+    ),
 ): Modifier = this
     .focusRequester(focusRequester)
-    .linkpointFocusable(shape = shape, enabled = enabled)
+    .linkpointFocusable(
+        shape = shape,
+        enabled = enabled,
+    )
+    .padding(contentPadding)
     .semantics { heading() }
 
 /**
@@ -1981,164 +2165,6 @@ internal fun shouldRouteOverlayEscapeToDismissHandler(
 ): Boolean = type == KeyEventType.KeyDown && key == Key.Escape && (dismissOnBackPress || !canDismiss)
 
 /**
- * Shared modal overlay host backed by Compose [Dialog] so Android isolates keyboard, D-pad,
- * Switch Access, and TalkBack traversal from obscured background screens and `WorldSurfaceView`
- * (WCAG 2.2 SC 2.4.11, SC 2.4.7, SC 2.4.3, SC 2.1.2; Failures F85 & F78; Techniques G59 & G21).
- *
- * - Renders a touch-only backdrop scrim using [detectTapGestures] instead of a focusable
- *   `Role.Button` with `indication = null`, eliminating invisible keyboard focus stops while
- *   preserving pointer tap-outside dismissal.
- * - Moves initial focus to the panel heading bound via [Modifier.linkpointFocusableHeader] using
- *   [NonModalPanelFocusEffect] and marks the container with [Modifier.accessibleOverlayPane].
- * - Handles hardware `Key.Escape` and Android Back when [canDismiss] is `true`.
- * - Wraps [content] in [HingeSafeModalFrame] with `fillWindowWhenUnconstrained = true` so overlays
- *   stay inside one hinge-safe half-pane on foldables while keeping the scrim full-window.
- */
-@Composable
-fun AccessibleModalOverlayHost(
-    paneTitle: String,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    canDismiss: Boolean = true,
-    scrimColor: Color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
-    contentAlignment: Alignment = Alignment.Center,
-    overlayTestTag: String? = null,
-    scrimTestTag: String? = null,
-    headerFocusRequester: FocusRequester = remember { FocusRequester() },
-    restoreFocusRequester: FocusRequester? = null,
-    focusKey: Any? = Unit,
-    playTransitionSound: Boolean = true,
-    softKeyLeft: SoftKeyAction? = null,
-    softKeyCenter: SoftKeyAction? = null,
-    softKeyRight: SoftKeyAction? = null,
-    content: @Composable BoxScope.(headerFocusRequester: FocusRequester, dismissOverlay: () -> Unit) -> Unit,
-) {
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val currentCanDismiss by rememberUpdatedState(canDismiss)
-    val transitionAudio = rememberModalTransitionAudioController(
-        playTransitionSound = playTransitionSound,
-        canDismiss = canDismiss,
-    )
-    val handleDismiss: () -> Unit = {
-        if (currentCanDismiss) {
-            transitionAudio.emitCloseOnce()
-            currentOnDismiss()
-        }
-    }
-    val softKeyRegistry = LocalSoftKeyRegistry.current
-    val defaultOverlayCloseLabel = stringResource(R.string.shell_soft_key_close)
-    val resolvedSoftKeyRight = softKeyRight ?: if (canDismiss) {
-        SoftKeyAction(
-            label = defaultOverlayCloseLabel,
-            sound = null,
-            onInvoke = handleDismiss,
-        )
-    } else {
-        null
-    }
-
-    val dpadCaptureCoordinator = remember { DpadCaptureCoordinator() }
-    val hostDensity = LocalDensity.current
-
-    Dialog(
-        onDismissRequest = {
-            if (currentCanDismiss) {
-                handleDismiss()
-            }
-        },
-        properties = DialogProperties(
-            dismissOnBackPress = canDismiss,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        RegisterSoftKeys(
-            left = softKeyLeft,
-            center = softKeyCenter,
-            right = resolvedSoftKeyRight,
-        )
-        SyncDialogWindowSystemBars()
-        CompositionLocalProvider(
-            LocalDensity provides hostDensity,
-            LocalDpadCaptureCoordinator provides dpadCaptureCoordinator,
-        ) {
-            ProvideModalTransitionAudioScope(transitionAudio) {
-                NonModalPanelFocusEffect(
-                    panelFocusRequester = headerFocusRequester,
-                    restoreFocusRequester = restoreFocusRequester,
-                    focusKey = focusKey,
-                )
-
-                val showModalSoftKeyBar = LocalKeypadMode.current.isKeypadActive && !rememberImeVisible()
-                Box(
-                    modifier = modifier
-                        .fillMaxSize()
-                        .imePadding()
-                        .then(if (overlayTestTag != null) Modifier.testTag(overlayTestTag) else Modifier)
-                        .accessibleOverlayPane(paneTitle)
-                        .onPreviewKeyEvent { keyEvent ->
-                            if (softKeyRegistry?.dispatchComposeKeyEvent(keyEvent) == true) {
-                                true
-                            } else if (isDpadCaptureExitKey(keyEvent.key, keyEvent.type) &&
-                                dpadCaptureCoordinator.tryExitActiveCapture()
-                            ) {
-                                true
-                            } else if (shouldDismissOverlayOnKeyEvent(keyEvent.key, keyEvent.type, currentCanDismiss)) {
-                                handleDismiss()
-                                true
-                            } else {
-                                false
-                            }
-                        },
-                    contentAlignment = contentAlignment,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(scrimColor)
-                            .pointerInput(Unit) {
-                                detectTapGestures {
-                                    if (currentCanDismiss) {
-                                        handleDismiss()
-                                    }
-                                }
-                            }
-                            .then(if (scrimTestTag != null) Modifier.testTag(scrimTestTag) else Modifier),
-                    )
-
-                    if (showModalSoftKeyBar) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentAlignment = contentAlignment,
-                            ) {
-                                HingeSafeModalFrame(
-                                    paneContentAlignment = contentAlignment,
-                                    fillWindowWhenUnconstrained = true,
-                                ) { _ ->
-                                    content(headerFocusRequester, handleDismiss)
-                                }
-                            }
-                            ModalSoftKeyBar(applySystemBarPadding = true)
-                        }
-                    } else {
-                        HingeSafeModalFrame(
-                            paneContentAlignment = contentAlignment,
-                            fillWindowWhenUnconstrained = true,
-                        ) { _ ->
-                            content(headerFocusRequester, handleDismiss)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
  * Per-field reference-counted focus handle backing [Modifier.worldTextInputFocus].
  *
  * Ensures [WorldInputController.textInputFocused] remains `true` while any tracked text field is
@@ -2149,107 +2175,35 @@ fun AccessibleModalOverlayHost(
 internal class WorldTextInputFocusHandle(
     private val worldInput: WorldInputController,
 ) {
-    private var focused: Boolean = false
+    private var lease: WorldInputController.TextInputFocusLease? = null
 
     fun onFocusChanged(isFocused: Boolean) {
-        if (isFocused == focused) return
-        focused = isFocused
         if (isFocused) {
-            acquire(worldInput)
+            if (lease == null) {
+                lease = worldInput.acquireTextInputFocus()
+            }
         } else {
-            release(worldInput)
+            lease?.release()
+            lease = null
         }
     }
 
     fun onDispose() {
-        if (!focused) return
-        focused = false
-        release(worldInput)
+        lease?.release()
+        lease = null
     }
 
     companion object {
-        private val lock = Any()
-        private val activeCounts = WeakHashMap<WorldInputController, Int>()
-
-        internal fun activeFocusCount(worldInput: WorldInputController): Int = synchronized(lock) { activeCounts[worldInput] ?: 0 }
-
-        private fun acquire(worldInput: WorldInputController) {
-            synchronized(lock) {
-                val next = (activeCounts[worldInput] ?: 0) + 1
-                activeCounts[worldInput] = next
-                worldInput.textInputFocused = true
-            }
-        }
-
-        private fun release(worldInput: WorldInputController) {
-            synchronized(lock) {
-                val next = ((activeCounts[worldInput] ?: 0) - 1).coerceAtLeast(0)
-                if (next == 0) {
-                    activeCounts.remove(worldInput)
-                    worldInput.textInputFocused = false
-                } else {
-                    activeCounts[worldInput] = next
-                    worldInput.textInputFocused = true
-                }
-            }
-        }
+        internal fun activeFocusCount(worldInput: WorldInputController): Int = worldInput.activeTextInputFocusCount
     }
 }
 
 /**
- * Tracks focus on a Compose text input and updates [WorldInputController.textInputFocused] so
- * typing never triggers 3D movement keys (WASD / Space / E / C), while guaranteeing cleanup via
- * [Modifier.Node.onDetach] if the field leaves composition while focused and guarding multi-field
- * focus handoffs with a reference counter.
+ * CompositionLocal exposing the active [WorldInputController] so text inputs (such as
+ * `ThemedTextField` and raw `BasicTextField` inputs) automatically guard hardware soft keys
+ * and 3D movement hotkeys while focused without threading `host.worldInput` manually.
  */
-fun Modifier.worldTextInputFocus(worldInput: WorldInputController): Modifier = this then WorldTextInputFocusElement(worldInput = worldInput)
-
-private data class WorldTextInputFocusElement(
-    val worldInput: WorldInputController,
-) : ModifierNodeElement<WorldTextInputFocusNode>() {
-
-    override fun create(): WorldTextInputFocusNode = WorldTextInputFocusNode(worldInput = worldInput)
-
-    override fun update(node: WorldTextInputFocusNode) {
-        node.update(worldInput = worldInput)
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "worldTextInputFocus"
-        properties["worldInput"] = worldInput
-    }
-}
-
-private class WorldTextInputFocusNode(
-    private var worldInput: WorldInputController,
-) : Modifier.Node(),
-    FocusEventModifierNode {
-
-    private var handle: WorldTextInputFocusHandle = WorldTextInputFocusHandle(worldInput)
-    private var lastFocused: Boolean = false
-
-    fun update(worldInput: WorldInputController) {
-        if (this.worldInput !== worldInput) {
-            val wasFocused = lastFocused
-            handle.onDispose()
-            this.worldInput = worldInput
-            handle = WorldTextInputFocusHandle(worldInput)
-            if (wasFocused && isAttached) {
-                handle.onFocusChanged(true)
-            }
-        }
-    }
-
-    override fun onFocusEvent(focusState: FocusState) {
-        lastFocused = focusState.isFocused
-        handle.onFocusChanged(focusState.isFocused)
-    }
-
-    override fun onDetach() {
-        lastFocused = false
-        handle.onDispose()
-    }
-}
+val LocalWorldInputController = staticCompositionLocalOf<WorldInputController?> { null }
 
 /**
  * Shared accessible >= 48.dp master audio mute toggle (`Role.Switch`, `"Mute world audio"`,
@@ -2265,6 +2219,8 @@ fun MasterAudioMuteButton(
     minSize: Dp = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
 ) {
     val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
+    val layout = LocalLinkpointLayout.current
     val view = LocalView.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val performUiAudio = rememberUiAudioPerformer()
@@ -2279,8 +2235,22 @@ fun MasterAudioMuteButton(
         error = cs.error,
         outlineVariant = cs.outlineVariant,
         tonalFloating = tonalFloating,
+        overlaySurfaceAlpha = look.hudOverlaySurfaceAlpha,
     )
-    val shape = LocalLinkpointLook.current.buttonShape
+    val interactionSource = remember { MutableInteractionSource() }
+    val isRetroBevel = look.usesRetroBevelChrome()
+    val isSkeuomorphBevel = look.usesSkeuomorphTactileBevel()
+    val bevelPolarity = rememberRetroBevelPolarity(
+        look = look,
+        interactionSource = interactionSource,
+        selectedOrChecked = muted,
+    )
+    val isSkeuomorphPressed = if (isSkeuomorphBevel) {
+        interactionSource.collectIsPressedAsState().value
+    } else {
+        false
+    }
+    val shape = look.buttonShape
     val masterAudioMuteLabel = stringResource(R.string.shell_master_audio_mute_label)
     val masterAudioMutedLabel = stringResource(R.string.shell_master_audio_mute_state_muted)
     val masterAudioUnmutedLabel = stringResource(R.string.shell_master_audio_mute_state_unmuted)
@@ -2295,9 +2265,33 @@ fun MasterAudioMuteButton(
                 .minimumInteractiveComponentSize()
                 .clip(shape)
                 .background(colors.containerColor, shape)
-                .themedBorder(border = LocalLinkpointLook.current.borderStroke(colors.borderColor), shape = shape)
+                .then(
+                    when {
+                        isRetroBevel -> Modifier.retroBevelChrome(
+                            look = look,
+                            polarity = bevelPolarity,
+                        )
+
+                        isSkeuomorphBevel -> Modifier.roundedTactileBevel(
+                            cornerRadius = layout.cornerSmall.coerceAtLeast(8.dp),
+                            raised = !(muted || isSkeuomorphPressed),
+                            drawRim = true,
+                            rimColor = colors.borderColor,
+                        )
+
+                        else -> resolveMasterAudioMuteButtonBorder(look, colors.borderColor)?.let { border ->
+                            Modifier.themedBorder(
+                                border = border,
+                                shape = shape,
+                            )
+                        } ?: Modifier
+                    },
+                )
+                // ui-audio-primitive: AccessibleSwitchRow wraps toggleable with UI audio
                 .toggleable(
                     value = muted,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
                     role = Role.Switch,
                     onValueChange = { nextMuted ->
                         LinkpointHaptics.performToggle(view, !nextMuted, hapticsEnabled)
@@ -2349,14 +2343,27 @@ fun ThemedSwitchRow(
     val performUiAudio = rememberUiAudioPerformer()
     val rowShape = look.tileShape
     val rowVerticalPadding = look.densityTokens.rowVerticalPadding
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val stateTokens = rememberThemedControlStateTokens()
     CompositionLocalProvider(LocalFocusRingShape provides rowShape) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT)
                 .clip(rowShape)
+                .themedInteractiveState(
+                    interactionSource = interactionSource,
+                    enabled = enabled,
+                    shape = rowShape,
+                    stateTokens = stateTokens,
+                )
+                // ui-audio-primitive: AccessibleCheckboxRow wraps toggleable with UI audio
                 .toggleable(
                     value = checked,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
                     enabled = enabled,
                     role = Role.Switch,
                     onValueChange = { next ->
@@ -2378,7 +2385,7 @@ fun ThemedSwitchRow(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
+                        color = if (enabled) cs.onSurface else stateTokens.listRowDisabledTitleColor,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     titleAccessory?.invoke()
@@ -2387,13 +2394,15 @@ fun ThemedSwitchRow(
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
+                        color = if (enabled) cs.onSurfaceVariant else stateTokens.disabledSupportingTextColor,
                     )
                 }
             }
             SkinSwitchIndicator(
                 checked = checked,
                 enabled = enabled,
+                hovered = isHovered,
+                pressed = isPressed,
             )
         }
     }
@@ -2420,14 +2429,27 @@ fun ThemedCheckboxRow(
     val performUiAudio = rememberUiAudioPerformer()
     val rowShape = look.tileShape
     val rowVerticalPadding = look.densityTokens.rowVerticalPadding
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val stateTokens = rememberThemedControlStateTokens()
     CompositionLocalProvider(LocalFocusRingShape provides rowShape) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT)
                 .clip(rowShape)
+                .themedInteractiveState(
+                    interactionSource = interactionSource,
+                    enabled = enabled,
+                    shape = rowShape,
+                    stateTokens = stateTokens,
+                )
+                // ui-audio-primitive: AccessibleSwitchControl wraps toggleable with UI audio
                 .toggleable(
                     value = checked,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
                     enabled = enabled,
                     role = Role.Checkbox,
                     onValueChange = { next ->
@@ -2442,19 +2464,21 @@ fun ThemedCheckboxRow(
             SkinCheckboxIndicator(
                 checked = checked,
                 enabled = enabled,
+                hovered = isHovered,
+                pressed = isPressed,
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(LocalLinkpointDensity.current.listSpacing))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
+                    color = if (enabled) cs.onSurface else stateTokens.listRowDisabledTitleColor,
                 )
                 if (!summary.isNullOrBlank()) {
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
+                        color = if (enabled) cs.onSurfaceVariant else stateTokens.disabledSupportingTextColor,
                     )
                 }
             }
@@ -2484,14 +2508,27 @@ fun ThemedRadioRow(
     val performUiAudio = rememberUiAudioPerformer()
     val rowShape = look.tileShape
     val rowVerticalPadding = look.densityTokens.rowVerticalPadding
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val stateTokens = rememberThemedControlStateTokens()
     CompositionLocalProvider(LocalFocusRingShape provides rowShape) {
         Row(
             modifier = modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT)
                 .clip(rowShape)
+                .themedInteractiveState(
+                    interactionSource = interactionSource,
+                    enabled = enabled,
+                    shape = rowShape,
+                    stateTokens = stateTokens,
+                )
+                // ui-audio-primitive: AccessibleRadioRow wraps selectable with UI audio
                 .selectable(
                     selected = selected,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
                     enabled = enabled,
                     role = Role.RadioButton,
                     onClick = {
@@ -2502,13 +2539,15 @@ fun ThemedRadioRow(
                         onClick()
                     },
                 )
-                .padding(horizontal = 6.dp, vertical = rowVerticalPadding),
+                .padding(horizontal = LocalLinkpointDensity.current.compactSpacing, vertical = rowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             SkinRadioIndicator(
                 selected = selected,
                 enabled = enabled,
+                hovered = isHovered,
+                pressed = isPressed,
             )
             leadingPreview?.invoke()
             Column(modifier = Modifier.weight(1f)) {
@@ -2521,7 +2560,7 @@ fun ThemedRadioRow(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (enabled) cs.onSurface else cs.onSurfaceVariant,
+                        color = if (enabled) cs.onSurface else stateTokens.listRowDisabledTitleColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -2532,7 +2571,7 @@ fun ThemedRadioRow(
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
+                        color = if (enabled) cs.onSurfaceVariant else stateTokens.disabledSupportingTextColor,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -2553,6 +2592,7 @@ data class OverflowMenuAction(
     val enabled: Boolean = true,
     val destructive: Boolean = false,
     val testTag: String? = null,
+    val playInteractionSound: Boolean = true,
 )
 
 /**
@@ -2571,6 +2611,7 @@ fun ThemedOverflowActionMenu(
     menuTestTag: String? = null,
     playInteractionSound: Boolean = true,
     triggerMinSize: Dp = 48.dp,
+    stateDescription: String? = null,
 ) {
     if (actions.isEmpty()) return
     val cs = MaterialTheme.colorScheme
@@ -2580,6 +2621,7 @@ fun ThemedOverflowActionMenu(
         ThemedIconButton(
             onClick = { expanded = true },
             minSize = triggerMinSize,
+            stateDescription = stateDescription,
             modifier = Modifier
                 .defaultMinSize(minWidth = triggerMinSize, minHeight = triggerMinSize)
                 .minimumInteractiveComponentSize()
@@ -2597,15 +2639,28 @@ fun ThemedOverflowActionMenu(
             onDismissRequest = { expanded = false },
             modifier = if (menuTestTag != null) Modifier.testTag(menuTestTag) else Modifier,
         ) {
+            val stateTokens = rememberThemedControlStateTokens()
             for (action in actions) {
                 val fg = when {
-                    !action.enabled -> cs.onSurface.copy(alpha = 0.38f)
+                    !action.enabled -> if (action.destructive) {
+                        stateTokens.destructiveDisabledContentColor
+                    } else {
+                        stateTokens.dropdownDisabledContentColor
+                    }
+
                     action.destructive -> cs.error
+
                     else -> cs.onSurface
                 }
                 val iconFg = when {
-                    !action.enabled -> cs.onSurface.copy(alpha = 0.38f)
+                    !action.enabled -> if (action.destructive) {
+                        stateTokens.destructiveDisabledContentColor
+                    } else {
+                        stateTokens.dropdownDisabledContentColor
+                    }
+
                     action.destructive -> cs.error
+
                     else -> cs.onSurfaceVariant
                 }
                 ThemedDropdownMenuItem(
@@ -2632,7 +2687,7 @@ fun ThemedOverflowActionMenu(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .then(if (action.testTag != null) Modifier.testTag(action.testTag) else Modifier),
-                    playInteractionSound = playInteractionSound,
+                    playInteractionSound = playInteractionSound && action.playInteractionSound,
                 )
             }
         }
@@ -2749,114 +2804,6 @@ fun ThemedSelectionActionBar(
 }
 
 /**
- * Shared theme-aware inline status banner applying [Modifier.linkpointAssertiveAlert]
- * (`LiveRegionMode.Assertive`, default when [tone] is [StatusBadgeTone.ERROR]) or
- * [Modifier.linkpointPoliteStatus] (`LiveRegionMode.Polite`, default for non-error tones) per
- * WCAG 2.2 SC 4.1.3 & SC 3.3.1 (Techniques ARIA19 & ARIA22), with optional [trailingAction]
- * (for inline refresh buttons) and [bottomAction] (for full-width retry or override buttons) slots.
- */
-@Composable
-fun ThemedInlineStatusBanner(
-    message: String,
-    modifier: Modifier = Modifier,
-    tone: StatusBadgeTone = StatusBadgeTone.ERROR,
-    icon: ImageVector? = Icons.Filled.ErrorOutline,
-    textStyle: TextStyle = MaterialTheme.typography.bodySmall,
-    liveRegionMode: LiveRegionMode = if (tone == StatusBadgeTone.ERROR) {
-        LiveRegionMode.Assertive
-    } else {
-        LiveRegionMode.Polite
-    },
-    trailingAction: (@Composable () -> Unit)? = null,
-    bottomAction: (@Composable () -> Unit)? = null,
-) {
-    val cs = MaterialTheme.colorScheme
-    val lp = LocalLinkpoint.current
-    val look = LocalLinkpointLook.current
-    val (containerColor, borderColor, contentColor) = when (tone) {
-        StatusBadgeTone.ERROR -> Triple(
-            cs.subtleContainerTint(ContainerTone.ERROR),
-            cs.error.copy(alpha = 0.6f),
-            cs.error,
-        )
-
-        StatusBadgeTone.WARNING -> Triple(
-            cs.surfaceContainerLow,
-            lp.warn.copy(alpha = 0.7f),
-            cs.onSurface,
-        )
-
-        StatusBadgeTone.POSITIVE -> Triple(
-            cs.surfaceContainerLow,
-            lp.ok.copy(alpha = 0.7f),
-            cs.onSurface,
-        )
-
-        StatusBadgeTone.PRIMARY -> Triple(
-            cs.subtleContainerTint(ContainerTone.PRIMARY),
-            cs.primary.copy(alpha = 0.5f),
-            cs.primary,
-        )
-
-        StatusBadgeTone.NEUTRAL -> Triple(
-            cs.surfaceContainerLow,
-            cs.outlineVariant.copy(alpha = 0.7f),
-            cs.onSurfaceVariant,
-        )
-    }
-    val iconTint = when (tone) {
-        StatusBadgeTone.WARNING -> lp.warn
-        StatusBadgeTone.POSITIVE -> lp.ok
-        else -> contentColor
-    }
-    val verticalPad = if (trailingAction != null && bottomAction == null) 6.dp else 10.dp
-    val liveRegionModifier = when (liveRegionMode) {
-        LiveRegionMode.Assertive -> Modifier.linkpointAssertiveAlert(mergeDescendants = true)
-        else -> Modifier.linkpointPoliteStatus(mergeDescendants = true)
-    }
-
-    ThemedSurface(
-        role = ThemedSurfaceRole.TILE,
-        shape = look.tileShape,
-        containerColor = containerColor,
-        borderColor = borderColor,
-        modifier = modifier
-            .fillMaxWidth()
-            .then(liveRegionModifier),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = verticalPad),
-            verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-            ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    text = message,
-                    style = textStyle,
-                    color = contentColor,
-                    modifier = Modifier.weight(1f),
-                )
-                trailingAction?.invoke()
-            }
-            bottomAction?.invoke()
-        }
-    }
-}
-
-/**
  * Compact theme-aware inline status text applying [Modifier.linkpointPoliteStatus]
  * (`LiveRegionMode.Polite`, default) or [Modifier.linkpointAssertiveAlert]
  * (`LiveRegionMode.Assertive`) per WCAG 2.2 SC 4.1.3 (Techniques ARIA22 & ARIA19) and
@@ -2902,6 +2849,7 @@ fun ThemedDropdownSelector(
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    showLabel: Boolean = false,
     expandedStateLabel: String = stringResource(R.string.a11y_state_expanded),
     collapsedStateLabel: String = stringResource(R.string.a11y_state_collapsed),
     menuContent: @Composable ColumnScope.() -> Unit,
@@ -2909,15 +2857,21 @@ fun ThemedDropdownSelector(
     val cs = MaterialTheme.colorScheme
     val look = LocalLinkpointLook.current
     val resolvedShape = look.inputShape
+    val tonalExpanded = expanded && look.look.card == CardStyle.TONAL && !look.highContrast
+    val containerColor = if (tonalExpanded) cs.secondaryContainer else look.inputContainer
+    val primaryTextColor = when {
+        !enabled -> cs.onSurfaceVariant
+        tonalExpanded -> cs.onSecondaryContainer
+        else -> look.inputTextColor
+    }
+    val secondaryTextColor = if (tonalExpanded) cs.onSecondaryContainer else cs.onSurfaceVariant
     Box(modifier = Modifier.fillMaxWidth()) {
         ThemedClickableSurface(
             onClick = { onExpandedChange(!expanded) },
             enabled = enabled,
             shape = resolvedShape,
-            color = look.inputContainer,
-            border = look.borderStroke(
-                if (expanded) look.inputFocusedBorder else look.inputUnfocusedBorder,
-            ),
+            color = containerColor,
+            border = resolveThemedDropdownSelectorBorder(look = look, expanded = expanded),
             modifier = modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT)
@@ -2935,22 +2889,39 @@ fun ThemedDropdownSelector(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = LocalLinkpointDensity.current.menuItemHorizontalPadding, vertical = LocalLinkpointDensity.current.cardPadding),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = selectedValue,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (enabled) look.inputTextColor else cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                if (showLabel && label.isNotBlank()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryTextColor,
+                        )
+                        Text(
+                            text = selectedValue,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = primaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = selectedValue,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = primaryTextColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Icon(
-                    imageVector = Icons.Filled.ArrowDropDown,
+                    imageVector = LinkpointIcons.Nav.ArrowDropDown,
                     contentDescription = null,
-                    tint = cs.onSurfaceVariant,
+                    tint = secondaryTextColor,
                 )
             }
         }
@@ -2992,6 +2963,12 @@ fun ThemedExpandableRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT)
+            .themedEnabledState(enabled)
+            .themedInteractiveState(
+                interactionSource = resolvedInteractionSource,
+                enabled = enabled,
+                shape = rowShape,
+            )
             .linkpointFocusRingIndicator(resolvedInteractionSource, shape = rowShape)
             .semantics(mergeDescendants = true) {
                 if (!contentDescription.isNullOrBlank()) {
@@ -3018,6 +2995,58 @@ fun ThemedExpandableRow(
         horizontalArrangement = horizontalArrangement,
         verticalAlignment = verticalAlignment,
         content = content,
+    )
+}
+
+/**
+ * Unlabeled, look-adapted slider wrapping [SkinSlider] with centralized [SliderHapticTracker],
+ * [HapticEffect.SLIDER_STEP], and [UiInteractionSound.SLIDER_DETENT] detent feedback.
+ *
+ * Use this for inline bars, scrubbers, and custom-labeled rows where [ThemedLabeledSlider]'s
+ * built-in header chrome is provided by the surrounding layout.
+ */
+@Composable
+fun ThemedSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    playInteractionSound: Boolean = true,
+    playHapticFeedback: Boolean = true,
+) {
+    val performHaptic = rememberHapticPerformer()
+    val performUiAudio = rememberUiAudioPerformer()
+    val hapticTracker = remember(valueRange, steps) {
+        SliderHapticTracker(initialValue = value, valueRange = valueRange, steps = steps)
+    }
+    SideEffect {
+        hapticTracker.sync(value, valueRange, steps)
+    }
+    // ui-audio-primitive: AccessibleSlider wraps SkinSlider with detent UI audio
+    SkinSlider(
+        value = value,
+        onValueChange = { next ->
+            if (!enabled) return@SkinSlider
+            if (hapticTracker.onUserValueChange(next, valueRange, steps)) {
+                if (playHapticFeedback) {
+                    performHaptic(HapticEffect.SLIDER_STEP)
+                }
+                if (playInteractionSound) {
+                    performUiAudio(UiInteractionSound.SLIDER_DETENT)
+                }
+            }
+            onValueChange(next)
+        },
+        modifier = modifier,
+        valueRange = valueRange,
+        steps = steps,
+        enabled = enabled,
+        onValueChangeFinished = onValueChangeFinished,
+        interactionSource = interactionSource,
     )
 }
 
@@ -3118,7 +3147,7 @@ fun ThemedLabeledSlider(
                         )
                         titleAccessory?.invoke()
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                     if (useValuePill) {
                         val pillCd = stringResource(R.string.shell_slider_value_pill_cd, label, formattedValue)
                         val resetActionLabel = stringResource(R.string.shell_slider_reset_default_action, label)
@@ -3135,13 +3164,13 @@ fun ThemedLabeledSlider(
                                     minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
                                 )
                                 .then(pillTagModifier)
+                                // ui-audio-primitive: AccessibleHoldButton wraps combinedClickable with UI audio
                                 .combinedClickable(
                                     enabled = enabled,
                                     role = Role.Button,
                                     onClick = {
                                         if (allowDirectInput) {
                                             performHaptic(HapticEffect.CHIP_TAP)
-                                            performUiAudio(UiInteractionSound.BUTTON_TAP)
                                             showNumericDialog = true
                                         }
                                     },
@@ -3158,7 +3187,12 @@ fun ThemedLabeledSlider(
                                     stateDescription = formattedValue
                                     if (defaultValue != null && enabled) {
                                         customActions = listOf(
-                                            CustomAccessibilityAction(resetActionLabel) {
+                                            // applyDiscreteValue already emits BUTTON_TAP
+                                            audioCustomAccessibilityAction(
+                                                label = resetActionLabel,
+                                                performUiAudio = performUiAudio,
+                                                sound = null,
+                                            ) {
                                                 applyDiscreteValue(defaultValue, HapticEffect.CONFIRM)
                                                 true
                                             },
@@ -3176,7 +3210,7 @@ fun ThemedLabeledSlider(
                                     text = formattedValue,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = if (enabled) cs.primary else cs.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = LocalLinkpointDensity.current.microSpacing),
                                 )
                             }
                         }
@@ -3236,20 +3270,60 @@ fun ThemedLabeledSlider(
 
     var editing by remember { mutableStateOf(false) }
     var draftText by remember { mutableStateOf("") }
-    var hadFocus by remember(editing) { mutableStateOf(false) }
+    var hadFocus by remember { mutableStateOf(false) }
+    var explicitDismissPending by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    val valueChipFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val inputModeManager = LocalInputModeManager.current
 
     LaunchedEffect(editing) {
         if (editing) {
             focusRequester.requestFocus()
+        } else if (explicitDismissPending) {
+            // Removing the focused field from composition can transfer focus to
+            // another text field (e.g. the studio search field), which would keep
+            // worldInput.textInputFocused stuck true after explicit dismissal.
+            // In non-touch keyboard mode return focus to the (non-text) value chip;
+            // in touch mode clear focus directly because the clickable chip Box
+            // rejects touch-mode requestFocus() without throwing.
+            explicitDismissPending = false
+            hadFocus = false
+            if (enabled && inputModeManager.inputMode != InputMode.Touch) {
+                val chipFocused = runCatching { valueChipFocusRequester.requestFocus() }.isSuccess
+                if (!chipFocused) {
+                    focusManager.clearFocus(force = true)
+                }
+            } else {
+                focusManager.clearFocus(force = true)
+            }
+        } else {
+            hadFocus = false
         }
     }
 
-    fun commitNumericDraft() {
+    fun dismissEditingExplicitly() {
+        if (!editing) return
+        explicitDismissPending = true
+        editing = false
+        focusManager.clearFocus(force = true)
+    }
+
+    fun commitNumericDraft(explicitDismiss: Boolean) {
         if (!editing) return
         val config = numericInputConfig ?: return
         val parsed = AccessibleControlsDefaults.parseSliderNumericInput(draftText, config.mode)
-        editing = false
+        // Close the editor before clearing focus so the resulting blur cannot
+        // re-enter commitNumericDraft through onFocusChanged.
+        if (explicitDismiss) {
+            explicitDismissPending = true
+            editing = false
+            focusManager.clearFocus(force = true)
+        } else {
+            explicitDismissPending = false
+            editing = false
+            hadFocus = false
+        }
         if (parsed != null) {
             config.onNumericCommit(parsed)
         }
@@ -3257,7 +3331,9 @@ fun ThemedLabeledSlider(
 
     fun resetToDefault() {
         val target = defaultValue ?: return
-        editing = false
+        if (editing) {
+            dismissEditingExplicitly()
+        }
         val clamped = target.coerceIn(valueRange.start, valueRange.endInclusive)
         val config = numericInputConfig
         if (config != null) {
@@ -3319,7 +3395,7 @@ fun ThemedLabeledSlider(
                 performHaptic = performHaptic,
                 performUiAudio = performUiAudio,
                 onApplyDiscreteValue = ::applyDiscreteValue,
-                onUserAdjustStart = { if (editing) editing = false },
+                onUserAdjustStart = { if (editing) dismissEditingExplicitly() },
             )
         }
 
@@ -3344,15 +3420,18 @@ fun ThemedLabeledSlider(
                         },
                     )
                     .onFocusChanged { focusState ->
-                        if (focusState.isFocused) {
+                        // hasFocus (not isFocused): this modifier sits outside ThemedTextField,
+                        // whose inner BasicTextField descendant holds the actual focus target.
+                        if (focusState.hasFocus) {
                             hadFocus = true
-                        } else if (hadFocus) {
-                            commitNumericDraft()
+                        } else if (hadFocus && editing) {
+                            commitNumericDraft(explicitDismiss = false)
                         }
                     }
+                    // ui-audio-quiet: Escape cancels inline numeric slider draft and restores focus
                     .onPreviewKeyEvent { keyEvent ->
                         if (shouldDismissOverlayOnKeyEvent(keyEvent.key, keyEvent.type, canDismiss = true)) {
-                            editing = false
+                            dismissEditingExplicitly()
                             true
                         } else {
                             false
@@ -3377,7 +3456,7 @@ fun ThemedLabeledSlider(
                         imeAction = ImeAction.Done,
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = { commitNumericDraft() },
+                        onDone = { commitNumericDraft(explicitDismiss = true) },
                     ),
                     modifier = baseFieldModifier,
                 )
@@ -3391,28 +3470,49 @@ fun ThemedLabeledSlider(
                     valueChipTestTag = valueChipTestTag,
                     onEdit = {
                         draftText = AccessibleControlsDefaults.formatSliderNumericInput(value, numericInputConfig.mode)
+                        hadFocus = false
+                        explicitDismissPending = false
                         editing = true
                     },
                     onResetToDefault = ::resetToDefault,
+                    modifier = Modifier.focusRequester(valueChipFocusRequester),
                 )
             }
         }
 
         if (onResetToBaseline != null) {
-            val resetButtonShape = LocalLinkpointLook.current.buttonShape
+            val look = LocalLinkpointLook.current
+            val resetButtonShape = look.buttonShape
+            val resetButtonContainerColor = resolveSliderControlContainerColor(
+                look = look,
+                colorScheme = cs,
+            )
+            val resetButtonBorder = resolveSliderResetButtonBorder(
+                look = look,
+                outlineColor = cs.outlineVariant,
+            )
+            val stateTokens = rememberThemedControlStateTokens()
             ThemedEntityIconButton(
-                icon = Icons.Filled.RestartAlt,
+                icon = LinkpointIcons.Action.Restart,
                 actionLabel = stringResource(R.string.settings_outfits_appearance_reset_slider_action),
                 entityName = label,
                 onClick = {
-                    editing = false
+                    if (editing) {
+                        dismissEditingExplicitly()
+                    }
                     onResetToBaseline()
                 },
                 enabled = enabled,
-                tint = if (enabled) cs.onSurfaceVariant else cs.onSurfaceVariant.copy(alpha = 0.38f),
+                tint = if (enabled) cs.onSurfaceVariant else stateTokens.iconButtonDisabledContentColor,
                 modifier = Modifier
-                    .themedBorder(border = LocalLinkpointLook.current.borderStroke(cs.outlineVariant), shape = resetButtonShape)
-                    .background(cs.surfaceContainerHigh, resetButtonShape)
+                    .let { base ->
+                        if (resetButtonBorder != null) {
+                            base.themedBorder(border = resetButtonBorder, shape = resetButtonShape)
+                        } else {
+                            base
+                        }
+                    }
+                    .background(resetButtonContainerColor, resetButtonShape)
                     .then(resetButtonTestTag?.let { Modifier.testTag(it) } ?: Modifier),
             )
         } else if (numericInputConfig != null) {
@@ -3442,6 +3542,7 @@ private fun SteppedSkinSlider(
     onUserAdjustStart: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val stateTokens = rememberThemedControlStateTokens()
     val handleSliderValueChange: (Float) -> Unit = { next ->
         onUserAdjustStart?.invoke()
         if (hapticTracker.onUserValueChange(next, valueRange, steps)) {
@@ -3484,6 +3585,7 @@ private fun SteppedSkinSlider(
                         onApplyDiscreteValue(next, HapticEffect.SLIDER_STEP)
                     },
                     enabled = canDecrease,
+                    playInteractionSound = false,
                     modifier = Modifier
                         .defaultMinSize(
                             minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
@@ -3494,11 +3596,12 @@ private fun SteppedSkinSlider(
                     Icon(
                         imageVector = LinkpointIcons.Action.Decrease,
                         contentDescription = decCd,
-                        tint = if (canDecrease) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f),
+                        tint = if (canDecrease) cs.onSurface else stateTokens.iconButtonDisabledContentColor,
                         modifier = Modifier.size(20.dp),
                     )
                 }
             }
+            // ui-audio-primitive: AccessibleLabeledSlider wraps SkinSlider with detent UI audio
             SkinSlider(
                 value = value,
                 onValueChange = handleSliderValueChange,
@@ -3528,6 +3631,7 @@ private fun SteppedSkinSlider(
                         onApplyDiscreteValue(next, HapticEffect.SLIDER_STEP)
                     },
                     enabled = canIncrease,
+                    playInteractionSound = false,
                     modifier = Modifier
                         .defaultMinSize(
                             minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
@@ -3538,13 +3642,14 @@ private fun SteppedSkinSlider(
                     Icon(
                         imageVector = LinkpointIcons.Action.Add,
                         contentDescription = incCd,
-                        tint = if (canIncrease) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f),
+                        tint = if (canIncrease) cs.onSurface else stateTokens.iconButtonDisabledContentColor,
                         modifier = Modifier.size(20.dp),
                     )
                 }
             }
         }
     } else {
+        // ui-audio-primitive: AccessibleCompactSlider wraps SkinSlider with detent UI audio
         SkinSlider(
             value = value,
             onValueChange = handleSliderValueChange,
@@ -3577,6 +3682,75 @@ internal fun stepPrecisionSliderValue(
     return scaled.coerceIn(valueRange.start, valueRange.endInclusive)
 }
 
+internal fun resolveMasterAudioMuteButtonBorder(
+    look: ResolvedLook,
+    borderColor: Color,
+): BorderStroke? = if (look.look.card == CardStyle.TONAL && !look.highContrast) {
+    null
+} else {
+    look.borderStroke(borderColor)
+}
+
+internal fun resolveThemedDropdownSelectorBorder(
+    look: ResolvedLook,
+    expanded: Boolean,
+): BorderStroke? = if (look.look.card == CardStyle.TONAL && !look.highContrast) {
+    null
+} else {
+    look.borderStroke(if (expanded) look.inputFocusedBorder else look.inputUnfocusedBorder)
+}
+
+internal fun resolveLinkpointInlineTextFieldContainerColor(
+    look: ResolvedLook,
+    colorScheme: ColorScheme,
+    explicitContainerColor: Color? = null,
+): Color = explicitContainerColor ?: if (look.look.card == CardStyle.TONAL) {
+    look.inputContainer
+} else {
+    colorScheme.surfaceContainerLow
+}
+
+internal fun resolveLinkpointInlineTextFieldBorder(
+    look: ResolvedLook,
+    outlineColor: Color,
+    explicitBorder: BorderStroke? = null,
+): BorderStroke? = explicitBorder ?: if (look.look.card == CardStyle.TONAL && !look.highContrast) {
+    null
+} else {
+    look.borderStroke(outlineColor)
+}
+
+internal fun resolveSliderControlContainerColor(
+    look: ResolvedLook,
+    colorScheme: ColorScheme,
+): Color = if (look.look.card == CardStyle.TONAL) {
+    look.inputContainer
+} else {
+    colorScheme.surfaceContainerHigh
+}
+
+internal fun resolveSliderNumericValueChipShape(
+    look: ResolvedLook,
+): Shape = look.chipShape
+
+internal fun resolveSliderResetButtonBorder(
+    look: ResolvedLook,
+    outlineColor: Color,
+): BorderStroke? = if (look.look.card == CardStyle.TONAL && !look.highContrast) {
+    null
+} else {
+    look.borderStroke(outlineColor)
+}
+
+internal fun resolveSliderNumericValueChipBorder(
+    look: ResolvedLook,
+    outlineColor: Color,
+): BorderStroke? = if (look.look.card == CardStyle.TONAL && !look.highContrast) {
+    null
+} else {
+    look.borderStroke(outlineColor)
+}
+
 @Composable
 private fun SliderNumericValueChip(
     label: String,
@@ -3587,20 +3761,29 @@ private fun SliderNumericValueChip(
     valueChipTestTag: String?,
     onEdit: () -> Unit,
     onResetToDefault: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
     val performUiAudio = rememberUiAudioPerformer()
     val editCd = stringResource(R.string.settings_outfits_appearance_edit_slider_value_cd, label)
-    val chipBorder = LocalLinkpointLook.current.borderStroke(cs.outlineVariant)
+    val chipShape = resolveSliderNumericValueChipShape(look)
+    val chipContainerColor = resolveSliderControlContainerColor(
+        look = look,
+        colorScheme = cs,
+    )
+    val chipBorder = resolveSliderNumericValueChipBorder(
+        look = look,
+        outlineColor = cs.outlineVariant,
+    )
     if (hasDefaultValue) {
         val resetActionLabel = stringResource(R.string.shell_slider_reset_default_action, label)
-        val chipShape = MaterialTheme.shapes.medium
         val chipInteractionSource = remember { MutableInteractionSource() }
-        val resolvedChipColors = resolveThemedClickableSurfaceColors(
+        val resolvedChipColors = rememberSliderNumericValueChipColors(
             enabled = enabled,
-            color = cs.surfaceContainerHigh,
-            contentColor = cs.onSurface,
+            colorScheme = cs,
             border = chipBorder,
+            containerColor = chipContainerColor,
         )
         ThemedSurface(
             role = ThemedSurfaceRole.BADGE,
@@ -3617,11 +3800,12 @@ private fun SliderNumericValueChip(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
+                modifier = modifier
                     .defaultMinSize(
                         minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
                         minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
                     )
+                    // ui-audio-primitive: AccessibleActionTile wraps combinedClickable with UI audio
                     .combinedClickable(
                         interactionSource = chipInteractionSource,
                         indication = LocalIndication.current,
@@ -3644,7 +3828,12 @@ private fun SliderNumericValueChip(
                         stateDescription = formattedValue
                         if (enabled) {
                             customActions = listOf(
-                                CustomAccessibilityAction(resetActionLabel) {
+                                // onResetToDefault already emits BUTTON_TAP
+                                audioCustomAccessibilityAction(
+                                    label = resetActionLabel,
+                                    performUiAudio = performUiAudio,
+                                    sound = null,
+                                ) {
                                     onResetToDefault()
                                     true
                                 },
@@ -3652,7 +3841,7 @@ private fun SliderNumericValueChip(
                         }
                     }
                     .then(valueChipTestTag?.let { Modifier.testTag(it) } ?: Modifier)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = LocalLinkpointDensity.current.microSpacing),
             ) {
                 Text(
                     text = chipDisplayText,
@@ -3671,10 +3860,10 @@ private fun SliderNumericValueChip(
                 }
             },
             enabled = enabled,
-            shape = MaterialTheme.shapes.medium,
-            color = cs.surfaceContainerHigh,
+            shape = chipShape,
+            color = chipContainerColor,
             border = chipBorder,
-            modifier = Modifier
+            modifier = modifier
                 .defaultMinSize(
                     minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
                     minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
@@ -3688,7 +3877,7 @@ private fun SliderNumericValueChip(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = LocalLinkpointDensity.current.microSpacing),
             ) {
                 Text(
                     text = chipDisplayText,
@@ -3775,6 +3964,7 @@ private fun SliderNumericEntryDialog(
                         }
                     }
                 },
+                playInteractionSound = false,
                 modifier = Modifier
                     .defaultMinSize(minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT)
                     .then(confirmTagModifier),
@@ -3921,12 +4111,14 @@ fun ThemedEntityActionButton(
     colors: ButtonColors? = null,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     fallbackEntity: String = "",
+    playInteractionSound: Boolean = true,
 ) {
     val spokenLabel = AccessibleControlsDefaults.formatEntityActionLabel(
         action = actionLabel,
         entity = entityName,
         fallbackEntity = fallbackEntity,
     )
+    var labelLayoutResult by remember(actionLabel) { mutableStateOf<TextLayoutResult?>(null) }
     val buttonModifier = modifier
         .defaultMinSize(
             minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
@@ -3934,6 +4126,12 @@ fun ThemedEntityActionButton(
         )
         .semantics(mergeDescendants = true) {
             contentDescription = spokenLabel
+            labelLayoutResult?.let { result ->
+                this[SemanticsActions.GetTextLayoutResult] = AccessibilityAction(null) { layouts ->
+                    layouts.add(result)
+                    true
+                }
+            }
         }
     val buttonContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         if (icon != null) {
@@ -3942,12 +4140,15 @@ fun ThemedEntityActionButton(
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(LocalLinkpointDensity.current.microSpacing))
         }
         Text(
             text = actionLabel,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { labelLayoutResult = it },
+            // The merged button semantics already carry the entity-scoped
+            // contentDescription; keep TalkBack from speaking the label twice.
             modifier = Modifier.clearAndSetSemantics {},
         )
     }
@@ -3964,6 +4165,7 @@ fun ThemedEntityActionButton(
         enabled = enabled,
         colors = colors,
         contentPadding = contentPadding,
+        playInteractionSound = playInteractionSound,
         content = buttonContent,
     )
 }
@@ -3995,7 +4197,6 @@ fun ThemedEntityFilterChip(
                 text = label,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clearAndSetSemantics {},
             )
         },
         modifier = modifier
@@ -4035,6 +4236,7 @@ fun ThemedStatusBadge(
 ) {
     val cs = MaterialTheme.colorScheme
     val lp = LocalLinkpoint.current
+    val look = LocalLinkpointLook.current
     val colors = AccessibleControlsDefaults.resolveStatusBadgeColors(
         tone = tone,
         surface = surface,
@@ -4047,6 +4249,7 @@ fun ThemedStatusBadge(
         warn = lp.warn,
         outlineVariant = cs.outlineVariant,
         blendFraction = blendFraction,
+        highContrast = look.highContrast,
     )
     ThemedSurface(
         modifier = modifier.semantics(
@@ -4061,7 +4264,7 @@ fun ThemedStatusBadge(
         borderColor = colors.borderColor,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.textButtonHorizontalPadding, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
         ) {
@@ -4135,273 +4338,5 @@ fun ThemedStatusCard(
         borderColor = if (borderStroke == null) colors.borderColor else null,
     ) {
         content(colors)
-    }
-}
-
-/**
- * Pure, JVM-testable accessibility and keyboard-hold helper for [ThemedHoldActionButton]
- * (WCAG 2.2 SC 2.1.1 Keyboard, SC 2.4.7 Focus Visible, SC 4.1.2 Name, Role, Value).
- */
-object HoldActionAccessibility {
-    val ACTIVATION_KEYS: Set<Key> = setOf(
-        Key.Enter,
-        Key.NumPadEnter,
-        Key.Spacebar,
-        Key.DirectionCenter,
-    )
-
-    fun isActivationKey(key: Key): Boolean = key in ACTIVATION_KEYS
-
-    /**
-     * Handles press-and-hold key events on a focused hold-action control.
-     * - Consumes `KeyDown` for activation keys, invoking [onHoldStart] on the initial press (ignoring repeats).
-     * - Consumes `KeyUp` for activation keys, invoking [onHoldEnd] when [active] is `true`.
-     * - Returns `false` for non-activation keys so focus navigation (Tab, arrows, Escape) works normally.
-     */
-    fun handleHoldKeyEvent(
-        key: Key,
-        type: KeyEventType,
-        active: Boolean,
-        onHoldStart: () -> Unit,
-        onHoldEnd: () -> Unit,
-    ): Boolean {
-        if (!isActivationKey(key)) return false
-        return when (type) {
-            KeyEventType.KeyDown -> {
-                if (!active) {
-                    onHoldStart()
-                }
-                true
-            }
-
-            KeyEventType.KeyUp -> {
-                if (active) {
-                    onHoldEnd()
-                }
-                true
-            }
-
-            else -> false
-        }
-    }
-
-    /**
-     * Releases any keyboard-held action immediately when the control loses focus so active states
-     * never stick across focus transfers or dialog openings.
-     */
-    fun handleFocusChanged(
-        isFocused: Boolean,
-        keyboardHeld: Boolean,
-        onRelease: () -> Unit,
-    ) {
-        if (!isFocused && keyboardHeld) {
-            onRelease()
-        }
-    }
-
-    /**
-     * Builds programmatic button semantics (`Role.Button`, `contentDescription`, `stateDescription`,
-     * and TalkBack/Switch `onClick` fallback) for [ThemedHoldActionButton].
-     */
-    fun buildHoldActionSemantics(
-        contentDescription: String,
-        stateDescription: String,
-        onAccessibleActivate: () -> Unit,
-        clickLabel: String = contentDescription,
-    ): SemanticsPropertyReceiver.() -> Unit = {
-        role = Role.Button
-        this.contentDescription = contentDescription
-        this.stateDescription = stateDescription
-        onClick(label = clickLabel) {
-            onAccessibleActivate()
-            true
-        }
-    }
-
-    /**
-     * Resolves a WCAG 2.2 AA (`>= 3.0:1`) contrast-verified focus indicator color against the
-     * surrounding [surface] (paired with a surface-colored separation halo per WCAG 2.2 G195).
-     */
-    fun resolveFocusIndicatorColor(
-        preferredFocusColor: Color,
-        surface: Color,
-    ): Color = ColorContrast.ensureMinContrast(
-        fg = preferredFocusColor.copy(alpha = 1f),
-        bg = surface.copy(alpha = 1f),
-        minRatio = ColorContrast.WCAG_AA_CHROME,
-    )
-}
-
-/**
- * Shared accessible press-and-hold action button supporting:
- * 1. Touch press-and-hold (`pointerInput` down -> up/cancel with guaranteed release).
- * 2. Keyboard and D-pad press-and-hold (`focusable`, `onKeyEvent` on Enter/NumPadEnter/Space/D-pad Center,
- *    and automatic release on focus loss or composition disposal).
- * 3. Assistive activation (`semantics(mergeDescendants = true)` with `Role.Button`, `contentDescription`,
- *    `stateDescription`, and `onClick` fallback for TalkBack and single-switch users).
- * 4. Contrast-verified visible keyboard focus indicator using [LocalLinkpointLook] and [LocalLinkpointLayout].
- */
-@Composable
-fun ThemedHoldActionButton(
-    active: Boolean,
-    onHoldStart: () -> Unit,
-    onHoldEnd: () -> Unit,
-    onAccessibleActivate: () -> Unit,
-    contentDescription: String,
-    stateDescription: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    shape: Shape = LocalLinkpointLook.current.chipShape,
-    containerColor: Color = if (active) {
-        LocalLinkpointLook.current.primaryButtonContainer
-    } else {
-        LocalLinkpointLook.current.tonalButtonContainer
-    },
-    contentColor: Color = if (active) {
-        LocalLinkpointLook.current.primaryButtonContent
-    } else {
-        LocalLinkpointLook.current.tonalButtonContent
-    },
-    border: BorderStroke? = null,
-    tonalElevation: Dp = 0.dp,
-    shadowElevation: Dp = 0.dp,
-    pointerInputKey: Any? = Unit,
-    clickLabel: String = contentDescription,
-    playInteractionSound: Boolean = true,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val look = LocalLinkpointLook.current
-    val performUiAudio = rememberUiAudioPerformer()
-    val interactionSource = remember { MutableInteractionSource() }
-    var keyboardHeld by remember { mutableStateOf(false) }
-    var pointerHeld by remember { mutableStateOf(false) }
-
-    val currentActive by rememberUpdatedState(active)
-    val currentEnabled by rememberUpdatedState(enabled)
-    val currentPlayInteractionSound by rememberUpdatedState(playInteractionSound)
-    val currentPerformUiAudio by rememberUpdatedState(performUiAudio)
-    val currentOnHoldStart by rememberUpdatedState(onHoldStart)
-    val currentOnHoldEnd by rememberUpdatedState(onHoldEnd)
-    val currentOnAccessibleActivate by rememberUpdatedState(onAccessibleActivate)
-
-    DisposableEffect(Unit) {
-        onDispose {
-            if (keyboardHeld || pointerHeld || currentActive) {
-                keyboardHeld = false
-                pointerHeld = false
-                currentOnHoldEnd()
-            }
-        }
-    }
-
-    val resolvedTonalElevation = resolveThemedSurfaceTonalElevation(
-        look = look,
-        styleElevation = 0.dp,
-        tonalElevation = tonalElevation,
-        useShaderBackdrop = false,
-    )
-    val resolvedShadowElevation = resolveThemedSurfaceShadowElevation(
-        look = look,
-        styleElevation = 0.dp,
-        shadowElevation = shadowElevation,
-        useShaderBackdrop = false,
-    )
-
-    CompositionLocalProvider(LocalFocusRingShape provides shape) {
-        ThemedSurface(
-            role = ThemedSurfaceRole.TILE,
-            shape = shape,
-            containerColor = containerColor,
-            contentColor = contentColor,
-            border = border,
-            useDefaultBorder = false,
-            tonalElevation = resolvedTonalElevation,
-            shadowElevation = resolvedShadowElevation,
-            modifier = modifier
-                .defaultMinSize(
-                    minWidth = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
-                    minHeight = AccessibleControlsDefaults.MIN_CONTROL_ROW_HEIGHT,
-                )
-                .indication(interactionSource = interactionSource, indication = LocalIndication.current)
-                .onFocusChanged { focusState ->
-                    HoldActionAccessibility.handleFocusChanged(
-                        isFocused = focusState.isFocused,
-                        keyboardHeld = keyboardHeld,
-                        onRelease = {
-                            keyboardHeld = false
-                            currentOnHoldEnd()
-                        },
-                    )
-                }
-                .focusable(enabled = enabled, interactionSource = interactionSource)
-                .onKeyEvent { event ->
-                    if (!currentEnabled) {
-                        false
-                    } else {
-                        HoldActionAccessibility.handleHoldKeyEvent(
-                            key = event.key,
-                            type = event.type,
-                            active = keyboardHeld,
-                            onHoldStart = {
-                                keyboardHeld = true
-                                if (currentPlayInteractionSound) {
-                                    currentPerformUiAudio(UiInteractionSound.BUTTON_TAP)
-                                }
-                                currentOnHoldStart()
-                            },
-                            onHoldEnd = {
-                                keyboardHeld = false
-                                currentOnHoldEnd()
-                            },
-                        )
-                    }
-                }
-                .semantics(
-                    mergeDescendants = true,
-                    properties = HoldActionAccessibility.buildHoldActionSemantics(
-                        contentDescription = contentDescription,
-                        stateDescription = stateDescription,
-                        onAccessibleActivate = {
-                            if (currentEnabled) {
-                                if (currentPlayInteractionSound) {
-                                    currentPerformUiAudio(UiInteractionSound.BUTTON_TAP)
-                                }
-                                currentOnAccessibleActivate()
-                            }
-                        },
-                        clickLabel = clickLabel,
-                    ),
-                )
-                .pointerInput(pointerInputKey) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        if (!currentEnabled) return@awaitEachGesture
-                        pointerHeld = true
-                        if (currentPlayInteractionSound) {
-                            currentPerformUiAudio(UiInteractionSound.BUTTON_TAP)
-                        }
-                        currentOnHoldStart()
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                change.consume()
-                                if (!change.pressed) {
-                                    break
-                                }
-                            }
-                        } finally {
-                            pointerHeld = false
-                            currentOnHoldEnd()
-                        }
-                    }
-                },
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                content = content,
-            )
-        }
     }
 }
