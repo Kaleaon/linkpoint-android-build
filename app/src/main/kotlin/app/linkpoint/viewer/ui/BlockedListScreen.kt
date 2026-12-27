@@ -20,11 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -69,6 +65,7 @@ import app.linkpoint.viewer.ScreenSubViewRegistry
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LinkpointIcons
 import app.linkpoint.viewer.theme.LocalLinkpoint
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AccessibleControlsDefaults
 import app.linkpoint.viewer.ui.components.LinkpointStateBlock
@@ -375,7 +372,8 @@ internal fun BlockedListScreen(host: ViewerHost) {
         BlockFilter.ALL, BlockFilter.RESIDENTS -> R.string.shell_more_block_cta_resident
     }
 
-    val density = LocalLinkpointLook.current.densityTokens
+    val look = LocalLinkpointLook.current
+    val density = look.densityTokens
 
     ResponsiveScreenContainer(
         modifier = Modifier.fillMaxSize(),
@@ -389,7 +387,7 @@ internal fun BlockedListScreen(host: ViewerHost) {
                 .testTag("blocked_list_lazy_column"),
             contentPadding = PaddingValues(horizontal = density.screenPadding, vertical = density.rowVerticalPadding)
                 .withShellOverlayBottom(),
-            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+            verticalArrangement = Arrangement.spacedBy(look.cardStackSpacing),
         ) {
             item(key = "blocked_summary_card") {
                 BlockedSummaryCard(
@@ -419,7 +417,7 @@ internal fun BlockedListScreen(host: ViewerHost) {
                                 modifier = Modifier.testTag("blocked_search_clear"),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Clear,
+                                    imageVector = LinkpointIcons.Action.ClearInput,
                                     contentDescription = stringResource(R.string.radar_search_clear_cd),
                                 )
                             }
@@ -445,7 +443,7 @@ internal fun BlockedListScreen(host: ViewerHost) {
                         scrollable = false,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 24.dp),
+                            .padding(vertical = LocalLinkpointDensity.current.controlHorizontalPadding),
                     )
                 }
             } else {
@@ -576,7 +574,7 @@ private fun BlockedSummaryCard(
     ThemedCard(
         modifier = Modifier.fillMaxWidth().testTag("blocked_summary_card"),
         accentBarColor = lp.warn,
-        borderColor = lp.warn.copy(alpha = 0.6f),
+        borderColor = lp.warn,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -721,8 +719,8 @@ internal fun MuteEntryCard(
     val cs = MaterialTheme.colorScheme
     val typeIcon = when (entry.type) {
         MuteType.AGENT, MuteType.BY_NAME -> LinkpointIcons.Avatar.ResidentRound
-        MuteType.OBJECT -> Icons.Filled.ViewInAr
-        MuteType.GROUP -> Icons.Filled.Groups
+        MuteType.OBJECT -> LinkpointIcons.World.Object3d
+        MuteType.GROUP -> LinkpointIcons.Avatar.NearbyGroup
         MuteType.EXTERNAL -> LinkpointIcons.Action.BlockBan
     }
     val typeLabel = stringResource(entry.type.labelRes())
@@ -905,7 +903,7 @@ private fun BlockedSoundCard(
                     selected = isPreviewing,
                 ) {
                     Icon(
-                        imageVector = if (isPreviewing) Icons.Filled.Stop else LinkpointIcons.Media.Play,
+                        imageVector = if (isPreviewing) LinkpointIcons.Media.Stop else LinkpointIcons.Media.Play,
                         contentDescription = null,
                     )
                     Spacer(Modifier.width(4.dp))
@@ -952,7 +950,7 @@ private fun AddBlockDialog(
     var uuidInput by remember { mutableStateOf("") }
     var selectedResident by remember { mutableStateOf<ResidentSuggestion?>(null) }
     var selectedObject by remember { mutableStateOf<AreaSearchItem?>(null) }
-    var flags by remember { mutableStateOf(MuteFlags.DEFAULT) }
+    var flags by remember { mutableLongStateOf(MuteFlags.DEFAULT) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var uuidError by remember { mutableStateOf<String?>(null) }
 
@@ -1193,7 +1191,7 @@ private fun AddBlockDialog(
                                     trailingContent = if (isSelected) {
                                         {
                                             Icon(
-                                                imageVector = Icons.Filled.Check,
+                                                imageVector = LinkpointIcons.Status.Confirm,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                             )
@@ -1261,7 +1259,7 @@ private fun AddBlockDialog(
                                     trailingContent = if (isSelected) {
                                         {
                                             Icon(
-                                                imageVector = Icons.Filled.Check,
+                                                imageVector = LinkpointIcons.Status.Confirm,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                             )
