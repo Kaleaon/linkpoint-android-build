@@ -13,13 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +40,10 @@ import app.linkpoint.core.net.Messages
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.ColorContrast
+import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.ui.components.AdaptiveTileGrid
 import app.linkpoint.viewer.ui.components.LinkpointAsyncStateDefaults
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
@@ -298,7 +294,7 @@ fun ParcelBanDurationDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 28.dp),
+                .padding(start = LocalLinkpointDensity.current.controlHorizontalPadding + LocalLinkpointDensity.current.listSpacing),
             verticalArrangement = Arrangement.spacedBy(density.sectionSpacing),
         ) {
             ThemedFlowActionRow(
@@ -365,7 +361,7 @@ internal fun ParcelEditDetailsCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(LocalLinkpointDensity.current.cardPadding),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             ThemedButton(
@@ -394,7 +390,7 @@ internal fun ParcelEditDetailsCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Icon(
-                        imageVector = if (showEditDetails) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        imageVector = if (showEditDetails) LinkpointIcons.Nav.ExpandLess else LinkpointIcons.Nav.ExpandMore,
                         contentDescription = null,
                     )
                 }
@@ -438,7 +434,7 @@ internal fun ParcelEditDetailsCard(
                             variant = CrystalLoaderVariant.Inline,
                             bounded = true,
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(LocalLinkpointDensity.current.itemSpacing))
                     }
                     Text(stringResource(R.string.settings_parcel_admin_save_parcel_changes))
                 }
@@ -478,7 +474,7 @@ internal fun ParcelSharedMediaCard(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(LocalLinkpointDensity.current.cardPadding),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             Row(
@@ -536,7 +532,7 @@ internal fun ParcelSharedMediaCard(
                         .testTag("parcel_reload_shared_media"),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Refresh,
+                        imageVector = LinkpointIcons.Action.Refresh,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -556,7 +552,7 @@ internal fun ParcelSharedMediaCard(
                         .testTag("parcel_open_shared_media"),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        imageVector = LinkpointIcons.Action.OpenExternal,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -594,7 +590,7 @@ internal fun ParcelAudioPrivacyCard(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(LocalLinkpointDensity.current.cardPadding),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             ThemedSectionTitle(stringResource(R.string.settings_parcel_admin_audio_privacy_title))
@@ -737,7 +733,7 @@ internal fun ParcelOwnershipAccessCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(LocalLinkpointDensity.current.cardPadding),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             Text(
@@ -804,7 +800,7 @@ private fun ParcelSummaryFieldTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing),
         ) {
             Text(
@@ -888,7 +884,7 @@ internal fun ParcelFlagsSummaryCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(LocalLinkpointDensity.current.cardPadding),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             Text(
@@ -897,24 +893,16 @@ internal fun ParcelFlagsSummaryCard(
                 fontWeight = FontWeight.SemiBold,
                 color = cs.onSurface,
             )
-            for (pair in items.chunked(2)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-                ) {
-                    for (flag in pair) {
-                        ParcelFlagStatusTile(
-                            label = stringResource(flag.labelRes),
-                            enabled = flag.enabled,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag(flag.tag),
-                        )
-                    }
-                    if (pair.size == 1) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
+            AdaptiveTileGrid(
+                items = items,
+                minColumnWidth = 160.dp,
+                maxColumns = 4,
+            ) { flag, itemModifier ->
+                ParcelFlagStatusTile(
+                    label = stringResource(flag.labelRes),
+                    enabled = flag.enabled,
+                    modifier = itemModifier.testTag(flag.tag),
+                )
             }
         }
     }
@@ -941,12 +929,12 @@ private fun ParcelFlagStatusTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (enabled) Icons.Filled.Check else Icons.Filled.Close,
+                imageVector = if (enabled) LinkpointIcons.Status.Confirm else LinkpointIcons.Action.Close,
                 contentDescription = null,
                 tint = if (enabled) cs.primary else cs.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
