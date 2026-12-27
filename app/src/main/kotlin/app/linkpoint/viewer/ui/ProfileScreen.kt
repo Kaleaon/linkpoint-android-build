@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,18 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.AttachMoney
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.ManageAccounts
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,9 +64,16 @@ import app.linkpoint.core.net.Messages
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ScreenSubViewRegistry
 import app.linkpoint.viewer.ViewerHost
-import app.linkpoint.viewer.theme.ColorContrast
+import app.linkpoint.viewer.theme.HeadStyle
+import app.linkpoint.viewer.theme.LayoutPacks
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
+import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.theme.currentEffectiveFontScale
+import app.linkpoint.viewer.ui.components.AdaptiveCardActionBar
+import app.linkpoint.viewer.ui.components.AdaptiveCardActionStrategy
+import app.linkpoint.viewer.ui.components.AdaptiveCardButtonAction
 import app.linkpoint.viewer.ui.components.AsyncLoadState
 import app.linkpoint.viewer.ui.components.LinkpointAsyncStateContainer
 import app.linkpoint.viewer.ui.components.LinkpointLoadingLayout
@@ -94,6 +95,7 @@ import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.loadAsyncListOrError
 import app.linkpoint.viewer.ui.components.loadAsyncOrError
+import app.linkpoint.viewer.ui.components.rememberThemedControlStateTokens
 import app.linkpoint.viewer.ui.components.themedBorder
 import app.linkpoint.viewer.ui.qr.ResidentPassSheet
 import app.linkpoint.viewer.ui.qr.ResidentPassSheetMode
@@ -404,7 +406,9 @@ internal fun ProfileScreen(
         }
     }
 
-    val density = LocalLinkpointLook.current.densityTokens
+    val look = LocalLinkpointLook.current
+    val density = look.densityTokens
+    val headerExtraBottomSpace = (density.listSpacing - look.cardStackSpacing).coerceAtLeast(0.dp)
 
     ResponsiveScreenContainer(
         modifier = modifier
@@ -416,7 +420,7 @@ internal fun ProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("profile_scroll_container"),
-            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+            verticalArrangement = Arrangement.spacedBy(look.cardStackSpacing),
             contentPadding = PaddingValues(
                 start = density.screenPadding,
                 end = density.screenPadding,
@@ -425,168 +429,207 @@ internal fun ProfileScreen(
             ).withShellOverlayBottom(),
         ) {
             item(key = "profile_hero_header") {
-                ProfileHeroHeader(
-                    host = host,
-                    displayName = displayName,
-                    statusLine = statusLine,
-                    portraitId = loadedProfile?.imageId,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = headerExtraBottomSpace),
+                ) {
+                    ProfileHeroHeader(
+                        host = host,
+                        displayName = displayName,
+                        statusLine = statusLine,
+                        portraitId = loadedProfile?.imageId,
+                    )
+                }
             }
 
             item(key = "profile_action_bar") {
-                ProfileActionBar(
-                    isOwnProfile = isOwnProfile,
-                    canShareProfile = activeTargetId != null,
-                    isConnected = isConnected,
-                    isOnline = isOnline,
-                    isBlocked = isBlocked,
-                    friendRecord = friendRecord,
-                    isFriendOfferSent = isFriendOfferSent,
-                    canLocateFriend = friendRecord != null && canLocateFriendOnMap(friendRecord, resolvedSelfId),
-                    canInventoryShare = activeTargetId != null && activeTargetId != Messages.NULL_UUID,
-                    overflowExpanded = overflowExpanded,
-                    onEditProfile = {
-                        if (activeTargetId != null) {
-                            activeExtrasSheet = ProfileExtrasSheetRequest(
-                                initialTab = ProfileTab.ABOUT,
-                                scopedTabs = OWN_PROFILE_EDITOR_TABS,
-                                startEditingBio = true,
-                            )
-                        }
-                    },
-                    onSendIm = {
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        host.imTarget.value = id to displayName.ifBlank { "—" }
-                    },
-                    onOfferTeleport = {
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        pendingTeleportPrompt = PendingTeleportPrompt(
-                            targetId = id,
-                            recipientName = displayName,
-                            mode = TeleportMessageMode.OFFER,
-                            isFriend = friendRecord != null,
-                        )
-                    },
-                    onToggleOverflow = { overflowExpanded = !overflowExpanded },
-                    onDismissOverflow = { overflowExpanded = false },
-                    onAddFriend = {
-                        overflowExpanded = false
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        val res = runCatching { host.session.sendFriendRequest(id) }
-                        if (res.isSuccess) {
-                            emitFeedback(context.getString(R.string.social_profile_status_sent_friend_request, displayName))
-                        } else {
-                            val err = res.exceptionOrNull()
-                            if (err is CancellationException) throw err
-                            emitFeedback(err?.message ?: context.getString(R.string.social_profile_error_send_friend_request))
-                        }
-                    },
-                    onOpenFriendControls = {
-                        overflowExpanded = false
-                        showFriendControlsDialog = true
-                    },
-                    onFindOnMap = {
-                        overflowExpanded = false
-                        val friend = friendRecord ?: return@ProfileActionBar
-                        host.locateFriendOnMap(friend.id)
-                    },
-                    onPayResident = {
-                        overflowExpanded = false
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        host.openPaymentModal(PaymentTarget.Resident(id, displayName.ifBlank { "—" }))
-                    },
-                    onRequestTeleport = {
-                        overflowExpanded = false
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        pendingTeleportPrompt = PendingTeleportPrompt(
-                            targetId = id,
-                            recipientName = displayName,
-                            mode = TeleportMessageMode.REQUEST,
-                            isFriend = friendRecord != null,
-                        )
-                    },
-                    onInventoryShare = {
-                        overflowExpanded = false
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        host.openInventorySharePicker(id, displayName)
-                    },
-                    onInviteToGroup = {
-                        overflowExpanded = false
-                        showGroupInviteDialog = true
-                    },
-                    onToggleMute = {
-                        overflowExpanded = false
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        val res = runCatching {
-                            if (isBlocked) {
-                                host.session.unmuteEntity(id, displayName)
-                            } else {
-                                host.session.muteEntity(id, displayName, isObject = false)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = headerExtraBottomSpace),
+                ) {
+                    ProfileActionBar(
+                        isOwnProfile = isOwnProfile,
+                        canShareProfile = activeTargetId != null,
+                        isConnected = isConnected,
+                        isOnline = isOnline,
+                        isBlocked = isBlocked,
+                        friendRecord = friendRecord,
+                        isFriendOfferSent = isFriendOfferSent,
+                        canLocateFriend = friendRecord != null && canLocateFriendOnMap(friendRecord, resolvedSelfId),
+                        canInventoryShare = activeTargetId != null && activeTargetId != Messages.NULL_UUID,
+                        overflowExpanded = overflowExpanded,
+                        onEditProfile = {
+                            if (activeTargetId != null) {
+                                activeExtrasSheet = ProfileExtrasSheetRequest(
+                                    initialTab = ProfileTab.ABOUT,
+                                    scopedTabs = OWN_PROFILE_EDITOR_TABS,
+                                    startEditingBio = true,
+                                )
                             }
-                        }
-                        if (res.isSuccess) {
-                            emitFeedback(
-                                context.getString(
-                                    if (isBlocked) {
-                                        R.string.social_profile_status_unblocked_resident
-                                    } else {
-                                        R.string.social_profile_status_blocked_resident
-                                    },
-                                    displayName,
+                        },
+                        onSendIm = {
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            // Reconnect handovers still allow a locally queued IM through the chat composer.
+                            if (host.session.state.value != ConnectionState.CONNECTED && !host.canQueueOutboundChat()) {
+                                emitFeedback(context.getString(R.string.profile_im_disconnected_feedback))
+                                return@ProfileActionBar
+                            }
+                            val resolvedName = displayName.ifBlank { "—" }
+                            host.imTarget.value = id to resolvedName
+                            if (!isOnline) {
+                                emitFeedback(
+                                    context.getString(
+                                        R.string.profile_im_offline_feedback,
+                                        resolvedName,
+                                    ),
+                                )
+                            }
+                        },
+                        onOfferTeleport = {
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            if (!isConnected) {
+                                emitFeedback(context.getString(R.string.profile_offer_tp_disconnected_feedback))
+                                return@ProfileActionBar
+                            }
+                            if (!isOnline) {
+                                emitFeedback(
+                                    context.getString(
+                                        R.string.profile_offer_tp_offline_feedback,
+                                        displayName.ifBlank { "—" },
+                                    ),
+                                )
+                                return@ProfileActionBar
+                            }
+                            pendingTeleportPrompt = PendingTeleportPrompt(
+                                targetId = id,
+                                recipientName = displayName,
+                                mode = TeleportMessageMode.OFFER,
+                                isFriend = friendRecord != null,
+                            )
+                        },
+                        onToggleOverflow = { overflowExpanded = !overflowExpanded },
+                        onDismissOverflow = { overflowExpanded = false },
+                        onAddFriend = {
+                            overflowExpanded = false
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            val res = runCatching { host.session.sendFriendRequest(id) }
+                            if (res.isSuccess) {
+                                emitFeedback(context.getString(R.string.social_profile_status_sent_friend_request, displayName))
+                            } else {
+                                val err = res.exceptionOrNull()
+                                if (err is CancellationException) throw err
+                                emitFeedback(err?.message ?: context.getString(R.string.social_profile_error_send_friend_request))
+                            }
+                        },
+                        onOpenFriendControls = {
+                            overflowExpanded = false
+                            showFriendControlsDialog = true
+                        },
+                        onFindOnMap = {
+                            overflowExpanded = false
+                            val friend = friendRecord ?: return@ProfileActionBar
+                            host.locateFriendOnMap(friend.id)
+                        },
+                        onPayResident = {
+                            overflowExpanded = false
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            host.openPaymentModal(PaymentTarget.Resident(id, displayName.ifBlank { "—" }))
+                        },
+                        onRequestTeleport = {
+                            overflowExpanded = false
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            pendingTeleportPrompt = PendingTeleportPrompt(
+                                targetId = id,
+                                recipientName = displayName,
+                                mode = TeleportMessageMode.REQUEST,
+                                isFriend = friendRecord != null,
+                            )
+                        },
+                        onInventoryShare = {
+                            overflowExpanded = false
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            host.openInventorySharePicker(id, displayName)
+                        },
+                        onInviteToGroup = {
+                            overflowExpanded = false
+                            showGroupInviteDialog = true
+                        },
+                        onToggleMute = {
+                            overflowExpanded = false
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            val res = runCatching {
+                                if (isBlocked) {
+                                    host.session.unmuteEntity(id, displayName)
+                                } else {
+                                    host.session.muteEntity(id, displayName, isObject = false)
+                                }
+                            }
+                            if (res.isSuccess) {
+                                emitFeedback(
+                                    context.getString(
+                                        if (isBlocked) {
+                                            R.string.social_profile_status_unblocked_resident
+                                        } else {
+                                            R.string.social_profile_status_blocked_resident
+                                        },
+                                        displayName,
+                                    ),
+                                )
+                            } else {
+                                val err = res.exceptionOrNull()
+                                if (err is CancellationException) throw err
+                                emitFeedback(err?.message ?: context.getString(R.string.social_profile_error_update_block_status))
+                            }
+                        },
+                        onOpenClassifieds = {
+                            overflowExpanded = false
+                            if (activeTargetId != null) {
+                                activeExtrasSheet = ProfileExtrasSheetRequest(
+                                    initialTab = ProfileTab.CLASSIFIEDS,
+                                    scopedTabs = if (isOwnProfile) OWN_PROFILE_EDITOR_TABS else RESIDENT_SUPPLEMENTAL_TABS,
+                                )
+                            }
+                        },
+                        onOpenNotes = {
+                            overflowExpanded = false
+                            if (activeTargetId != null) {
+                                activeExtrasSheet = ProfileExtrasSheetRequest(
+                                    initialTab = ProfileTab.NOTES,
+                                    scopedTabs = if (isOwnProfile) OWN_PROFILE_EDITOR_TABS else RESIDENT_SUPPLEMENTAL_TABS,
+                                )
+                            }
+                        },
+                        onShareProfile = {
+                            overflowExpanded = false
+                            if (activeTargetId != null) {
+                                residentPassSheetMode = ResidentPassSheetMode.RESIDENT_PASS
+                            }
+                        },
+                        onReceiveLinden = {
+                            overflowExpanded = false
+                            if (activeTargetId != null && isOwnProfile) {
+                                residentPassSheetMode = ResidentPassSheetMode.REQUEST_LINDEN
+                            }
+                        },
+                        onCopyName = {
+                            overflowExpanded = false
+                            val copied = onCopyToClipboard(context, copyNameLabel, displayName)
+                            emitFeedback(if (copied) copiedNameMsg else copyFailedMsg)
+                        },
+                        onReportResident = {
+                            overflowExpanded = false
+                            val id = activeTargetId ?: return@ProfileActionBar
+                            host.openAbuseReport(
+                                ViewerHost.AbuseReportTarget(
+                                    abuserId = id,
+                                    abuserName = displayName,
                                 ),
                             )
-                        } else {
-                            val err = res.exceptionOrNull()
-                            if (err is CancellationException) throw err
-                            emitFeedback(err?.message ?: context.getString(R.string.social_profile_error_update_block_status))
-                        }
-                    },
-                    onOpenClassifieds = {
-                        overflowExpanded = false
-                        if (activeTargetId != null) {
-                            activeExtrasSheet = ProfileExtrasSheetRequest(
-                                initialTab = ProfileTab.CLASSIFIEDS,
-                                scopedTabs = if (isOwnProfile) OWN_PROFILE_EDITOR_TABS else RESIDENT_SUPPLEMENTAL_TABS,
-                            )
-                        }
-                    },
-                    onOpenNotes = {
-                        overflowExpanded = false
-                        if (activeTargetId != null) {
-                            activeExtrasSheet = ProfileExtrasSheetRequest(
-                                initialTab = ProfileTab.NOTES,
-                                scopedTabs = if (isOwnProfile) OWN_PROFILE_EDITOR_TABS else RESIDENT_SUPPLEMENTAL_TABS,
-                            )
-                        }
-                    },
-                    onShareProfile = {
-                        overflowExpanded = false
-                        if (activeTargetId != null) {
-                            residentPassSheetMode = ResidentPassSheetMode.RESIDENT_PASS
-                        }
-                    },
-                    onReceiveLinden = {
-                        overflowExpanded = false
-                        if (activeTargetId != null && isOwnProfile) {
-                            residentPassSheetMode = ResidentPassSheetMode.REQUEST_LINDEN
-                        }
-                    },
-                    onCopyName = {
-                        overflowExpanded = false
-                        val copied = onCopyToClipboard(context, copyNameLabel, displayName)
-                        emitFeedback(if (copied) copiedNameMsg else copyFailedMsg)
-                    },
-                    onReportResident = {
-                        overflowExpanded = false
-                        val id = activeTargetId ?: return@ProfileActionBar
-                        host.openAbuseReport(
-                            ViewerHost.AbuseReportTarget(
-                                abuserId = id,
-                                abuserName = displayName,
-                            ),
-                        )
-                    },
-                )
+                        },
+                    )
+                }
             }
 
             feedbackMessage?.let { msg ->
@@ -595,14 +638,16 @@ internal fun ProfileScreen(
                         role = ThemedSurfaceRole.TILE,
                         containerColor = cs.secondaryContainer,
                         contentColor = cs.onSecondaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = headerExtraBottomSpace),
                     ) {
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.labelMedium,
                             color = cs.onSecondaryContainer,
                             modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
                                 .testTag("profile_feedback_banner")
                                 .linkpointPoliteStatus(),
                         )
@@ -749,40 +794,45 @@ private fun ProfileHeroHeader(
     portraitId: UUID?,
 ) {
     val cs = MaterialTheme.colorScheme
-    val bannerColors = resolveProfileHeroBannerColors(cs)
+    val look = LocalLinkpointLook.current
+    val useFlatWireframeChrome = look.usesFlatWireframeOverflowChrome()
+    val bannerColors = resolveProfileHeroBannerColors(cs, useFlatWireframeChrome = useFlatWireframeChrome)
     val bannerShape = MaterialTheme.shapes.medium
     val portraitShape = MaterialTheme.shapes.medium
+    val bannerHeight = 158.dp
+    val portraitOverlap = 36.dp
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("profile_hero_header"),
     ) {
+        val bannerBackgroundModifier = if (useFlatWireframeChrome) {
+            Modifier.background(bannerColors.flatFillColor)
+        } else {
+            Modifier.background(
+                brush = Brush.linearGradient(
+                    colors = bannerColors.gradientStops,
+                ),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(158.dp)
+                .height(bannerHeight)
                 .clip(bannerShape)
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = bannerColors.gradientStops,
-                    ),
-                )
-                .themedBorder(border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant), shape = bannerShape)
+                .then(bannerBackgroundModifier)
+                .themedBorder(border = look.borderStroke(color = cs.outlineVariant), shape = bannerShape)
                 .testTag("profile_hero_banner"),
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 12.dp, top = 86.dp),
-            horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.cardPadding),
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        val fontScale = currentEffectiveFontScale()
+        val portraitBorderWidth = look.emphasisBorderWidth(preferredWidth = 3.dp)
+        val portraitBox: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .size(76.dp)
-                    .themedBorder(border = LocalLinkpointLook.current.borderStroke(color = cs.surface, width = 3.dp), shape = portraitShape)
+                    .themedBorder(border = look.borderStroke(color = cs.surface, width = portraitBorderWidth), shape = portraitShape)
                     .clip(portraitShape),
             ) {
                 ProfileTexturePreview(
@@ -796,16 +846,21 @@ private fun ProfileHeroHeader(
                         .testTag("profile_hero_portrait"),
                 )
             }
-
+        }
+        val identityColumn: @Composable (Modifier) -> Unit = { colModifier ->
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(bottom = 10.dp),
+                modifier = colModifier,
                 verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing / 2),
             ) {
+                val pack = LocalLinkpointLayout.current
+                val displayNameStyle = if (LocalLinkpointLook.current.look.head == HeadStyle.EDITORIAL) {
+                    LayoutPacks.editorialMastheadTitleStyle(pack, MaterialTheme.typography)
+                } else {
+                    MaterialTheme.typography.titleLarge
+                }
                 Text(
                     text = displayName,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = displayNameStyle,
                     fontWeight = FontWeight.SemiBold,
                     color = bannerColors.displayNameColor,
                     maxLines = 2,
@@ -822,6 +877,51 @@ private fun ProfileHeroHeader(
                 )
             }
         }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                // guardrail-allow-literal-padding: avatar hero banner overlap offset
+                .padding(
+                    start = LocalLinkpointDensity.current.menuItemHorizontalPadding,
+                    end = LocalLinkpointDensity.current.screenPadding,
+                    top = bannerHeight - portraitOverlap,
+                ),
+        ) {
+            val stackPortraitAbove =
+                maxWidth < SHELL_ULTRA_COMPACT_WIDTH_BREAKPOINT &&
+                    fontScale >= COMPACT_FONT_SCALE_BREAKPOINT
+            if (stackPortraitAbove) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                ) {
+                    portraitBox()
+                    identityColumn(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = LocalLinkpointDensity.current.rowVerticalPadding),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.cardPadding),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    portraitBox()
+                    identityColumn(
+                        Modifier
+                            .weight(1f)
+                            // guardrail-allow-literal-padding: align resident name and status below the 158dp hero banner
+                            .padding(
+                                top = portraitOverlap + LocalLinkpointDensity.current.rowVerticalPadding,
+                                bottom = LocalLinkpointDensity.current.rowVerticalPadding,
+                            ),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -829,85 +929,31 @@ internal data class ProfileHeroBannerColors(
     val gradientStops: List<Color>,
     val displayNameColor: Color,
     val statusLineColor: Color,
+    val flatFillColor: Color = gradientStops.first(),
 )
 
-internal fun resolveProfileHeroBannerColors(colorScheme: ColorScheme): ProfileHeroBannerColors {
-    val base = colorScheme.primaryContainer.copy(alpha = 1f)
-    val foreground = colorScheme.onPrimaryContainer.copy(alpha = 1f)
-    val midStop = resolveContrastSafeBannerStop(
-        base = base,
-        target = colorScheme.secondaryContainer.copy(alpha = 1f),
-        desiredBlend = 0.55f,
-        fallbackShift = 0.10f,
-        foreground = foreground,
+internal fun resolveProfileHeroBannerColors(
+    colorScheme: ColorScheme,
+    useFlatWireframeChrome: Boolean = false,
+): ProfileHeroBannerColors = if (useFlatWireframeChrome) {
+    val flatSurface = colorScheme.surfaceContainerLow.copy(alpha = 1f)
+    ProfileHeroBannerColors(
+        gradientStops = listOf(flatSurface, flatSurface),
+        displayNameColor = colorScheme.onSurface.copy(alpha = 1f),
+        statusLineColor = colorScheme.onSurfaceVariant.copy(alpha = 1f),
+        flatFillColor = flatSurface,
     )
-    val endStop = resolveContrastSafeBannerStop(
-        base = base,
-        target = colorScheme.surfaceContainerHighest.copy(alpha = 1f),
-        desiredBlend = 0.75f,
-        fallbackShift = 0.20f,
-        foreground = foreground,
+} else {
+    ProfileHeroBannerColors(
+        gradientStops = listOf(
+            colorScheme.primaryContainer.copy(alpha = 1f),
+            colorScheme.secondaryContainer.copy(alpha = 1f),
+            colorScheme.surfaceContainerLow.copy(alpha = 1f),
+        ),
+        displayNameColor = colorScheme.onSurface.copy(alpha = 1f),
+        statusLineColor = colorScheme.onSurfaceVariant.copy(alpha = 1f),
+        flatFillColor = colorScheme.surfaceContainerLow.copy(alpha = 1f),
     )
-    return ProfileHeroBannerColors(
-        gradientStops = listOf(base, midStop, endStop),
-        displayNameColor = foreground,
-        statusLineColor = foreground,
-    )
-}
-
-private fun resolveContrastSafeBannerStop(
-    base: Color,
-    target: Color,
-    desiredBlend: Float,
-    fallbackShift: Float,
-    foreground: Color,
-): Color {
-    val fgLum = ColorContrast.relativeLuminance(foreground)
-    val baseLum = ColorContrast.relativeLuminance(base)
-    val fgIsLighter = fgLum >= baseLum
-    val stopMinRatio = ColorContrast.WCAG_AA_TEXT + 0.10
-    val candidate = ColorContrast.blend(base, target, desiredBlend)
-    val candidateLum = ColorContrast.relativeLuminance(candidate)
-    val sharesPolarity = (fgLum >= candidateLum) == fgIsLighter
-    if (sharesPolarity && ColorContrast.contrastRatio(foreground, candidate) >= stopMinRatio) {
-        return candidate
-    }
-
-    // Binary search for the largest blend toward target that preserves both polarity and WCAG AA contrast.
-    var lo = 0f
-    var hi = desiredBlend
-    repeat(16) {
-        val mid = (lo + hi) * 0.5f
-        val probe = ColorContrast.blend(base, target, mid)
-        val probeLum = ColorContrast.relativeLuminance(probe)
-        val probeSharesPolarity = (fgLum >= probeLum) == fgIsLighter
-        if (probeSharesPolarity && ColorContrast.contrastRatio(foreground, probe) >= stopMinRatio) {
-            lo = mid
-        } else {
-            hi = mid
-        }
-    }
-    if (lo >= 0.08f) {
-        return ColorContrast.blend(base, target, lo)
-    }
-
-    // Target has opposite polarity or too little headroom; shift subtly in the contrast-increasing direction.
-    val shift = fallbackShift.coerceIn(0f, 1f)
-    return if (fgIsLighter) {
-        Color(
-            red = base.red * (1f - shift),
-            green = base.green * (1f - shift),
-            blue = base.blue * (1f - shift),
-            alpha = 1f,
-        )
-    } else {
-        Color(
-            red = base.red + (1f - base.red) * shift,
-            green = base.green + (1f - base.green) * shift,
-            blue = base.blue + (1f - base.blue) * shift,
-            alpha = 1f,
-        )
-    }
 }
 
 @Composable
@@ -942,55 +988,53 @@ private fun ProfileActionBar(
     onCopyName: () -> Unit,
     onReportResident: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("profile_action_bar"),
-        horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isOwnProfile) {
-            ThemedButton(
+    val look = LocalLinkpointLook.current
+    val densityTokens = look.densityTokens
+    val stateTokens = rememberThemedControlStateTokens()
+    val offerTpUnavailable = !isConnected || !isOnline
+    val offerTpUnavailableState = stringResource(R.string.profile_offer_tp_unavailable_state)
+    val mutedOfferTpColors = ButtonDefaults.outlinedButtonColors(
+        containerColor = stateTokens.buttonOutlinedDisabledContainerColor,
+        contentColor = stateTokens.buttonOutlinedDisabledContentColor,
+        disabledContainerColor = stateTokens.buttonOutlinedDisabledContainerColor,
+        disabledContentColor = stateTokens.buttonOutlinedDisabledContentColor,
+    )
+    val mutedOfferTpBorder = look.borderStroke(color = stateTokens.buttonOutlinedDisabledBorderColor)
+    val primaryActions = if (isOwnProfile) {
+        listOf(
+            AdaptiveCardButtonAction(
+                label = stringResource(R.string.profile_open_editor),
+                icon = LinkpointIcons.Action.Edit,
+                variant = ThemedButtonVariant.OUTLINED,
                 onClick = onEditProfile,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("profile_open_editor_btn"),
-                variant = ThemedButtonVariant.OUTLINED,
-            ) {
-                Icon(LinkpointIcons.Action.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.profile_open_editor), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        } else {
-            ThemedButton(
-                onClick = onSendIm,
+                testTag = "profile_open_editor_btn",
+            ),
+        )
+    } else {
+        listOf(
+            AdaptiveCardButtonAction(
+                label = stringResource(R.string.social_profile_action_im),
+                icon = LinkpointIcons.Comms.ChatThread,
                 enabled = canShareProfile,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("profile_im_btn"),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.social_profile_action_im), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            ThemedButton(
-                onClick = onOfferTeleport,
-                enabled = isConnected && isOnline && canShareProfile,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("profile_offer_tp_btn"),
+                variant = ThemedButtonVariant.PRIMARY,
+                onClick = onSendIm,
+                testTag = "profile_im_btn",
+            ),
+            AdaptiveCardButtonAction(
+                label = stringResource(R.string.social_profile_extras_offer_tp),
+                icon = Icons.Filled.FlightTakeoff,
+                enabled = canShareProfile,
                 variant = ThemedButtonVariant.OUTLINED,
-            ) {
-                Icon(Icons.Filled.FlightTakeoff, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.social_profile_extras_offer_tp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+                border = if (offerTpUnavailable && canShareProfile) mutedOfferTpBorder else null,
+                colors = if (offerTpUnavailable && canShareProfile) mutedOfferTpColors else null,
+                stateDescription = if (offerTpUnavailable && canShareProfile) offerTpUnavailableState else null,
+                onClick = onOfferTeleport,
+                testTag = "profile_offer_tp_btn",
+            ),
+        )
+    }
 
+    val overflowControl: @Composable () -> Unit = {
         Box {
             ThemedIconButton(
                 onClick = onToggleOverflow,
@@ -1045,7 +1089,7 @@ private fun ProfileActionBar(
                         ThemedDropdownMenuItem(
                             text = { Text(stringResource(R.string.social_profile_find_on_map)) },
                             leadingIcon = {
-                                Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(LinkpointIcons.World.TargetCrosshair, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
                             enabled = isConnected && canLocateFriend,
                             onClick = onFindOnMap,
@@ -1057,7 +1101,7 @@ private fun ProfileActionBar(
                     ThemedDropdownMenuItem(
                         text = { Text(stringResource(R.string.social_people_pay_l)) },
                         leadingIcon = {
-                            Icon(Icons.Filled.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(LinkpointIcons.World.PayLinden, contentDescription = null, modifier = Modifier.size(18.dp))
                         },
                         enabled = canShareProfile,
                         onClick = onPayResident,
@@ -1121,7 +1165,7 @@ private fun ProfileActionBar(
                 ThemedDropdownMenuItem(
                     text = { Text(stringResource(R.string.social_profile_tab_classifieds)) },
                     leadingIcon = {
-                        Icon(Icons.Filled.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LinkpointIcons.Comms.GroupNotice, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     enabled = canShareProfile,
                     onClick = onOpenClassifieds,
@@ -1132,7 +1176,7 @@ private fun ProfileActionBar(
                 ThemedDropdownMenuItem(
                     text = { Text(stringResource(R.string.social_profile_tab_notes)) },
                     leadingIcon = {
-                        Icon(Icons.Filled.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(LinkpointIcons.Action.RenameAnnotate, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     enabled = canShareProfile,
                     onClick = onOpenNotes,
@@ -1187,6 +1231,51 @@ private fun ProfileActionBar(
                             .testTag("profile_menu_report"),
                     )
                 }
+            }
+        }
+    }
+
+    val fontScale = currentEffectiveFontScale()
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("profile_action_bar"),
+    ) {
+        val stackOverflowBelow = maxWidth < SHELL_ULTRA_COMPACT_WIDTH_BREAKPOINT &&
+            fontScale >= COMPACT_FONT_SCALE_BREAKPOINT
+        if (stackOverflowBelow) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(densityTokens.listSpacing),
+            ) {
+                AdaptiveCardActionBar(
+                    actions = primaryActions,
+                    strategy = AdaptiveCardActionStrategy.STACKED_ROWS,
+                    horizontalSpacing = densityTokens.listSpacing,
+                    verticalSpacing = densityTokens.listSpacing,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    overflowControl()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(densityTokens.listSpacing),
+                verticalAlignment = Alignment.Top,
+            ) {
+                AdaptiveCardActionBar(
+                    actions = primaryActions,
+                    strategy = AdaptiveCardActionStrategy.STACKED_ROWS,
+                    horizontalSpacing = densityTokens.listSpacing,
+                    verticalSpacing = densityTokens.listSpacing,
+                    modifier = Modifier.weight(1f),
+                )
+                overflowControl()
             }
         }
     }
@@ -1327,7 +1416,7 @@ private fun ProfileSecondLifeCard(
                         variant = ThemedButtonVariant.TEXT,
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            imageVector = LinkpointIcons.Action.OpenExternal,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -1358,48 +1447,51 @@ private fun ProfileGroupsCard(
             .fillMaxWidth()
             .testTag("profile_card_groups"),
     ) {
-        val density = LocalLinkpointLook.current.densityTokens
-        if (groupNames.isEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ThemedSectionTitle(
-                    title = stringResource(R.string.social_profile_card_groups),
-                    modifier = Modifier.weight(1f),
-                )
+        val look = LocalLinkpointLook.current
+        val density = look.densityTokens
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
+        ) {
+            ThemedSectionTitle(stringResource(R.string.social_profile_card_groups))
+            if (groupNames.isEmpty()) {
                 Text(
                     text = stringResource(R.string.social_profile_groups_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(density.listSpacing),
-            ) {
-                ThemedSectionTitle(stringResource(R.string.social_profile_card_groups))
+            } else {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
                     verticalArrangement = Arrangement.spacedBy(density.listSpacing),
                 ) {
-                    groupNames.forEach { groupName ->
-                        ThemedSurface(
-                            role = ThemedSurfaceRole.BADGE,
-                            containerColor = cs.surfaceContainerHigh,
-                        ) {
+                    groupNames.forEachIndexed { index, groupName ->
+                        if (look.chipsEnabled) {
+                            ThemedSurface(
+                                role = ThemedSurfaceRole.BADGE,
+                                containerColor = cs.surfaceContainerHigh,
+                                modifier = Modifier.testTag("profile_group_badge_$index"),
+                            ) {
+                                Text(
+                                    text = groupName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = 6.dp),
+                                )
+                            }
+                        } else {
                             Text(
                                 text = groupName,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = cs.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .padding(vertical = 2.dp)
+                                    .testTag("profile_group_label_$index"),
                             )
                         }
                     }
@@ -1429,24 +1521,17 @@ private fun ProfileRezzedCard(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(density.listSpacing / 2),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ThemedSectionTitle(
-                    title = stringResource(R.string.social_profile_card_rezzed),
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = stringResource(
-                        R.string.social_profile_born_on,
-                        profile.bornOn.takeIf { it.isNotBlank() } ?: "—",
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = cs.primary,
-                )
-            }
+            ThemedSectionTitle(
+                title = stringResource(R.string.social_profile_card_rezzed),
+            )
+            Text(
+                text = stringResource(
+                    R.string.social_profile_born_on,
+                    profile.bornOn.takeIf { it.isNotBlank() } ?: "—",
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.primary,
+            )
             if (partnerId != null) {
                 val resolvedPartner = partnerName?.takeIf { it.isNotBlank() } ?: partnerId.toString()
                 ThemedButton(
@@ -1535,7 +1620,7 @@ private fun ProfilePickRowCard(
                     }
                 }
                 Icon(
-                    imageVector = if (isSelected) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    imageVector = if (isSelected) LinkpointIcons.Nav.ExpandLess else LinkpointIcons.Nav.ExpandMore,
                     contentDescription = null,
                     tint = cs.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),

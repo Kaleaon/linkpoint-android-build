@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AddLocationAlt
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,8 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,14 +37,17 @@ import app.linkpoint.viewer.data.placesLayoutMode
 import app.linkpoint.viewer.data.placesLayoutModeOverride
 import app.linkpoint.viewer.layout.LpLayoutPackDescriptors
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AdaptiveContentActionRow
+import app.linkpoint.viewer.ui.components.PanelContentWidthPolicy
 import app.linkpoint.viewer.ui.components.RegionHealthBadge
 import app.linkpoint.viewer.ui.components.ThemedClickableSurface
 import app.linkpoint.viewer.ui.components.ThemedDropdownMenu
 import app.linkpoint.viewer.ui.components.ThemedDropdownMenuItem
 import app.linkpoint.viewer.ui.components.ThemedIconButton
+import app.linkpoint.viewer.ui.components.rememberThemedControlStateTokens
 
 internal fun resolvePlacesTileView(
     prefOverride: String?,
@@ -61,12 +61,23 @@ internal fun resolvePlacesTileView(
 internal fun resolvePlacesDrawerMaxWidth(
     windowWidthDp: Dp,
     isTileViewActive: Boolean,
-): Dp = if (isTileViewActive && windowWidthDp >= 600.dp) 720.dp else 420.dp
+): Dp = if (isTileViewActive && windowWidthDp >= MEDIUM_WIDTH_BREAKPOINT) 720.dp else 420.dp
+
+internal fun resolvePlacesPanelWidthPolicy(
+    windowWidthDp: Dp,
+    isFullWidth: Boolean,
+    isTileViewActive: Boolean,
+): PanelContentWidthPolicy = when {
+    isFullWidth -> PanelContentWidthPolicy.FULL_WORKSPACE
+    isTileViewActive && windowWidthDp >= MEDIUM_WIDTH_BREAKPOINT -> PanelContentWidthPolicy.WIDE_GRID
+    else -> PanelContentWidthPolicy.READING
+}
 
 internal data class PlacesTileViewState(
     val tileView: Boolean,
     val onToggleTileView: () -> Unit,
     val drawerMaxWidth: Dp,
+    val isWideTileViewActive: Boolean = false,
 )
 
 @Composable
@@ -75,7 +86,8 @@ internal fun rememberPlacesTileViewState(
     effectiveTab: PlacesTab,
     favoritesReorderMode: Boolean,
 ): PlacesTileViewState {
-    val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val windowClass = currentLinkpointWindowClass()
+    val windowWidthDp = windowClass.widthDp.dp
     val activePackKey = LocalLinkpointLayout.current.key
     val defaultPlacesTileView = remember(activePackKey) {
         LpLayoutPackDescriptors.isTileNavPack(activePackKey)
@@ -107,6 +119,7 @@ internal fun rememberPlacesTileViewState(
         PlacesTab.LANDMARKS -> placesTileView
         PlacesTab.HISTORY, PlacesTab.DESTINATIONS, PlacesTab.ITINERARIES -> false
     }
+    val isWideTileViewActive = isEffectiveTileViewActive && !windowClass.isCompactPhone
     val drawerMaxWidth = resolvePlacesDrawerMaxWidth(
         windowWidthDp = windowWidthDp,
         isTileViewActive = isEffectiveTileViewActive,
@@ -115,6 +128,7 @@ internal fun rememberPlacesTileViewState(
         tileView = placesTileView,
         onToggleTileView = onTogglePlacesTileView,
         drawerMaxWidth = drawerMaxWidth,
+        isWideTileViewActive = isWideTileViewActive,
     )
 }
 
@@ -139,7 +153,7 @@ internal fun PlacesHistoryRow(
         enabled = canTeleport,
         shape = LocalLinkpointLook.current.tileShape,
         color = cs.surfaceContainerLow,
-        border = LocalLinkpointLook.current.borderStroke(cs.outlineVariant.copy(alpha = 0.4f)),
+        border = LocalLinkpointLook.current.borderStroke(cs.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
@@ -147,7 +161,7 @@ internal fun PlacesHistoryRow(
     ) {
         AdaptiveContentActionRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            contentPadding = PaddingValues(start = LocalLinkpointDensity.current.screenPadding, end = 4.dp, top = 6.dp, bottom = 6.dp),
             content = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -159,7 +173,7 @@ internal fun PlacesHistoryRow(
                         tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(LocalLinkpointDensity.current.listSpacing))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = entry.regionName,
@@ -206,10 +220,11 @@ internal fun PlacesHistoryRow(
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag("places_history_save_landmark_$rowKey"),
                 ) {
+                    val stateTokens = rememberThemedControlStateTokens()
                     Icon(
                         imageVector = Icons.Filled.AddLocationAlt,
                         contentDescription = stringResource(R.string.world_places_history_save_landmark_cd, entry.regionName),
-                        tint = if (canSaveLandmark) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.38f),
+                        tint = if (canSaveLandmark) cs.primary else stateTokens.iconButtonDisabledContentColor,
                     )
                 }
                 Box {
@@ -296,7 +311,7 @@ internal fun PlacesHistoryRow(
                             text = { Text(stringResource(R.string.world_places_action_share_qr)) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Filled.QrCode2,
+                                    imageVector = LinkpointIcons.Action.QrCode,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )

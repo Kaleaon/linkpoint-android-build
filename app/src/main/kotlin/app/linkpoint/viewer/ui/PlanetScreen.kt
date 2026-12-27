@@ -18,9 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +78,8 @@ import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.input.InputAxesState
 import app.linkpoint.viewer.input.InputConfig
 import app.linkpoint.viewer.input.WorldAction
+import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.currentEffectiveFontScale
 import app.linkpoint.viewer.ui.components.ConfirmDestructiveDialog
@@ -86,6 +87,7 @@ import app.linkpoint.viewer.ui.components.HapticEffect
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedCard
+import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHoldActionButton
 import app.linkpoint.viewer.ui.components.ThemedHudSurface
 import app.linkpoint.viewer.ui.components.linkpointFocusable
@@ -302,20 +304,6 @@ fun PlanetScreen(
         )
     }
     var showLeaveConfirm by remember(session) { mutableStateOf(false) }
-    val planetSelectSoftKeyLabel = stringResource(R.string.shell_soft_key_select)
-    val planetBackSoftKeyLabel = stringResource(R.string.shell_soft_key_back)
-    RegisterSoftKeys(
-        left = null,
-        center = SoftKeyAction(
-            label = planetSelectSoftKeyLabel,
-            legendOnly = true,
-        ),
-        right = SoftKeyAction(
-            label = planetBackSoftKeyLabel,
-            onInvoke = { showLeaveConfirm = true },
-        ),
-        enabled = !isInPip,
-    )
     var retryNonce by remember(session) { mutableIntStateOf(0) }
     var rendererErrorDetail by remember(session) { mutableStateOf<String?>(null) }
     var activeRenderer by remember { mutableStateOf<PlanetRenderSurface?>(null) }
@@ -620,8 +608,7 @@ fun PlanetScreen(
         },
         center = SoftKeyAction(
             label = planetSoftKeySelectLabel,
-            enabled = false,
-            onInvoke = {},
+            legendOnly = true,
         ),
         right = SoftKeyAction(
             label = planetSoftKeyBackLabel,
@@ -644,6 +631,7 @@ fun PlanetScreen(
     Box(
         Modifier
             .fillMaxSize()
+            .imePadding()
             .onFocusChanged { focusState ->
                 if (!focusState.hasFocus) {
                     releaseAllMovementAxes()
@@ -654,10 +642,10 @@ fun PlanetScreen(
         val initErrorDetail = rendererErrorDetail
         if (initErrorDetail != null) {
             ThemedCard(
-                contentPadding = PaddingValues(20.dp),
+                contentPadding = PaddingValues(LocalLinkpointDensity.current.sectionSpacing),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = LocalLinkpointDensity.current.controlHorizontalPadding)
                     .testTag("planet_renderer_unavailable"),
             ) {
                 Column(
@@ -672,8 +660,9 @@ fun PlanetScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                    ThemedFlowActionRow(
+                        horizontalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                        verticalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
                     ) {
                         ThemedButton(
                             onClick = {
@@ -726,7 +715,7 @@ fun PlanetScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .safeAreaChromePadding()
-                    .padding(12.dp)
+                    .padding(LocalLinkpointDensity.current.cardPadding)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
@@ -741,6 +730,7 @@ fun PlanetScreen(
                             }
                         }
                     }
+                    // ui-audio-quiet: Escape/Back returns focus from HUD controls to 3D viewport
                     .onPreviewKeyEvent { keyEvent ->
                         if (isHudReturnToViewportKey(keyEvent) &&
                             hudControlFocused &&
@@ -764,12 +754,12 @@ fun PlanetScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                             horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Public,
+                                imageVector = LinkpointIcons.World.PublicGlobe,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -791,7 +781,7 @@ fun PlanetScreen(
                             ThemedButton(
                                 onClick = { requestLeaveConfirm() },
                                 variant = ThemedButtonVariant.OUTLINED,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.sectionSpacing, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .focusRequester(primaryHudFocusRequester)
@@ -824,7 +814,11 @@ fun PlanetScreen(
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val effectiveScale = currentEffectiveFontScale()
-                    val useTwoRowUpperDock = maxWidth < 400.dp && (fly || effectiveScale > 1.3f)
+                    val useTwoRowUpperDock = shouldUseTwoRowPlanetUpperDock(
+                        containerWidth = maxWidth,
+                        effectiveFontScale = effectiveScale,
+                        fly = fly,
+                    )
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),

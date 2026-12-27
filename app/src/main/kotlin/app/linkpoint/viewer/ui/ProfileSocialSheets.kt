@@ -13,11 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,8 +43,10 @@ import app.linkpoint.core.net.Messages
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.ContainerTone
+import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
-import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.theme.themedSubtleContainerTint
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedDialog
@@ -269,7 +266,7 @@ internal fun ProfileFriendControlsDialog(
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("profile_remove_friend_btn"),
             ) {
-                Icon(Icons.Filled.PersonRemove, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(LinkpointIcons.Avatar.RemoveBlock, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.social_people_remove_friend))
             }
@@ -420,9 +417,7 @@ internal fun InviteResidentToGroupDialog(
                         val isSelected = selectedGroupId == group.id
                         ThemedSurface(
                             shape = MaterialTheme.shapes.small,
-                            containerColor = if (isSelected) cs.subtleContainerTint(ContainerTone.PRIMARY) else cs.surfaceContainerLow,
-                            border = LocalLinkpointLook.current.borderStroke(color = if (isSelected) cs.primary else cs.outlineVariant.copy(alpha = 0.6f)),
-                            useDefaultBorder = false,
+                            containerColor = if (isSelected) cs.themedSubtleContainerTint(ContainerTone.PRIMARY) else cs.surfaceContainerLow,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
@@ -438,17 +433,17 @@ internal fun InviteResidentToGroupDialog(
                                         }
                                     },
                                 )
-                                .testTag("profile_group_invite_group_${group.id}"),
+                                .testTagForGroupId("profile_group_invite_group", group.id),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = LocalLinkpointDensity.current.screenPadding, vertical = LocalLinkpointDensity.current.rowVerticalPadding),
                                 horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Groups,
+                                    imageVector = LinkpointIcons.Avatar.NearbyGroup,
                                     contentDescription = null,
                                     tint = if (isSelected) cs.primary else cs.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
@@ -463,7 +458,7 @@ internal fun InviteResidentToGroupDialog(
                                 )
                                 if (isSelected) {
                                     Icon(
-                                        imageVector = Icons.Filled.CheckCircle,
+                                        imageVector = LinkpointIcons.Status.CheckCircle,
                                         contentDescription = null,
                                         tint = cs.primary,
                                         modifier = Modifier.size(18.dp),
@@ -497,7 +492,7 @@ internal fun InviteResidentToGroupDialog(
                                 Text(selectedRoleLabel)
                                 Spacer(Modifier.width(4.dp))
                                 Icon(
-                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    imageVector = LinkpointIcons.Nav.ArrowDropDown,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -525,7 +520,7 @@ internal fun InviteResidentToGroupDialog(
                                         },
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("profile_group_invite_role_${role.roleId}"),
+                                            .testTagForRoleId("profile_group_invite_role", role.roleId),
                                     )
                                 }
                             }
