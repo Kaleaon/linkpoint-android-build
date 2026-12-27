@@ -68,9 +68,6 @@ object Msg {
     /** CameraConstraint: High 22, Trusted, Zerocoded (message_template.msg). Simulator camera collide plane `(nx, ny, nz, d)`. */
     val CameraConstraint = high(22)
     val ParcelProperties = high(23)
-
-    /** ParcelOverlay: High 24, Trusted, Zerocoded (message_template.msg). 4-quadrant 64x64 parcel ownership and boundary overlay grid. */
-    val ParcelOverlay = high(24)
     val SoundTrigger = high(29)
 
     /** ObjectAnimation: High 30, Trusted, Unencoded (message_template.msg). Active animation UUIDs and sequence IDs for an Animesh object. */
@@ -147,6 +144,9 @@ object Msg {
     val TeleportStart = low(73)
     val TeleportFailed = low(74)
 
+    /** UndoLand: Low 77, NotTrusted, Unencoded (message_template.msg). Undoes the agent's last terrain modification. */
+    val UndoLand = low(77)
+
     /** AgentPause: Low 78, NotTrusted, Unencoded (message_template.msg). Pauses simulator world/object updates while backgrounded. */
     val AgentPause = low(78)
 
@@ -169,6 +169,9 @@ object Msg {
     /** ObjectClickAction: Low 95, NotTrusted, Unencoded (message_template.msg). Updates the default left-click action on selected objects. */
     val ObjectClickAction = low(95)
     val ObjectImage = low(96)
+
+    /** ObjectMaterial: Low 97, NotTrusted, Zerocoded (message_template.msg). Updates the physical material code on selected objects. */
+    val ObjectMaterial = low(97)
     val ObjectShape = low(98)
     val ObjectExtraParams = low(99)
 
@@ -255,6 +258,12 @@ object Msg {
     val RequestPayPrice = low(161)
     val PayPriceReply = low(162)
     val KickUser = low(163)
+
+    /** EjectUser: Low 167, NotTrusted, Unencoded (message_template.msg). Eject or eject-and-ban a resident from a parcel. */
+    val EjectUser = low(167)
+
+    /** FreezeUser: Low 168, NotTrusted, Unencoded (message_template.msg). Freeze or unfreeze a resident on a parcel. */
+    val FreezeUser = low(168)
     val AvatarPropertiesRequest = low(169)
     val AvatarPropertiesReply = low(171)
 
@@ -285,6 +294,7 @@ object Msg {
 
     /** ScriptTeleportRequest: Low 195, Trusted, Zerocoded (message_template.msg). An object script's llMapDestination world-map request. */
     val ScriptTeleportRequest = low(195)
+    val ParcelOverlay = low(196)
     val ParcelPropertiesUpdate = low(198)
     val ParcelReturnObjects = low(199)
     val ParcelSetOtherCleanTime = low(200)
@@ -306,13 +316,15 @@ object Msg {
     val ParcelAccessListRequest = low(215)
     val ParcelAccessListReply = low(216)
     val ParcelAccessListUpdate = low(217)
+    val ParcelDwellRequest = low(218)
+    val ParcelDwellReply = low(219)
     val UUIDNameRequest = low(235)
     val UUIDNameReply = low(236)
     val UUIDGroupNameRequest = low(237)
     val UUIDGroupNameReply = low(238)
     val GetScriptRunning = low(243)
-    val SetScriptRunning = low(244)
-    val ScriptRunningReply = low(245)
+    val ScriptRunningReply = low(244)
+    val SetScriptRunning = low(245)
     val ScriptReset = low(246)
     val CompleteAgentMovement = low(249)
     val AgentMovementComplete = low(250)
@@ -356,7 +368,7 @@ object Msg {
     val DeRezObject = low(291)
     val DeRezAck = low(292)
     val RezObject = low(293)
-    val UpdateScriptTask = low(337)
+    val ScriptDataRequest = low(337)
     val AcceptFriendship = low(297)
     val DeclineFriendship = low(298)
     val TerminateFriendship = low(300)
@@ -385,6 +397,8 @@ object Msg {
     val JoinGroupReply = low(344)
     val EjectGroupMemberRequest = low(345)
     val EjectGroupMemberReply = low(346)
+    val LeaveGroupRequest = low(347)
+    val LeaveGroupReply = low(348)
 
     /** InviteGroupRequest (Low 349, NotTrusted, Unencoded): invite one or more agents to a group role. */
     val InviteGroupRequest = low(349)
@@ -432,8 +446,6 @@ object Msg {
     val AgentCachedTextureResponse = low(385)
     val AgentDataUpdateRequest = low(386)
     val AgentGroupDataUpdate = low(389)
-    val LeaveGroupRequest = low(393)
-    val LeaveGroupReply = low(394)
     val RezSingleAttachmentFromInv = low(395)
 
     /** RezMultipleAttachmentsFromInv: Low 396, NotTrusted, Zerocoded (message_template.msg). Batch attach inventory items. */
@@ -455,7 +467,10 @@ object Msg {
 
     /** LandStatReply: Low 422, Trusted, Unencoded (message_template.msg). Paginated Top Scripts / Top Colliders report rows. */
     val LandStatReply = low(422)
-    val LinkInventoryItem = low(429)
+
+    /** RezRestoreToWorld: Low 425, NotTrusted, Unencoded, UDPDeprecated (message_template.msg). Restore an inventory object to its last in-world position and rotation. */
+    val RezRestoreToWorld = low(425)
+    val LinkInventoryItem = low(426)
 
     /** ScriptDialog: Low 190, Trusted, Zerocoded (message_template.msg). An object's llDialog / llTextBox prompt. Low 430 is LargeGenericMessage, not this. */
     val ScriptDialog = low(190)
@@ -491,6 +506,9 @@ class Packet(
 
 object PacketCodec {
     private const val HEADER = 6
+
+    /** Maximum decoded UDP payload size (message number + body), well above the 1,200-byte SL MTU. */
+    const val MAX_DECODED_PACKET_BYTES = 8_192
 
     fun encode(
         sequence: Int,
@@ -545,7 +563,7 @@ object PacketCodec {
         data: ByteArray,
         length: Int = data.size,
     ): Packet {
-        require(length >= HEADER + 1) { "Packet too short" }
+        require(length in (HEADER + 1)..data.size) { "Packet too short" }
         val flags = data[0].toInt() and 0xFF
         val seq =
             ((data[1].toInt() and 0xFF) shl 24) or ((data[2].toInt() and 0xFF) shl 16) or
@@ -569,11 +587,12 @@ object PacketCodec {
         val start = HEADER + extra
         require(start < end) { "Packet has no message" }
         val payload =
-            if (flags and PacketFlags.ZEROCODE !=
-                0
-            ) {
+            if (flags and PacketFlags.ZEROCODE != 0) {
                 zeroDecode(data, start, end)
             } else {
+                require(end - start <= MAX_DECODED_PACKET_BYTES) {
+                    "Packet payload exceeds maximum of $MAX_DECODED_PACKET_BYTES bytes"
+                }
                 data.copyOfRange(start, end)
             }
         val (id, used) = readMessageNumber(payload)
@@ -632,17 +651,30 @@ object PacketCodec {
         src: ByteArray,
         from: Int,
         to: Int,
+        maxBytes: Int = MAX_DECODED_PACKET_BYTES,
     ): ByteArray {
-        val out = ByteArrayOutputStream((to - from) * 2)
+        require(maxBytes >= 0) { "maxBytes must be non-negative" }
+        require(from in 0..to && to <= src.size) { "Invalid zero-decode range [$from, $to) for size ${src.size}" }
+        val initialCapacity = minOf((to - from).toLong() * 2L, maxBytes.toLong()).toInt()
+        val out = ByteArrayOutputStream(initialCapacity)
+        var outSize = 0
         var i = from
         while (i < to) {
             val b = src[i++]
             if (b.toInt() == 0) {
                 // A zero is followed by a repeat count; a missing count means one zero.
                 val n = if (i < to) src[i++].toInt() and 0xFF else 1
+                require(n <= maxBytes - outSize) {
+                    "Zero-decoded payload exceeds maximum of $maxBytes bytes"
+                }
                 repeat(n) { out.write(0) }
+                outSize += n
             } else {
+                require(outSize < maxBytes) {
+                    "Zero-decoded payload exceeds maximum of $maxBytes bytes"
+                }
                 out.write(b.toInt())
+                outSize += 1
             }
         }
         return out.toByteArray()
@@ -915,4 +947,13 @@ object AgentControl {
 
     /** Primary fire / left mouse button up in Mouselook (1 << 31). */
     const val ML_LBUTTON_UP = 0x80000000L
+}
+
+/** Bits of AgentUpdate.State (U8 bitmask). */
+object AgentState {
+    /** Avatar is currently typing in local chat (`AGENT_STATE_TYPING`). */
+    const val TYPING = 0x04
+
+    /** Avatar is currently editing an object (`AGENT_STATE_EDITING`). */
+    const val EDITING = 0x10
 }
