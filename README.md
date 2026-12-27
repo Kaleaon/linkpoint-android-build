@@ -12,7 +12,7 @@ workflows.
   fixes here; this mirror is refreshed from Linkpoint-Android main by a
   sync script and would overwrite them.
 - **Provenance:** this tree was synced from Linkpoint-Android main at
-  commit `b2cf502120f0703e5704e5b33ae6ec0234bbe60b`.
+  commit `fbf4c2932b79677d67844570b0c3f6e0026421b9`.
 - **Builds:** the only workflow, `.github/workflows/build.yml`, runs on
   every push to `main` (and on manual dispatch). It sets up JDK 17 and
   Android SDK 37 the same way Linkpoint-Android's publish workflow
@@ -133,9 +133,10 @@ tools/      CI guardrails, slim import-build/tests-only branch exporter, OpenSim
 docs/       provenance, the new-version design, slim import-build guide, the imported README
 ```
 
-For external workspace importers with a 1,000-file limit, see
-`docs/IMPORT-BUILD.md` for the automated `import-build` (< 1,000 files) and
-`tests-only` companion branches.
+For external workspace importers or lean app-only builds, see
+`docs/IMPORT-BUILD.md` for the automated `import-build` (slim production-only
+companion branch with no enforced file-count ceiling) and `tests-only`
+companion branches.
 
 The README that shipped with the imported tree is preserved verbatim at
 `docs/android-kotlin-README.md` — it is the detailed build/test/status
