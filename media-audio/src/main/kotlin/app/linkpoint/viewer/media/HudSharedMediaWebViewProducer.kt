@@ -11,16 +11,19 @@ import androidx.core.graphics.createBitmap
 import app.linkpoint.core.DeviceTier
 import app.linkpoint.core.DeviceTierDefaults
 import app.linkpoint.core.ViewerSession
+import app.linkpoint.core.audio.MediaDomainEvaluation
 import app.linkpoint.core.scene.BeaconClassifier
 import app.linkpoint.core.scene.ObjectMediaPlayback
 import app.linkpoint.core.scene.ObjectMediaPlayback.MediaImplState
 import app.linkpoint.core.scene.ObjectMediaPlayback.MediaPlaybackState
 import app.linkpoint.core.scene.ObjectMediaPlayback.MediaPlugin
 import app.linkpoint.core.scene.RenderTierPolicy
+import app.linkpoint.core.scene.Vec3
 import app.linkpoint.viewer.data.GridWebViewStorageManager
 import app.linkpoint.viewer.mediaaudio.MediaAudioHostBridge
 import java.nio.ByteBuffer
 import java.util.UUID
+import kotlin.math.sqrt
 
 /** Stable key identifying a single prim face's offscreen Shared Media slot. */
 data class HudSharedMediaFaceKey(
@@ -34,10 +37,12 @@ data class HudSharedMediaFaceKey(
 }
 
 /**
- * Offscreen rendering surface backing a single HUD Shared Media face.
+ * Offscreen rendering surface backing a single Shared Media face (worn HUD, non-HUD attachment,
+ * or nearby in-world prim).
  *
  * Abstracted from Android [WebView]/[Bitmap] so lifecycle, pooling, throttling, dimension capping,
- * and queue backpressure can be tested deterministically on the JVM as well as under Robolectric.
+ * mute syncing, and queue backpressure can be tested deterministically on the JVM as well as under
+ * Robolectric.
  */
 interface HudSharedMediaSurface {
     val width: Int
@@ -48,6 +53,9 @@ interface HudSharedMediaSurface {
     fun resize(width: Int, height: Int)
 
     fun loadUrl(url: String)
+
+    /** Applies mute state to the underlying media surface (no-op by default for headless fakes). */
+    fun setMuted(muted: Boolean) {}
 
     /**
      * Captures the current surface contents as top-left-origin row-major RGBA8 bytes
@@ -70,13 +78,18 @@ class AndroidOffscreenWebViewSurface(
     private val webViewStorage: GridWebViewStorageManager? = null,
     private val gridCacheKey: String = "",
     private val appLanguageTagProvider: () -> String = { "" },
+    private val domainFilterCheck: ((String) -> MediaDomainEvaluation)? = null,
+    private val onDomainPromptRequired: ((String) -> Unit)? = null,
+    private val onInterceptNavigation: (String) -> Boolean = DEFAULT_INTERCEPT_NAVIGATION,
     private val onRenderProcessGone: () -> Unit = {},
     private val webViewFactory: (Context) -> WebView = MediaAudioHostBridge::createGuardedWebView,
+    initialMuted: Boolean = true,
 ) : HudSharedMediaSurface {
     private var _width: Int = initialWidth.coerceAtLeast(1)
     private var _height: Int = initialHeight.coerceAtLeast(1)
     private var _loadedUrl: String? = null
     private var _destroyed: Boolean = false
+    private var _muted: Boolean = initialMuted
 
     private var webView: WebView? = null
     var reusableBitmap: Bitmap? = null
@@ -95,24 +108,42 @@ class AndroidOffscreenWebViewSurface(
     override val isDestroyed: Boolean
         get() = _destroyed
 
+    val isMuted: Boolean
+        get() = _muted
+
     init {
         val created = webViewFactory(context).apply {
             val _ = webViewStorage?.attachWebView(this, gridCacheKey)
             MediaAudioHostBridge.configureSharedMediaWebView(this)
-            MediaAudioHostBridge.applySharedMediaWebViewMute(this, muted = true)
+            MediaAudioHostBridge.applySharedMediaWebViewMute(this, muted = _muted)
             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
             setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             isFocusable = false
             isFocusableInTouchMode = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            val effectiveDomainFilterCheck: ((String) -> MediaDomainEvaluation)? =
+                if (domainFilterCheck == null && onInterceptNavigation === DEFAULT_INTERCEPT_NAVIGATION) {
+                    null
+                } else {
+                    { candidate ->
+                        if (onInterceptNavigation(candidate)) {
+                            MediaDomainEvaluation.BLOCKED
+                        } else {
+                            domainFilterCheck?.invoke(candidate) ?: MediaDomainEvaluation.ALLOWED
+                        }
+                    }
+                }
             webViewClient = MediaAudioHostBridge.createSharedMediaWebViewClient(
-                isMutedProvider = { true },
+                isMutedProvider = { _muted },
                 onRenderProcessGoneCallback = { crashedView ->
                     if (crashedView === webView) {
                         destroy()
                         onRenderProcessGone()
                     }
                 },
+                domainFilterCheck = effectiveDomainFilterCheck,
+                onDomainPromptRequired = onDomainPromptRequired,
+                onInterceptNavigation = onInterceptNavigation,
             )
             setWillNotDraw(false)
         }
@@ -122,6 +153,14 @@ class AndroidOffscreenWebViewSurface(
         hostContainer?.addView(created, initialParams)
         val _ = runCatching { created.onResume() }
         layoutWebView(created, _width, _height)
+    }
+
+    override fun setMuted(muted: Boolean) {
+        if (_destroyed || _muted == muted) return
+        _muted = muted
+        webView?.let { wv ->
+            MediaAudioHostBridge.applySharedMediaWebViewMute(wv, muted = muted)
+        }
     }
 
     override fun resize(width: Int, height: Int) {
@@ -149,6 +188,21 @@ class AndroidOffscreenWebViewSurface(
         if (_destroyed) return
         val wv = webView ?: return
         if (!MediaAudioHostBridge.isSyntacticallyAllowedSharedMediaUrl(url)) return
+        if (onInterceptNavigation(url)) return
+        when (domainFilterCheck?.invoke(url)) {
+            MediaDomainEvaluation.BLOCKED,
+            MediaDomainEvaluation.INVALID_HOST,
+            -> return
+
+            MediaDomainEvaluation.PROMPT_REQUIRED -> {
+                onDomainPromptRequired?.invoke(url)
+                return
+            }
+
+            MediaDomainEvaluation.ALLOWED,
+            null,
+            -> Unit
+        }
         val headers = MediaAudioHostBridge.acceptLanguageHeaders(
             context = context,
             explicitLanguageTag = appLanguageTagProvider().takeIf { it.isNotBlank() },
@@ -220,16 +274,23 @@ class AndroidOffscreenWebViewSurface(
         wv.measure(widthSpec, heightSpec)
         wv.layout(0, 0, width, height)
     }
+
+    private companion object {
+        val DEFAULT_INTERCEPT_NAVIGATION: (String) -> Boolean = { false }
+    }
 }
 
 /**
- * Offscreen [WebView] Bitmap producer for worn HUD Shared Media faces.
+ * Offscreen [WebView] Bitmap producer for worn HUDs, non-HUD avatar attachments, and nearby
+ * in-world Shared Media faces.
  *
- * Polls [ViewerSession.mediaImplsSnapshot] for worn HUD prim faces (`BeaconClassifier.isHudAttachment`)
- * in [MediaPlaybackState.LOADING] or [MediaPlaybackState.PLAYING] state, renders each active face
- * into a bounded offscreen [WebView] pool, and submits throttled (5–10 Hz) RGBA8 frames to
- * [ViewerSession.submitMediaFrame] while respecting [RenderTierPolicy.maxMediaTextureDimension] and
- * [DeviceTierDefaults.mediaFrameQueueMaxBytes] backpressure.
+ * Polls [ViewerSession.mediaImplsSnapshot] for faces in [MediaPlaybackState.LOADING] or
+ * [MediaPlaybackState.PLAYING] state, ranks them in strict priority order (focused face first,
+ * worn HUD faces second, nearby in-world/body-attachment faces third with spatial stickiness
+ * hysteresis), renders each selected face into a single device-tier bounded offscreen [WebView]
+ * pool (2/3/4 slots), and submits throttled RGBA8 frames to [ViewerSession.submitMediaFrame]
+ * while respecting [RenderTierPolicy.maxMediaTextureDimension], [ObjectMediaPlayback.LOW_PRIORITY_MAX_SIZE]
+ * for unfocused in-world faces, and [DeviceTierDefaults.mediaFrameQueueMaxBytes] backpressure.
  */
 class HudSharedMediaWebViewProducer(
     private val session: ViewerSession,
@@ -239,6 +300,23 @@ class HudSharedMediaWebViewProducer(
     private val maxPoolSizeProvider: (DeviceTier) -> Int = ::defaultMaxPoolSizeForTier,
     private val queueByteBudgetProvider: (DeviceTier) -> Long = { DeviceTierDefaults.forTier(it).mediaFrameQueueMaxBytes },
     private val clockMs: () -> Long = SystemClock::elapsedRealtime,
+    private val domainFilterCheck: ((String) -> MediaDomainEvaluation)? = null,
+    private val onDomainPromptRequired: ((String) -> Unit)? = null,
+    private val faceSurfaceFactory: (
+        (
+            key: HudSharedMediaFaceKey,
+            width: Int,
+            height: Int,
+            onInterceptNavigation: (String) -> Boolean,
+            onRenderProcessGone: () -> Unit,
+        ) -> HudSharedMediaSurface?
+    )? = null,
+    private val referencePositionProvider: () -> Vec3? = { session.agentPosition.value },
+    maxWorldMediaDistanceMeters: Float = DEFAULT_MAX_WORLD_MEDIA_DISTANCE_METERS,
+    distanceHysteresisMeters: Float = DEFAULT_DISTANCE_HYSTERESIS_METERS,
+    lowPriorityCaptureIntervalMs: Long = DEFAULT_LOW_PRIORITY_CAPTURE_INTERVAL_MS,
+    private val mediaEnabledProvider: () -> Boolean = { true },
+    private val isMutedProvider: () -> Boolean = { true },
 ) {
     private data class ActiveSlot(
         val key: HudSharedMediaFaceKey,
@@ -246,10 +324,33 @@ class HudSharedMediaWebViewProducer(
         var lastCaptureMs: Long? = null,
     )
 
-    /** Effective per-face capture interval clamped to the 5–10 Hz guardrail window (`100..200 ms`). */
+    /** Effective per-face capture interval for focused faces and worn HUDs (`100..200 ms`, 5–10 Hz). */
     val effectiveCaptureIntervalMs: Long = captureIntervalMs.coerceIn(MIN_CAPTURE_INTERVAL_MS, MAX_CAPTURE_INTERVAL_MS)
 
+    /** Effective per-face capture interval for unfocused in-world/attachment faces (slower cadence). */
+    val effectiveLowPriorityCaptureIntervalMs: Long = lowPriorityCaptureIntervalMs.coerceIn(
+        effectiveCaptureIntervalMs,
+        MAX_LOW_PRIORITY_CAPTURE_INTERVAL_MS,
+    )
+
+    /** Maximum distance (meters) from camera/avatar for admitting unfocused in-world faces. */
+    val effectiveMaxWorldMediaDistanceMeters: Float =
+        if (maxWorldMediaDistanceMeters.isNaN()) {
+            DEFAULT_MAX_WORLD_MEDIA_DISTANCE_METERS
+        } else {
+            maxWorldMediaDistanceMeters.coerceAtLeast(0f)
+        }
+
+    /** Spatial stickiness hysteresis margin (meters) applied to already-pooled in-world faces. */
+    val effectiveDistanceHysteresisMeters: Float =
+        if (!distanceHysteresisMeters.isFinite()) {
+            0f
+        } else {
+            distanceHysteresisMeters.coerceAtLeast(0f)
+        }
+
     private val slots = LinkedHashMap<HudSharedMediaFaceKey, ActiveSlot>()
+    private val worldPosScratch = FloatArray(3)
     private var disposed: Boolean = false
 
     val activePoolSize: Int
@@ -260,8 +361,8 @@ class HudSharedMediaWebViewProducer(
 
     /**
      * Polls [ViewerSession.mediaImplsSnapshot], reconciles the bounded offscreen WebView pool,
-     * destroys detached/stopped/evicted surfaces, and captures throttled RGBA8 frames into
-     * [ViewerSession.submitMediaFrame].
+     * destroys detached/stopped/out-of-range/policy-blocked/evicted surfaces, and captures
+     * throttled RGBA8 frames into [ViewerSession.submitMediaFrame].
      *
      * Must be invoked on the Android main thread when using [AndroidOffscreenWebViewSurface].
      *
@@ -269,15 +370,20 @@ class HudSharedMediaWebViewProducer(
      */
     fun pollAndProduce(nowMs: Long = clockMs()): Int {
         if (disposed) return 0
+        if (!mediaEnabledProvider()) {
+            clear()
+            return 0
+        }
 
         val tier = deviceTierProvider()
         val maxDim = RenderTierPolicy.forTier(tier).maxMediaTextureDimension
         val maxPoolSize = maxPoolSizeProvider(tier).coerceAtLeast(1)
 
-        val candidates = collectActiveHudCandidates()
+        val candidates = collectActiveMediaCandidates()
         val activeKeys = candidates.mapTo(HashSet(candidates.size)) { it.key }
 
-        // Destroy and remove any slot whose HUD detached, stopped, paused, unloaded, or crashed.
+        // Destroy and remove any slot whose object left range, detached, stopped, paused, failed
+        // policy checks, or crashed.
         val iterator = slots.entries.iterator()
         while (iterator.hasNext()) {
             val (key, slot) = iterator.next()
@@ -287,9 +393,12 @@ class HudSharedMediaWebViewProducer(
             }
         }
 
-        // Prioritize focused faces first, then already-pooled faces (avoids thrashing), then key order.
+        // Strict priority: focused face first, worn HUD faces second, nearby in-world faces third
+        // (using stickiness-adjusted effective distance), then already-pooled faces, then key order.
         val prioritized = candidates.sortedWith(
-            compareByDescending<HudMediaCandidate> { it.impl.focused }
+            compareByDescending<MediaCandidate> { it.impl.focused }
+                .thenByDescending { it.isHud }
+                .thenBy { it.effectiveDistanceMeters }
                 .thenByDescending { it.key in slots }
                 .thenBy { it.key },
         )
@@ -309,20 +418,36 @@ class HudSharedMediaWebViewProducer(
         var submittedCount = 0
         var submittedBytesThisTick = 0L
         val queueBudget = queueByteBudgetProvider(tier).coerceAtLeast(1L)
+        val globallyMuted = isMutedProvider()
         for (candidate in selected) {
-            val (targetWidth, targetHeight) = resolveCappedDimensions(candidate.impl, maxDim)
+            val (targetWidth, targetHeight) = resolveCappedDimensions(
+                impl = candidate.impl,
+                maxMediaTextureDimension = maxDim,
+                lowPriority = candidate.isLowPriority,
+            )
             val slot = getOrCreateSlot(candidate.key, targetWidth, targetHeight) ?: continue
+
+            // Unfocused offscreen faces stay muted to prevent unsolicited multi-source audio;
+            // focused faces follow the viewer's mute state.
+            val effectiveMuted = globallyMuted || !candidate.impl.focused
+            slot.surface.setMuted(effectiveMuted)
 
             if (slot.surface.width != targetWidth || slot.surface.height != targetHeight) {
                 slot.surface.resize(targetWidth, targetHeight)
+                slot.lastCaptureMs = null
             }
             if (slot.surface.loadedUrl != candidate.url) {
                 slot.surface.loadUrl(candidate.url)
                 slot.lastCaptureMs = null
             }
 
+            val captureInterval = if (candidate.isLowPriority) {
+                effectiveLowPriorityCaptureIntervalMs
+            } else {
+                effectiveCaptureIntervalMs
+            }
             val lastCapture = slot.lastCaptureMs
-            if (lastCapture != null && nowMs - lastCapture < effectiveCaptureIntervalMs) {
+            if (lastCapture != null && nowMs - lastCapture < captureInterval) {
                 continue
             }
 
@@ -369,24 +494,49 @@ class HudSharedMediaWebViewProducer(
         clear()
     }
 
-    private data class HudMediaCandidate(
+    private data class MediaCandidate(
         val key: HudSharedMediaFaceKey,
         val impl: MediaImplState,
         val url: String,
+        val isHud: Boolean,
+        val isLowPriority: Boolean,
+        val distanceMeters: Float,
+        val effectiveDistanceMeters: Float,
     )
 
-    private fun collectActiveHudCandidates(): List<HudMediaCandidate> {
+    private fun collectActiveMediaCandidates(): List<MediaCandidate> {
         val snapshot = session.mediaImplsSnapshot()
         if (snapshot.isEmpty()) return emptyList()
-        val result = ArrayList<HudMediaCandidate>(snapshot.size)
+        val referencePos = referencePositionProvider()?.takeIf {
+            it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
+        }
+        val result = ArrayList<MediaCandidate>(snapshot.size)
         for (impl in snapshot) {
             if (impl.state != MediaPlaybackState.LOADING && impl.state != MediaPlaybackState.PLAYING) {
                 continue
             }
             val obj = session.scene.findByFullId(impl.objectId) ?: continue
-            if (!BeaconClassifier.isHudAttachment(session.scene, obj)) {
-                continue
+            val isHud = BeaconClassifier.isHudAttachment(session.scene, obj)
+            val key = HudSharedMediaFaceKey(impl.objectId, impl.faceIndex)
+            val alreadyPooled = key in slots
+
+            val distanceMeters: Float
+            if (isHud) {
+                distanceMeters = 0f
+            } else {
+                distanceMeters = computeWorldDistanceMeters(obj, referencePos)
+                if (!impl.focused) {
+                    val allowedDistance = if (alreadyPooled) {
+                        effectiveMaxWorldMediaDistanceMeters + effectiveDistanceHysteresisMeters
+                    } else {
+                        effectiveMaxWorldMediaDistanceMeters
+                    }
+                    if (!distanceMeters.isFinite() || distanceMeters > allowedDistance) {
+                        continue
+                    }
+                }
             }
+
             val url = impl.currentUrl.ifBlank { impl.homeUrl }.trim()
             if (url.isEmpty() || !MediaAudioHostBridge.isSyntacticallyAllowedSharedMediaUrl(url)) {
                 continue
@@ -394,13 +544,59 @@ class HudSharedMediaWebViewProducer(
             if (!isWebPlayable(impl, url)) {
                 continue
             }
-            result += HudMediaCandidate(
-                key = HudSharedMediaFaceKey(impl.objectId, impl.faceIndex),
+            val mediaEntry = obj.mediaEntries.getOrNull(impl.faceIndex)
+            if (mediaEntry != null && !ObjectMediaPlayback.passesWhitelist(mediaEntry, url)) {
+                continue
+            }
+            when (domainFilterCheck?.invoke(url)) {
+                MediaDomainEvaluation.BLOCKED,
+                MediaDomainEvaluation.INVALID_HOST,
+                -> continue
+
+                MediaDomainEvaluation.PROMPT_REQUIRED -> {
+                    onDomainPromptRequired?.invoke(url)
+                    continue
+                }
+
+                MediaDomainEvaluation.ALLOWED,
+                null,
+                -> Unit
+            }
+
+            val effectiveDistance = when {
+                isHud -> 0f
+                !distanceMeters.isFinite() -> Float.POSITIVE_INFINITY
+                alreadyPooled -> (distanceMeters - effectiveDistanceHysteresisMeters).coerceAtLeast(0f)
+                else -> distanceMeters
+            }
+            result += MediaCandidate(
+                key = key,
                 impl = impl,
                 url = url,
+                isHud = isHud,
+                isLowPriority = !impl.focused && !isHud,
+                distanceMeters = distanceMeters,
+                effectiveDistanceMeters = effectiveDistance,
             )
         }
         return result
+    }
+
+    private fun computeWorldDistanceMeters(
+        obj: app.linkpoint.core.scene.SimObject,
+        referencePos: Vec3?,
+    ): Float {
+        if (referencePos == null) return Float.POSITIVE_INFINITY
+        if (!session.scene.worldPosition(obj, worldPosScratch)) return Float.POSITIVE_INFINITY
+        val ox = worldPosScratch[0]
+        val oy = worldPosScratch[1]
+        val oz = worldPosScratch[2]
+        if (!ox.isFinite() || !oy.isFinite() || !oz.isFinite()) return Float.POSITIVE_INFINITY
+        val dx = ox - referencePos.x
+        val dy = oy - referencePos.y
+        val dz = oz - referencePos.z
+        val dist = sqrt(dx * dx + dy * dy + dz * dz)
+        return if (dist.isFinite()) dist else Float.POSITIVE_INFINITY
     }
 
     private fun isWebPlayable(impl: MediaImplState, url: String): Boolean {
@@ -408,6 +604,12 @@ class HudSharedMediaWebViewProducer(
         if (impl.plugin == MediaPlugin.WEB) return true
         val resolved = MediaAudioHostBridge.resolveSharedMediaPlugin(url)
         return resolved != MediaPlugin.VIDEO
+    }
+
+    private fun passesFaceWhitelist(key: HudSharedMediaFaceKey, candidateUrl: String): Boolean {
+        val obj = session.scene.findByFullId(key.objectId) ?: return false
+        val entry = obj.mediaEntries.getOrNull(key.faceIndex) ?: return true
+        return ObjectMediaPlayback.passesWhitelist(entry, candidateUrl)
     }
 
     private fun getOrCreateSlot(
@@ -423,8 +625,13 @@ class HudSharedMediaWebViewProducer(
             val _ = slots.remove(key)
             existing.surface.destroy()
         }
+        val onInterceptNavigation: (String) -> Boolean = { candidateUrl ->
+            !passesFaceWhitelist(key, candidateUrl)
+        }
         val createdSurface = runCatching {
-            surfaceFactory(width, height) {
+            faceSurfaceFactory?.invoke(key, width, height, onInterceptNavigation) {
+                evictFace(key)
+            } ?: surfaceFactory(width, height) {
                 evictFace(key)
             }
         }.getOrNull() ?: return null
@@ -448,6 +655,18 @@ class HudSharedMediaWebViewProducer(
         /** Default 8 Hz cadence (`125 ms`), comfortably inside the 5–10 Hz target band. */
         const val DEFAULT_CAPTURE_INTERVAL_MS: Long = 125L
 
+        /** Default 2 Hz cadence (`500 ms`) for unfocused in-world / non-HUD attachment faces. */
+        const val DEFAULT_LOW_PRIORITY_CAPTURE_INTERVAL_MS: Long = 500L
+
+        /** Upper bound (`2000 ms`) for low-priority unfocused in-world capture cadence. */
+        const val MAX_LOW_PRIORITY_CAPTURE_INTERVAL_MS: Long = 2_000L
+
+        /** Default maximum range (meters) from camera/avatar for unfocused in-world Shared Media. */
+        const val DEFAULT_MAX_WORLD_MEDIA_DISTANCE_METERS: Float = 32f
+
+        /** Default spatial stickiness hysteresis (meters) to avoid WebView slot churn on small motion. */
+        const val DEFAULT_DISTANCE_HYSTERESIS_METERS: Float = 3f
+
         const val CONSTRAINED_MAX_WEBVIEW_POOL_SIZE: Int = 2
         const val STANDARD_MAX_WEBVIEW_POOL_SIZE: Int = 3
         const val HIGH_END_MAX_WEBVIEW_POOL_SIZE: Int = 4
@@ -461,23 +680,37 @@ class HudSharedMediaWebViewProducer(
         internal fun resolveCappedDimensions(
             impl: MediaImplState,
             maxMediaTextureDimension: Int,
+            lowPriority: Boolean = false,
         ): Pair<Int, Int> {
             val safeMax = maxMediaTextureDimension.coerceIn(1, ObjectMediaPlayback.MAX_TEXTURE_SIZE)
+            val effectiveCap = if (lowPriority) {
+                minOf(safeMax, ObjectMediaPlayback.LOW_PRIORITY_MAX_SIZE)
+            } else {
+                safeMax
+            }
             val baseW = if (impl.textureWidth > 0) impl.textureWidth else impl.widthPx
             val baseH = if (impl.textureHeight > 0) impl.textureHeight else impl.heightPx
             val (resolvedW, resolvedH) = if (baseW > 0 && baseH > 0) {
-                baseW.coerceAtMost(safeMax) to baseH.coerceAtMost(safeMax)
+                var w = baseW
+                var h = baseH
+                if (lowPriority) {
+                    while (maxOf(w, h) > effectiveCap) {
+                        w = (w / 2).coerceAtLeast(1)
+                        h = (h / 2).coerceAtLeast(1)
+                    }
+                }
+                w.coerceAtMost(effectiveCap) to h.coerceAtMost(effectiveCap)
             } else {
                 ObjectMediaPlayback.resolveTextureSize(
                     entryWidth = impl.widthPx,
                     entryHeight = impl.heightPx,
                     naturalWidth = 0,
                     naturalHeight = 0,
-                    lowPriority = false,
-                    maxTextureDimension = safeMax,
+                    lowPriority = lowPriority,
+                    maxTextureDimension = effectiveCap,
                 )
             }
-            return resolvedW.coerceIn(1, safeMax) to resolvedH.coerceIn(1, safeMax)
+            return resolvedW.coerceIn(1, effectiveCap) to resolvedH.coerceIn(1, effectiveCap)
         }
 
         /** Production factory creating offscreen Android [WebView] surfaces via [MediaAudioHostBridge]. */
@@ -489,14 +722,28 @@ class HudSharedMediaWebViewProducer(
             webViewStorage: GridWebViewStorageManager? = null,
             gridCacheKeyProvider: () -> String = { "" },
             appLanguageTagProvider: () -> String = { "" },
+            domainFilterCheck: ((String) -> MediaDomainEvaluation)? = null,
+            onDomainPromptRequired: ((String) -> Unit)? = null,
             captureIntervalMs: Long = DEFAULT_CAPTURE_INTERVAL_MS,
             maxPoolSizeProvider: (DeviceTier) -> Int = ::defaultMaxPoolSizeForTier,
             clockMs: () -> Long = SystemClock::elapsedRealtime,
             webViewFactory: (Context) -> WebView = MediaAudioHostBridge::createGuardedWebView,
+            referencePositionProvider: () -> Vec3? = { session.agentPosition.value },
+            maxWorldMediaDistanceMeters: Float = DEFAULT_MAX_WORLD_MEDIA_DISTANCE_METERS,
+            distanceHysteresisMeters: Float = DEFAULT_DISTANCE_HYSTERESIS_METERS,
+            lowPriorityCaptureIntervalMs: Long = DEFAULT_LOW_PRIORITY_CAPTURE_INTERVAL_MS,
+            mediaEnabledProvider: () -> Boolean = { true },
+            isMutedProvider: () -> Boolean = { true },
         ): HudSharedMediaWebViewProducer = HudSharedMediaWebViewProducer(
             session = session,
             deviceTierProvider = deviceTierProvider,
-            surfaceFactory = { width, height, onRenderProcessGone ->
+            surfaceFactory = { _, _, _ -> null },
+            captureIntervalMs = captureIntervalMs,
+            maxPoolSizeProvider = maxPoolSizeProvider,
+            clockMs = clockMs,
+            domainFilterCheck = domainFilterCheck,
+            onDomainPromptRequired = onDomainPromptRequired,
+            faceSurfaceFactory = { _, width, height, onInterceptNavigation, onRenderProcessGone ->
                 AndroidOffscreenWebViewSurface(
                     context = context,
                     initialWidth = width,
@@ -505,13 +752,19 @@ class HudSharedMediaWebViewProducer(
                     webViewStorage = webViewStorage,
                     gridCacheKey = gridCacheKeyProvider(),
                     appLanguageTagProvider = appLanguageTagProvider,
+                    domainFilterCheck = domainFilterCheck,
+                    onDomainPromptRequired = onDomainPromptRequired,
+                    onInterceptNavigation = onInterceptNavigation,
                     onRenderProcessGone = onRenderProcessGone,
                     webViewFactory = webViewFactory,
                 )
             },
-            captureIntervalMs = captureIntervalMs,
-            maxPoolSizeProvider = maxPoolSizeProvider,
-            clockMs = clockMs,
+            referencePositionProvider = referencePositionProvider,
+            maxWorldMediaDistanceMeters = maxWorldMediaDistanceMeters,
+            distanceHysteresisMeters = distanceHysteresisMeters,
+            lowPriorityCaptureIntervalMs = lowPriorityCaptureIntervalMs,
+            mediaEnabledProvider = mediaEnabledProvider,
+            isMutedProvider = isMutedProvider,
         )
     }
 }
