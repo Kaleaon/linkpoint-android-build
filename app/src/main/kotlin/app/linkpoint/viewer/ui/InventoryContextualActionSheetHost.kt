@@ -47,6 +47,10 @@ internal fun InventoryContextualActionSheetHost(
     onPasteClipboardAsLink: (InventoryFolder) -> Unit,
     folders: List<InventoryFolder>,
     items: List<InventoryItem>,
+    otherPaneTarget: InventoryOtherPaneTarget? = null,
+    onMoveTargetToOtherPane: ((InventoryTarget, InventoryOtherPaneTarget) -> Unit)? = null,
+    onCopyItemToOtherPane: ((InventoryItem, InventoryOtherPaneTarget) -> Unit)? = null,
+    onPasteLinkItemToOtherPane: ((InventoryItem, InventoryOtherPaneTarget) -> Unit)? = null,
 ) {
     with(uiState) {
         if (showFilterSheet) {
@@ -55,6 +59,10 @@ internal fun InventoryContextualActionSheetHost(
                 selectedAssetTypes = selectedAssetTypes,
                 enabled = !mutationBusy,
                 hasPersistedLastLogoff = hasPersistedLastLogoff,
+                sortSystemFoldersToTop = sortSystemFoldersToTop,
+                alwaysSortFoldersByName = alwaysSortFoldersByName,
+                onToggleSortSystemFoldersToTop = { checked -> sortSystemFoldersToTop = checked },
+                onToggleAlwaysSortFoldersByName = { checked -> alwaysSortFoldersByName = checked },
                 onSelectAssetFilter = { assetFilter ->
                     clearActiveSelection()
                     val next = InventoryChipFilterSelection(baseFilterState, selectedAssetTypes)
@@ -110,6 +118,12 @@ internal fun InventoryContextualActionSheetHost(
                         dateFilter = baseFilterState.dateFilter.copy(daysAgo = days.coerceAtLeast(0)),
                     )
                 },
+                onSelectLinkFilter = { linkFilter ->
+                    clearActiveSelection()
+                    baseFilterState = baseFilterState.copy(
+                        linkFilter = linkFilter.takeUnless { it == InventoryLinkFilter.defaultFor(filterState.tab) },
+                    )
+                },
                 onReset = { clearSearchAndFilters() },
                 onDismiss = { showFilterSheet = false },
             )
@@ -119,6 +133,7 @@ internal fun InventoryContextualActionSheetHost(
         activeSheetTarget?.let { target ->
             val clipboard = LocalClipboard.current
             val ctx = LocalContext.current
+            val itemActionController = rememberInventoryItemActionController(host)
             val slurlCopiedMsg = stringResource(R.string.world_places_slurl_copied)
             val unresolvedLandmarkMsg = stringResource(R.string.world_places_landmark_unresolved)
             val disconnectedMsg = stringResource(R.string.shell_reconnecting_action_unavailable)
@@ -127,6 +142,25 @@ internal fun InventoryContextualActionSheetHost(
                 inv = inv,
                 host = host,
                 mutationBusy = mutationBusy,
+                otherPaneTarget = otherPaneTarget,
+                onMoveToOtherPane = onMoveTargetToOtherPane?.let { handler ->
+                    { targetToMove, dest ->
+                        activeSheetTarget = null
+                        handler(targetToMove, dest)
+                    }
+                },
+                onCopyToOtherPane = onCopyItemToOtherPane?.let { handler ->
+                    { itemToCopy, dest ->
+                        activeSheetTarget = null
+                        handler(itemToCopy, dest)
+                    }
+                },
+                onPasteLinkToOtherPane = onPasteLinkItemToOtherPane?.let { handler ->
+                    { itemToLink, dest ->
+                        activeSheetTarget = null
+                        handler(itemToLink, dest)
+                    }
+                },
                 onDismiss = { activeSheetTarget = null },
                 onPrimaryLandmarkTeleport = { item ->
                     activeSheetTarget = null
@@ -215,6 +249,10 @@ internal fun InventoryContextualActionSheetHost(
                     activeSheetTarget = null
                     editingGestureItem = item
                 },
+                onOpenMaterial = { item ->
+                    activeSheetTarget = null
+                    editingMaterialItem = item
+                },
                 onNewNotecard = { folderId ->
                     activeSheetTarget = null
                     notecardEditorMode = NotecardEditMode.Create(folderId)
@@ -226,6 +264,14 @@ internal fun InventoryContextualActionSheetHost(
                         editingScriptIsNewState.value = true
                         editingScript = created
                     }
+                },
+                onNewGesture = { folderId ->
+                    activeSheetTarget = null
+                    creatingGestureFolderId = folderId
+                },
+                onNewMaterial = { folderId ->
+                    activeSheetTarget = null
+                    creatingMaterialFolderId = folderId
                 },
                 onNewClothes = { folderId ->
                     activeSheetTarget = null
@@ -241,6 +287,13 @@ internal fun InventoryContextualActionSheetHost(
                         initialPage = InventoryCreateMenuPage.BODY_PARTS,
                     )
                 },
+                onNewSettings = { folderId ->
+                    activeSheetTarget = null
+                    createMenuStateHolder.value = InventoryCreateMenuState(
+                        folderId = folderId,
+                        initialPage = InventoryCreateMenuPage.SETTINGS,
+                    )
+                },
                 onWearFolderOutfit = { folder, replace ->
                     if (!InventoryActionLogic.canMutateOutfit(
                             isConnected = host.session.state.value == ConnectionState.CONNECTED,
@@ -253,6 +306,9 @@ internal fun InventoryContextualActionSheetHost(
                     val isLibraryFolder = inv.isLibraryFolder(folder.id)
                     uiScope.launch {
                         val result = host.session.wearOutfitFolderResult(folder.id, replace = replace)
+                        if (result.isSuccess) {
+                            host.recordOutfitWear(folder.id, fallbackName = folder.name)
+                        }
                         val outcome = InventoryActionLogic.formatOutfitActionOutcome(ctx, result) { ok ->
                             val libraryDetail = if (isLibraryFolder) ok.detail?.takeIf { it.isNotBlank() } else null
                             if (libraryDetail != null) {
@@ -381,9 +437,30 @@ internal fun InventoryContextualActionSheetHost(
                 },
                 onRezItem = { item ->
                     activeSheetTarget = null
-                    val result = host.session.rezInventoryItemResult(item)
+                    val result = itemActionController.rezItem(item, isBusy = mutationBusy)
                     outfitNotice = InventoryActionLogic.formatOutfitActionResult(ctx, result) { ok ->
                         ok.detail?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.world_drop_rezzed_in_world, item.name)
+                    }
+                },
+                onRestoreToLastPosition = { item ->
+                    activeSheetTarget = null
+                    val platform = host.session.gridCapabilityProfile.value.platform
+                    val isSecondLifeGrid = platform != app.linkpoint.core.net.GridPlatform.OPENSIM &&
+                        platform != app.linkpoint.core.net.GridPlatform.LOCAL
+                    val partition = InventoryActionLogic.partitionRestoreToWorldItems(
+                        state = inv,
+                        items = listOf(item),
+                        isSecondLifeGrid = isSecondLifeGrid,
+                        allowNoCopyRestoreToWorld = host.session.allowNoCopyRezRestoreToWorld,
+                    )
+                    if (partition.hasGuardedNoCopy) {
+                        pendingNoCopyRestoreItems = listOf(item)
+                    } else {
+                        val result = host.session.restoreInventoryItemToWorldResult(item)
+                        outfitNotice = InventoryActionLogic.formatOutfitActionResult(ctx, result) { ok ->
+                            ok.detail?.takeIf { it.isNotBlank() }
+                                ?: ctx.getString(R.string.world_inventory_restored_to_last_position, LocaleFormatters.isolateBidi(item.name))
+                        }
                     }
                 },
                 onAddAnimationToAo = { item ->
@@ -394,6 +471,10 @@ internal fun InventoryContextualActionSheetHost(
                     activeSheetTarget = null
                     newFolderName = ""
                     createFolderParentId = parentId
+                },
+                onUngroupFolder = { folder ->
+                    activeSheetTarget = null
+                    confirmUngroupFolder = folder
                 },
                 onRename = { t ->
                     activeSheetTarget = null
@@ -407,6 +488,26 @@ internal fun InventoryContextualActionSheetHost(
                 onCopy = { item ->
                     activeSheetTarget = null
                     copyingTarget = item
+                },
+                onCopyToSuitcase = { item, suitcaseId ->
+                    activeSheetTarget = null
+                    if (host.session.state.value != ConnectionState.CONNECTED) {
+                        outfitNotice = disconnectedMsg
+                    } else {
+                        runMutation(ctx.getString(R.string.inventory_copied_to_suitcase_notice, LocaleFormatters.isolateBidi(item.name))) {
+                            val _ = host.session.copyInventoryItemAsync(item.id, suitcaseId)
+                        }
+                    }
+                },
+                onMoveToSuitcase = { item, suitcaseId ->
+                    activeSheetTarget = null
+                    if (host.session.state.value != ConnectionState.CONNECTED) {
+                        outfitNotice = disconnectedMsg
+                    } else {
+                        runMutation(ctx.getString(R.string.inventory_moved_to_suitcase_notice, LocaleFormatters.isolateBidi(item.name))) {
+                            host.session.moveInventoryItemAsync(item.id, suitcaseId)
+                        }
+                    }
                 },
                 onCopyToClipboard = { item ->
                     activeSheetTarget = null
@@ -436,9 +537,7 @@ internal fun InventoryContextualActionSheetHost(
                 },
                 onFindOriginal = { item ->
                     activeSheetTarget = null
-                    val isCrawlComplete = !crawlProgress.isCrawling &&
-                        inv.unloadedFolderCount == 0 &&
-                        InventoryActionLogic.unloadedLibraryFolderCount(inv) == 0
+                    val isCrawlComplete = InventoryActionLogic.isFullCrawlComplete(inv, crawlProgress)
                     applyFindOriginalResolution(
                         InventoryActionLogic.resolveFindOriginal(
                             state = inv,
@@ -516,6 +615,9 @@ internal fun InventoryContextualActionSheetHost(
                 },
                 onMoveToTrash = { t ->
                     activeSheetTarget = null
+                    if (t is InventoryTarget.Item && !itemActionController.evaluate(t.item, isBusy = mutationBusy).isTrashEligible) {
+                        return@InventoryActionBottomSheet
+                    }
                     val preDeleteState = host.session.inventory.value
                     val previousParentId = when (t) {
                         is InventoryTarget.Folder -> t.folder.parentId
@@ -542,6 +644,7 @@ internal fun InventoryContextualActionSheetHost(
                                 InventoryClipboardPolicy.pruneOnItemsDeleted(
                                     host.inventoryClipboard.value,
                                     listOf(t.item.id),
+                                    state = preDeleteState,
                                 )
 
                             is InventoryTarget.Folder ->
@@ -583,7 +686,7 @@ internal fun InventoryContextualActionSheetHost(
                     activeSheetTarget = null
                     uiScope.launch {
                         try {
-                            val applied = host.applyInventorySettingsLocally(item)
+                            val applied = host.auroraWeather.applyInventorySettingsLocally(item)
                             outfitNotice = if (applied != null) {
                                 ctx.getString(R.string.social_info_notice_applied_settings_local, item.name)
                             } else {
@@ -605,7 +708,7 @@ internal fun InventoryContextualActionSheetHost(
                     if (!host.session.rlva.canSetEnvironment()) {
                         outfitNotice = ctx.getString(R.string.social_info_notice_env_restricted_rlva)
                     } else {
-                        host.openEepEditorWithSettingsItem(item)
+                        host.auroraWeather.openEepEditorWithSettingsItem(item)
                     }
                 },
                 onUseSharedEnvironment = {
@@ -613,7 +716,7 @@ internal fun InventoryContextualActionSheetHost(
                     if (!host.session.rlva.canSetEnvironment()) {
                         outfitNotice = ctx.getString(R.string.social_info_notice_env_restricted_rlva)
                     } else {
-                        host.useSharedEnvironment()
+                        host.auroraWeather.useSharedEnvironment()
                         outfitNotice = ctx.getString(R.string.social_info_notice_restored_env)
                     }
                 },

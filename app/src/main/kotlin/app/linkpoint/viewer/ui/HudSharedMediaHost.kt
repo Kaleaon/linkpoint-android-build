@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.linkpoint.core.audio.MediaFilterSource
 import app.linkpoint.viewer.media.HudSharedMediaWebViewProducer
 import kotlinx.coroutines.delay
 
@@ -68,6 +69,11 @@ internal fun WorldScreenState.HudSharedMediaProducerEffect(
     val activeGridCacheKey by host.activeGridCacheKey.collectAsStateWithLifecycle()
     val appLanguageTag by host.appLanguageTag.collectAsStateWithLifecycle()
     val latestLanguageTag by rememberUpdatedState(appLanguageTag)
+    val latestMediaFilterEnabled by rememberUpdatedState(audioSettings.mediaFilterEnabled)
+    val latestMediaOn by rememberUpdatedState(audioSettings.mediaOn)
+    val latestMediaMuted by rememberUpdatedState(
+        !audioSettings.effectiveMediaOn || audioSettings.effectiveMediaVolume <= 0f,
+    )
     val producer = remember(ctx, host, activeGridCacheKey, hostContainer) {
         hostContainer?.let { container ->
             HudSharedMediaWebViewProducer.createAndroid(
@@ -78,6 +84,23 @@ internal fun WorldScreenState.HudSharedMediaProducerEffect(
                 webViewStorage = host.webViewStorage,
                 gridCacheKeyProvider = { activeGridCacheKey },
                 appLanguageTagProvider = { latestLanguageTag },
+                domainFilterCheck = { url ->
+                    host.mediaDomainFilterStore.evaluateUrl(
+                        url = url,
+                        filterEnabled = latestMediaFilterEnabled,
+                    )
+                },
+                onDomainPromptRequired = { url ->
+                    val _ = host.mediaDomainFilterStore.requestPrompt(
+                        url = url,
+                        source = MediaFilterSource.SHARED_MEDIA,
+                    )
+                },
+                referencePositionProvider = {
+                    host.currentCameraEyePosition() ?: host.session.agentPosition.value
+                },
+                mediaEnabledProvider = { latestMediaOn },
+                isMutedProvider = { latestMediaMuted },
             )
         }
     }

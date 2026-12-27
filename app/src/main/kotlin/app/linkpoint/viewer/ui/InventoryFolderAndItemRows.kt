@@ -22,10 +22,13 @@ import app.linkpoint.core.model.WornWearable
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.theme.ContainerTone
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLayout
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.theme.NavChrome
-import app.linkpoint.viewer.theme.subtleContainerTint
+import app.linkpoint.viewer.theme.themedSubtleContainerTint
+import app.linkpoint.viewer.ui.components.HapticEffect
+import app.linkpoint.viewer.ui.components.PIP_BOY_MIN_TOUCH_TARGET
 import app.linkpoint.viewer.ui.components.SafeListItem
 import app.linkpoint.viewer.ui.components.SkinCheckboxIndicator
 import app.linkpoint.viewer.ui.components.ThemedEntityIconButton
@@ -39,6 +42,7 @@ internal fun FolderRow(
     folder: InventoryFolder,
     inv: InventoryState,
     showLocation: Boolean,
+    isOpenSimGrid: Boolean = false,
     isMultiSelectMode: Boolean = false,
     isSelected: Boolean = false,
     isHighlighted: Boolean = false,
@@ -51,11 +55,13 @@ internal fun FolderRow(
 ) {
     val isPipBoy = LocalLinkpointLayout.current.navChrome == NavChrome.PIP_BOY
     val cs = MaterialTheme.colorScheme
+    val density = LocalLinkpointLook.current.densityTokens
     val isPipBoyInverted = isPipBoy && (isFocused || (isMultiSelectMode && isSelected) || isHighlighted)
     val parentPath = remember(inv, folder.parentId, showLocation) {
         if (!showLocation) null else folder.parentId?.let { inv.folderBreadcrumb(it) }
     }
     val isUserProtected = inv.isUserProtectedFolder(folder.id)
+    val showSuitcaseBadge = isOpenSimGrid && folder.isSuitcase
     val highlightTagModifier = if (isHighlighted) Modifier.testTag("inventory_highlighted_row") else Modifier
     val rowInteractionModifier = (
         if (isMultiSelectMode) {
@@ -63,6 +69,11 @@ internal fun FolderRow(
                 value = isSelected,
                 enabled = !busy,
                 role = Role.Checkbox,
+                hapticEffect = if (isPipBoy) {
+                    { next -> if (next) HapticEffect.TOGGLE_ON else HapticEffect.TOGGLE_OFF }
+                } else {
+                    null
+                },
                 onValueChange = { onToggleSelect() },
             )
         } else {
@@ -82,33 +93,83 @@ internal fun FolderRow(
         PipBoyFolderRow(
             folder = folder,
             parentPath = parentPath,
+            isUserProtected = isUserProtected,
+            showSuitcaseBadge = showSuitcaseBadge,
             isMultiSelectMode = isMultiSelectMode,
             isSelected = isSelected,
             isPipBoyInverted = isPipBoyInverted,
             busy = busy,
             onOpenActions = onOpenActions,
-            modifier = rowInteractionModifier,
+            modifier = rowInteractionModifier.defaultMinSize(minHeight = PIP_BOY_MIN_TOUCH_TARGET),
         )
         return
     }
     SafeListItem(
-        headlineContent = { Text(folder.name) },
+        headlineContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
+            ) {
+                Text(
+                    text = folder.name,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (showSuitcaseBadge) {
+                    ThemedSurface(
+                        role = ThemedSurfaceRole.BADGE,
+                        containerColor = cs.primaryContainer,
+                        contentColor = cs.onPrimaryContainer,
+                        modifier = Modifier.testTag("inventory_suitcase_badge_${folder.id}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = density.listSpacing, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(density.listSpacing * 0.5f),
+                        ) {
+                            Icon(
+                                imageVector = LinkpointIcons.Inventory.Package,
+                                contentDescription = stringResource(R.string.inventory_suitcase_badge_cd),
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.inventory_suitcase_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        },
         supportingContent = if (parentPath != null) {
             { Text(parentPath, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         } else {
             null
         },
         leadingContent = {
+            val folderIcon = if (showSuitcaseBadge) LinkpointIcons.Inventory.FolderFavorites else LinkpointIcons.Inventory.Folder
+            val folderTint = if (showSuitcaseBadge) cs.primary else LocalContentColor.current
             if (isMultiSelectMode) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                    horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
                 ) {
                     SkinCheckboxIndicator(checked = isSelected, enabled = !busy)
-                    Icon(LinkpointIcons.Inventory.Folder, contentDescription = stringResource(R.string.notecard_asset_type_folder))
+                    Icon(
+                        imageVector = folderIcon,
+                        contentDescription = stringResource(R.string.notecard_asset_type_folder),
+                        tint = folderTint,
+                    )
                 }
             } else {
-                Icon(LinkpointIcons.Inventory.Folder, contentDescription = stringResource(R.string.notecard_asset_type_folder))
+                Icon(
+                    imageVector = folderIcon,
+                    contentDescription = stringResource(R.string.notecard_asset_type_folder),
+                    tint = folderTint,
+                )
             }
         },
         trailingContent = if (isMultiSelectMode) {
@@ -153,8 +214,8 @@ internal fun FolderRow(
             }
         },
         containerColor = when {
-            isMultiSelectMode && isSelected -> MaterialTheme.colorScheme.subtleContainerTint(ContainerTone.PRIMARY, alpha = 0.16f)
-            isHighlighted -> MaterialTheme.colorScheme.subtleContainerTint(ContainerTone.PRIMARY)
+            isMultiSelectMode && isSelected -> MaterialTheme.colorScheme.themedSubtleContainerTint(ContainerTone.PRIMARY, alpha = 0.16f)
+            isHighlighted -> MaterialTheme.colorScheme.themedSubtleContainerTint(ContainerTone.PRIMARY)
             else -> Color.Transparent
         },
         modifier = rowInteractionModifier,
@@ -270,6 +331,11 @@ internal fun ItemRow(
                 value = isSelected,
                 enabled = !busy,
                 role = Role.Checkbox,
+                hapticEffect = if (isPipBoy) {
+                    { next -> if (next) HapticEffect.TOGGLE_ON else HapticEffect.TOGGLE_OFF }
+                } else {
+                    null
+                },
                 onValueChange = { onToggleSelect() },
             )
         } else {
@@ -306,7 +372,7 @@ internal fun ItemRow(
             isPipBoyInverted = isPipBoyInverted,
             busy = busy,
             onOpenActions = onOpenActions,
-            modifier = itemRowModifier,
+            modifier = itemRowModifier.defaultMinSize(minHeight = PIP_BOY_MIN_TOUCH_TARGET),
         )
         return
     }
@@ -359,7 +425,7 @@ internal fun ItemRow(
                         ThemedSurface(
                             role = ThemedSurfaceRole.BADGE,
                             shape = LocalLinkpointLook.current.badgeShape,
-                            containerColor = MaterialTheme.colorScheme.subtleContainerTint(ContainerTone.PRIMARY, alpha = 0.15f),
+                            containerColor = MaterialTheme.colorScheme.themedSubtleContainerTint(ContainerTone.PRIMARY, alpha = 0.15f),
                             borderColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
                             modifier = Modifier.testTag("inventory_item_attached_badge"),
                         ) {
@@ -367,7 +433,7 @@ internal fun ItemRow(
                                 text = stringResource(R.string.social_info_attached_badge),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.listSpacing, vertical = 2.dp),
                             )
                         }
                     }
@@ -382,8 +448,8 @@ internal fun ItemRow(
             }
         },
         containerColor = when {
-            isMultiSelectMode && isSelected -> MaterialTheme.colorScheme.subtleContainerTint(ContainerTone.PRIMARY, alpha = 0.16f)
-            isHighlighted -> MaterialTheme.colorScheme.subtleContainerTint(ContainerTone.PRIMARY)
+            isMultiSelectMode && isSelected -> MaterialTheme.colorScheme.themedSubtleContainerTint(ContainerTone.PRIMARY, alpha = 0.16f)
+            isHighlighted -> MaterialTheme.colorScheme.themedSubtleContainerTint(ContainerTone.PRIMARY)
             else -> Color.Transparent
         },
         modifier = itemRowModifier,

@@ -19,8 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +36,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -58,6 +55,7 @@ import app.linkpoint.viewer.R
 import app.linkpoint.viewer.SubViewEntry
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
 import app.linkpoint.viewer.ui.components.AsyncActionFeedback
@@ -72,6 +70,7 @@ import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedDialog
+import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedSegmentedSubViewBar
@@ -80,13 +79,13 @@ import app.linkpoint.viewer.ui.components.ThemedSwitchRow
 import app.linkpoint.viewer.ui.components.ThemedTextField
 import app.linkpoint.viewer.ui.components.audioClickable
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
+import app.linkpoint.viewer.ui.components.themedEnabledState
 import app.linkpoint.viewer.ui.components.worldTextInputFocus
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 import java.util.UUID
 
 private val inventoryCreationDateFmt: DateTimeFormatter =
@@ -145,11 +144,12 @@ internal fun ResidentPickerDialog(
 
     val query = searchQuery.trim()
     val activeLocaleTags = LocalConfiguration.current.locales.toLanguageTags()
-    val defaultLocale = Locale.getDefault()
+    val activeLocale = LocalConfiguration.current.locales.get(0)
+        ?: LocaleFormatters.defaultLocale()
     val friendOnlineLabel = stringResource(R.string.inventory_share_friend_status_online)
     val friendOfflineLabel = stringResource(R.string.inventory_share_friend_status_offline)
     val friendOptions =
-        remember(friends, knownNames, query, host.session.selfId, activeLocaleTags, defaultLocale, friendOnlineLabel, friendOfflineLabel) {
+        remember(friends, knownNames, query, host.session.selfId, activeLocaleTags, activeLocale, friendOnlineLabel, friendOfflineLabel) {
             friends
                 .filter { it.id != host.session.selfId }
                 .map { f ->
@@ -165,23 +165,23 @@ internal fun ResidentPickerDialog(
                     query.isEmpty() || it.displayName.contains(query, ignoreCase = true)
                 }.sortedWith(
                     compareByDescending<ShareRecipientOption> { it.subtitle == friendOnlineLabel }
-                        .thenBy(LocaleFormatters.stringComparator(locale = defaultLocale)) { it.displayName }
+                        .thenBy(LocaleFormatters.stringComparator(locale = activeLocale)) { it.displayName }
                         .thenBy { it.id },
                 )
         }
 
     val nearbyOptions =
-        remember(nearby, knownNames, query, host.session.selfId, activeLocaleTags, defaultLocale) {
+        remember(nearby, knownNames, query, host.session.selfId, activeLocaleTags, activeLocale) {
             nearby
                 .filter { it.id != host.session.selfId }
                 .map { n ->
                     val name = n.name?.takeIf { it.isNotBlank() } ?: knownNames[n.id] ?: "—"
-                    val dist = n.distance?.let { LocaleFormatters.formatDecimal(it, decimals = 0, template = "%s m") } ?: "—"
+                    val dist = n.distance?.let { LocaleFormatters.formatDecimal(it, decimals = 0, template = "%s m", locale = activeLocale) } ?: "—"
                     ShareRecipientOption(id = n.id, displayName = name, subtitle = dist)
                 }.filter {
                     query.isEmpty() || it.displayName.contains(query, ignoreCase = true)
                 }.sortedWith(
-                    compareBy<ShareRecipientOption, String>(LocaleFormatters.stringComparator(locale = defaultLocale)) { it.displayName }
+                    compareBy<ShareRecipientOption, String>(LocaleFormatters.stringComparator(locale = activeLocale)) { it.displayName }
                         .thenBy { it.id },
                 )
         }
@@ -408,7 +408,7 @@ internal fun ResidentPickerDialog(
                     if (searchQuery.isNotEmpty()) {
                         ThemedIconButton(onClick = { searchQuery = "" }) {
                             Icon(
-                                Icons.Filled.Clear,
+                                LinkpointIcons.Action.ClearInput,
                                 contentDescription = stringResource(R.string.inventory_share_clear_search_cd),
                             )
                         }
@@ -439,7 +439,7 @@ internal fun ResidentPickerDialog(
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp).linkpointPoliteStatus(),
+                    modifier = Modifier.padding(vertical = LocalLinkpointDensity.current.cardPadding).linkpointPoliteStatus(),
                 )
             } else {
                 LazyColumn(
@@ -478,7 +478,7 @@ internal fun ResidentPickerDialog(
                             modifier =
                             Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .alpha(if (rowEnabled) 1f else 0.5f)
+                                .themedEnabledState(rowEnabled)
                                 .testTag("inventory_share_recipient_${option.id}")
                                 .audioClickable(enabled = rowEnabled, role = Role.Button) {
                                     selectRecipient(option)
@@ -692,6 +692,8 @@ internal fun InventoryPropertiesSheet(
     onCopiedUuid: (String) -> Unit = {},
     readOnly: Boolean = false,
 ) {
+    val activeLocale = LocalConfiguration.current.locales.get(0)
+        ?: LocaleFormatters.defaultLocale()
     val context = LocalContext.current
     val knownNames by host.session.knownNames.collectAsStateWithLifecycle()
     val creatorUuidDisplay = item.creatorId.takeUnless { it == Messages.NULL_UUID }?.toString() ?: "—"
@@ -784,13 +786,13 @@ internal fun InventoryPropertiesSheet(
             knownNames[item.ownerId] ?: "—"
         }
     val acquiredLabel =
-        remember(item.creationDate) {
+        remember(item.creationDate, activeLocale) {
             if (item.creationDate <= 0) {
                 "—"
             } else {
                 Instant.ofEpochSecond(item.creationDate.toLong())
                     .atZone(ZoneId.systemDefault())
-                    .format(inventoryCreationDateFmt.withLocale(Locale.getDefault()))
+                    .format(inventoryCreationDateFmt.withLocale(activeLocale))
             }
         }
 
@@ -806,6 +808,7 @@ internal fun InventoryPropertiesSheet(
             null
         },
         modifier = Modifier.testTag("inventory_properties_sheet"),
+        compactHeightScrollAdaptive = false,
         archetype = AdaptiveSheetArchetype.CONTENT_READER,
     ) {
         Column(
@@ -813,8 +816,8 @@ internal fun InventoryPropertiesSheet(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-                .padding(bottom = 24.dp),
+                .padding(horizontal = LocalLinkpointDensity.current.sectionSpacing, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding)
+                .padding(bottom = LocalLinkpointDensity.current.controlHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.microSpacing)) {
@@ -854,7 +857,7 @@ internal fun InventoryPropertiesSheet(
                         text = stringResource(readOnlyNoticeRes),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(10.dp),
+                        modifier = Modifier.padding(LocalLinkpointDensity.current.listSpacing),
                     )
                 }
             }
@@ -1062,9 +1065,9 @@ internal fun InventoryPropertiesSheet(
                 testTag = "inventory_properties_feedback_banner",
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
+            ThemedFlowActionRow(
                 horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing, Alignment.End),
+                verticalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
             ) {
                 ThemedButton(
                     onClick = requestDismiss,

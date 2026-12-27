@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import app.linkpoint.core.model.WearableType
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
 import app.linkpoint.viewer.ui.components.LocaleFormatters
@@ -55,6 +55,10 @@ internal fun InventoryCreateMenuBottomSheet(
     onCreateWearable: (UUID, WearableType) -> Unit,
     onUploadLocalAsset: (UUID) -> Unit,
     onBulkUploadAssets: (UUID) -> Unit = {},
+    onNewGesture: (UUID) -> Unit = {},
+    canCreateMaterial: Boolean = false,
+    onNewMaterial: (UUID) -> Unit = {},
+    onCreateSettings: (UUID, InventorySettingsKind) -> Unit = { _, _ -> },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var currentPage by remember(folderId, initialPage) { mutableStateOf(initialPage) }
@@ -65,24 +69,26 @@ internal fun InventoryCreateMenuBottomSheet(
         InventoryCreateMenuPage.ROOT -> stringResource(R.string.inventory_create_menu_title, LocaleFormatters.isolateBidi(folderName))
         InventoryCreateMenuPage.CLOTHES -> stringResource(R.string.inventory_create_new_clothes)
         InventoryCreateMenuPage.BODY_PARTS -> stringResource(R.string.inventory_create_new_body_parts)
+        InventoryCreateMenuPage.SETTINGS -> stringResource(R.string.inventory_create_new_settings)
     }
 
     ThemedBottomSheet(
         onDismissRequest = onDismiss,
         paneTitleText = sheetTitle,
         sheetState = sheetState,
+        compactHeightScrollAdaptive = false,
         modifier = Modifier.testTag("inventory_create_menu_sheet"),
         archetype = AdaptiveSheetArchetype.CONTENT_READER,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 24.dp),
+                .padding(bottom = LocalLinkpointDensity.current.controlHorizontalPadding),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = LocalLinkpointDensity.current.sectionSpacing, vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
             ) {
@@ -144,6 +150,24 @@ internal fun InventoryCreateMenuBottomSheet(
                                 .testTag("inventory_new_script"),
                         )
                         SafeListItem(
+                            headlineContent = { Text(stringResource(R.string.inventory_create_new_gesture)) },
+                            leadingContent = { Icon(LinkpointIcons.Avatar.GestureHand, contentDescription = null) },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .audioClickable(role = Role.Button) { onNewGesture(folderId) }
+                                .testTag("inventory_new_gesture"),
+                        )
+                        if (canCreateMaterial) {
+                            SafeListItem(
+                                headlineContent = { Text(stringResource(R.string.inventory_create_new_material)) },
+                                leadingContent = { Icon(LinkpointIcons.Layout.Layers, contentDescription = null) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .audioClickable(role = Role.Button) { onNewMaterial(folderId) }
+                                    .testTag("inventory_new_material"),
+                            )
+                        }
+                        SafeListItem(
                             headlineContent = { Text(stringResource(R.string.inventory_create_new_clothes)) },
                             leadingContent = { Icon(LinkpointIcons.Avatar.Outfit, contentDescription = null) },
                             trailingContent = {
@@ -166,8 +190,19 @@ internal fun InventoryCreateMenuBottomSheet(
                                 .testTag("inventory_new_body_parts"),
                         )
                         SafeListItem(
+                            headlineContent = { Text(stringResource(R.string.inventory_create_new_settings)) },
+                            leadingContent = { Icon(LinkpointIcons.World.EnvironmentSun, contentDescription = null) },
+                            trailingContent = {
+                                Icon(LinkpointIcons.Nav.ChevronRight, contentDescription = null)
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .audioClickable(role = Role.Button) { currentPage = InventoryCreateMenuPage.SETTINGS }
+                                .testTag("inventory_new_settings"),
+                        )
+                        SafeListItem(
                             headlineContent = { Text(stringResource(R.string.inventory_create_upload_local_asset)) },
-                            leadingContent = { Icon(Icons.Filled.CloudUpload, contentDescription = null) },
+                            leadingContent = { Icon(LinkpointIcons.System.CloudUpload, contentDescription = null) },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .audioClickable(role = Role.Button) { onUploadLocalAsset(folderId) }
@@ -175,7 +210,7 @@ internal fun InventoryCreateMenuBottomSheet(
                         )
                         SafeListItem(
                             headlineContent = { Text(stringResource(R.string.inventory_create_bulk_upload_assets)) },
-                            leadingContent = { Icon(Icons.Filled.CloudUpload, contentDescription = null) },
+                            leadingContent = { Icon(LinkpointIcons.System.CloudUpload, contentDescription = null) },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
                                 .audioClickable(role = Role.Button) { onBulkUploadAssets(folderId) }
@@ -205,6 +240,24 @@ internal fun InventoryCreateMenuBottomSheet(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .audioClickable(role = Role.Button) { onCreateWearable(folderId, wearableType) }
                                     .testTag("inventory_create_wearable_${wearableType.name.lowercase()}"),
+                            )
+                        }
+                    }
+
+                    InventoryCreateMenuPage.SETTINGS -> {
+                        InventorySettingsKind.entries.forEach { kind ->
+                            val icon = when (kind) {
+                                InventorySettingsKind.SKY -> LinkpointIcons.World.EnvironmentSun
+                                InventorySettingsKind.WATER -> LinkpointIcons.System.GlassTint
+                                InventorySettingsKind.DAY_CYCLE -> LinkpointIcons.System.UptimeSession
+                            }
+                            SafeListItem(
+                                headlineContent = { Text(stringResource(kind.labelRes)) },
+                                leadingContent = { Icon(icon, contentDescription = null) },
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .audioClickable(role = Role.Button) { onCreateSettings(folderId, kind) }
+                                    .testTag("inventory_create_settings_${kind.name.lowercase()}"),
                             )
                         }
                     }
