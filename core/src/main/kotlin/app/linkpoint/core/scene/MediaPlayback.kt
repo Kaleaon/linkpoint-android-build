@@ -2,6 +2,9 @@
 
 package app.linkpoint.core.scene
 
+import java.net.URI
+import java.net.URISyntaxException
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -213,14 +216,261 @@ object ObjectMediaPlayback {
 
     /**
      * The whitelist check (`LLMediaEntry::checkCandidateUrl`): the URL passes
-     * when whitelisting is off or when it matches an entry. The viewer's exact
-     * match rule (prefix vs host vs glob) is NOT pinned at cf58687 — the trunk
-     * treats entries as prefixes, flagged here rather than presented as the
-     * viewer's rule.
+     * when whitelisting is disabled or when the candidate URL matches at least
+     * one valid whitelist entry under structured URL and wildcard rules:
+     *
+     * - Explicit schemes match case-insensitively; scheme-less patterns match
+     *   `http` and `https` only.
+     * - Hosts are normalized to lowercase with trailing dots stripped and match
+     *   by exact DNS labels, single-label `*` globs, or leading `*.` subdomain
+     *   wildcards without host-prefix confusion.
+     * - Explicit pattern ports are enforced against the candidate's effective
+     *   port (explicit or default `http`/`https` port).
+     * - Patterns without a path match any path; paths containing `*` match via
+     *   linear `*` globbing; trailing-slash paths match as directory prefixes;
+     *   other paths match exact or `/`/`?` boundaries.
+     * - Fails closed (`false`) on empty enabled whitelists, blank or malformed
+     *   entries/URLs, and `@` userinfo authority spoofing.
      */
     fun passesWhitelist(entry: MediaEntry, candidateUrl: String): Boolean {
         if (!entry.whitelistEnable) return true
-        return entry.whitelist.any { candidateUrl.startsWith(it) }
+        if (entry.whitelist.isEmpty()) return false
+        val candidate = parseCandidateUrl(candidateUrl) ?: return false
+        return entry.whitelist.any { rawPattern ->
+            val pattern = parseWhitelistPattern(rawPattern) ?: return@any false
+            matchesWhitelistPattern(pattern, candidate)
+        }
+    }
+
+    private data class ParsedCandidateUrl(
+        val scheme: String,
+        val host: String,
+        val port: Int,
+        val pathWithQuery: String,
+    )
+
+    private data class ParsedWhitelistPattern(
+        val scheme: String?,
+        val host: String,
+        val port: Int?,
+        val pathPattern: String?,
+    )
+
+    private val schemePrefixRegex = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
+
+    private fun parseCandidateUrl(rawUrl: String): ParsedCandidateUrl? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+        if (!schemePrefixRegex.containsMatchIn(trimmed)) return null
+        val uri = try {
+            URI(trimmed)
+        } catch (_: URISyntaxException) {
+            return null
+        }
+        val rawScheme = uri.scheme?.takeIf { it.isNotEmpty() } ?: return null
+        val rawAuthority = uri.rawAuthority?.takeIf { it.isNotEmpty() } ?: return null
+        if (uri.rawUserInfo != null || rawAuthority.contains('@')) return null
+        val rawHost = uri.host?.takeIf { it.isNotEmpty() } ?: return null
+        val host = normalizeHost(rawHost, allowWildcards = false) ?: return null
+        if (uri.port != -1 && uri.port !in 1..65535) return null
+        val scheme = rawScheme.lowercase(Locale.ROOT)
+        val port = effectivePort(scheme, uri.port)
+        val normalizedPath = normalizeNavigationPath(uri.rawPath?.ifEmpty { "/" } ?: "/")
+        val pathWithQuery = uri.rawQuery?.let { "$normalizedPath?$it" } ?: normalizedPath
+        return ParsedCandidateUrl(
+            scheme = scheme,
+            host = host,
+            port = port,
+            pathWithQuery = pathWithQuery,
+        )
+    }
+
+    /**
+     * Match the path WebView will actually navigate to. Browsers recognize percent-escaped dot
+     * segments and preserve empty segments (successive slashes); URI.normalize() does neither.
+     * Keep all other escapes and the query intact.
+     */
+    private fun normalizeNavigationPath(rawPath: String): String {
+        val segments = rawPath.removePrefix("/").split('/')
+        val normalized = mutableListOf<String>()
+        for ((index, segment) in segments.withIndex()) {
+            when (segment.replace("%2e", ".", ignoreCase = true)) {
+                "." -> if (index == segments.lastIndex) normalized.add("")
+
+                ".." -> {
+                    normalized.removeLastOrNull()
+                    if (index == segments.lastIndex) normalized.add("")
+                }
+
+                else -> normalized.add(segment)
+            }
+        }
+        return "/" + normalized.joinToString("/")
+    }
+
+    private fun parseWhitelistPattern(rawPattern: String): ParsedWhitelistPattern? {
+        val trimmed = rawPattern.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+        val hasExplicitScheme = schemePrefixRegex.containsMatchIn(trimmed)
+        if (!hasExplicitScheme && trimmed.startsWith('/')) return null
+        val parseTarget = if (hasExplicitScheme) trimmed else "https://$trimmed"
+        val uri = try {
+            URI(parseTarget)
+        } catch (_: URISyntaxException) {
+            return null
+        }
+        val scheme = if (hasExplicitScheme) {
+            uri.scheme?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT) ?: return null
+        } else {
+            null
+        }
+        val rawAuthority = uri.rawAuthority?.takeIf { it.isNotEmpty() } ?: return null
+        if (uri.rawUserInfo != null || rawAuthority.contains('@')) return null
+        val (rawHost, port) = splitAuthority(rawAuthority) ?: return null
+        val host = normalizeHost(rawHost, allowWildcards = true) ?: return null
+        val rawPath = uri.rawPath.orEmpty()
+        val rawQuery = uri.rawQuery
+        val pathPattern = if (rawPath.isEmpty() && rawQuery == null) {
+            null
+        } else {
+            val basePath = rawPath.ifEmpty { "/" }
+            rawQuery?.let { "$basePath?$it" } ?: basePath
+        }
+        return ParsedWhitelistPattern(
+            scheme = scheme,
+            host = host,
+            port = port,
+            pathPattern = pathPattern,
+        )
+    }
+
+    private fun splitAuthority(rawAuthority: String): Pair<String, Int?>? {
+        if (rawAuthority.startsWith('[')) {
+            val closeBracket = rawAuthority.indexOf(']')
+            if (closeBracket <= 1) return null
+            val host = rawAuthority.substring(0, closeBracket + 1)
+            val rest = rawAuthority.substring(closeBracket + 1)
+            if (rest.isEmpty()) return host to null
+            if (!rest.startsWith(':')) return null
+            val port = parsePort(rest.substring(1)) ?: return null
+            return host to port
+        }
+        val colonIndex = rawAuthority.lastIndexOf(':')
+        if (colonIndex < 0) return rawAuthority to null
+        if (rawAuthority.indexOf(':') != colonIndex) return null
+        val host = rawAuthority.substring(0, colonIndex)
+        val port = parsePort(rawAuthority.substring(colonIndex + 1)) ?: return null
+        return host to port
+    }
+
+    private fun parsePort(rawPort: String): Int? {
+        if (rawPort.isEmpty() || rawPort.any { it !in '0'..'9' }) return null
+        val port = rawPort.toIntOrNull() ?: return null
+        return port.takeIf { it in 1..65535 }
+    }
+
+    private fun normalizeHost(rawHost: String, allowWildcards: Boolean): String? {
+        val lowered = rawHost.lowercase(Locale.ROOT)
+        if (lowered.startsWith('[') && lowered.endsWith(']')) {
+            if (!allowWildcards && lowered.contains('*')) return null
+            return lowered.takeIf { it.length > 2 }
+        }
+        val stripped = lowered.trimEnd('.')
+        if (stripped.isEmpty()) return null
+        val labels = stripped.split('.')
+        if (labels.any { it.isEmpty() }) return null
+        if (!allowWildcards && stripped.contains('*')) return null
+        if (labels.all { it == "*" }) return null
+        return stripped
+    }
+
+    private fun effectivePort(scheme: String, explicitPort: Int): Int = when {
+        explicitPort in 1..65535 -> explicitPort
+        scheme == "http" -> 80
+        scheme == "https" -> 443
+        else -> -1
+    }
+
+    private fun matchesWhitelistPattern(pattern: ParsedWhitelistPattern, candidate: ParsedCandidateUrl): Boolean {
+        val schemeMatches = if (pattern.scheme != null) {
+            candidate.scheme == pattern.scheme
+        } else {
+            candidate.scheme == "http" || candidate.scheme == "https"
+        }
+        if (!schemeMatches) return false
+        if (!matchesHost(pattern.host, candidate.host)) return false
+        if (pattern.port != null && candidate.port != pattern.port) return false
+        val pathPattern = pattern.pathPattern ?: return true
+        return matchesPath(pathPattern, candidate.pathWithQuery)
+    }
+
+    private fun matchesHost(patternHost: String, candidateHost: String): Boolean {
+        if (patternHost == candidateHost) return true
+        if (!patternHost.contains('*')) return false
+        val patternLabels = patternHost.split('.')
+        val candidateLabels = candidateHost.split('.')
+        if (patternLabels.first() == "*") {
+            val suffix = patternLabels.drop(1)
+            if (candidateLabels.size <= suffix.size) return false
+            val offset = candidateLabels.size - suffix.size
+            for (i in suffix.indices) {
+                if (!matchesGlob(suffix[i], candidateLabels[offset + i])) return false
+            }
+            return true
+        }
+        if (patternLabels.size != candidateLabels.size) return false
+        for (i in patternLabels.indices) {
+            if (!matchesGlob(patternLabels[i], candidateLabels[i])) return false
+        }
+        return true
+    }
+
+    private fun matchesPath(patternPath: String, candidatePathWithQuery: String): Boolean = when {
+        patternPath.contains('*') -> matchesGlob(patternPath, candidatePathWithQuery)
+
+        patternPath.endsWith('/') -> candidatePathWithQuery.startsWith(patternPath)
+
+        candidatePathWithQuery == patternPath -> true
+
+        !patternPath.contains('?') -> {
+            candidatePathWithQuery.startsWith("$patternPath/") ||
+                candidatePathWithQuery.startsWith("$patternPath?")
+        }
+
+        else -> false
+    }
+
+    private fun matchesGlob(pattern: String, text: String): Boolean {
+        var p = 0
+        var t = 0
+        var starIdx = -1
+        var matchIdx = 0
+        while (t < text.length) {
+            when {
+                p < pattern.length && pattern[p] == text[t] -> {
+                    p++
+                    t++
+                }
+
+                p < pattern.length && pattern[p] == '*' -> {
+                    starIdx = p
+                    matchIdx = t
+                    p++
+                }
+
+                starIdx != -1 -> {
+                    p = starIdx + 1
+                    matchIdx++
+                    t = matchIdx
+                }
+
+                else -> return false
+            }
+        }
+        while (p < pattern.length && pattern[p] == '*') {
+            p++
+        }
+        return p == pattern.length
     }
 
     /** A navigation is allowed when it passes the whitelist AND the actor may interact. */
@@ -235,6 +485,132 @@ object ObjectMediaPlayback {
      * ([settingAllows], which already excludes the moap flag) both allow it.
      */
     fun firstClickShouldInteract(focused: Boolean, firstClickInteract: Boolean, settingAllows: Boolean): Boolean = focused || (firstClickInteract && settingAllows)
+
+    /** Resolved media face metadata returned by shared-media tap evaluation. */
+    data class ResolvedMediaFace(
+        val faceIndex: Int,
+        val entry: MediaEntry,
+        val isPickedFace: Boolean,
+    )
+
+    /** Outcome of evaluating a user tap on a prim face for Shared Media interaction. */
+    sealed interface MediaTapDecision {
+        /** Open the Shared Media sheet immediately for [face]. */
+        data class OpenSheet(val face: ResolvedMediaFace) : MediaTapDecision
+
+        /** Focus the unfocused `firstClickInteract = false` media face and consume the tap. */
+        data class FocusFace(val faceIndex: Int, val entry: MediaEntry) : MediaTapDecision
+
+        /** Do not handle as Shared Media; clear media focus and fall through to normal click/touch. */
+        data object Fallthrough : MediaTapDecision
+    }
+
+    /**
+     * Evaluates whether a tap on [pickedFaceIndex] should open Shared Media immediately via
+     * [firstClickShouldInteract]. Gated on [settingAllows] and [permitsInteract] for the actor
+     * relation ([isOwner], [isGroupMember]).
+     */
+    fun shouldOpenSharedMediaOnFirstClick(
+        obj: SimObject,
+        pickedFaceIndex: Int,
+        mediaImpl: MediaImplState?,
+        settingAllows: Boolean = true,
+        isOwner: Boolean = false,
+        isGroupMember: Boolean = false,
+    ): ResolvedMediaFace? {
+        if (!settingAllows) return null
+        val entry = obj.mediaEntries.getOrNull(pickedFaceIndex) ?: return null
+        if (!permitsInteract(entry.permsInteract, isOwner, isGroupMember)) return null
+        val shouldInteract = firstClickShouldInteract(
+            focused = mediaImpl?.focused == true,
+            firstClickInteract = entry.firstClickInteract,
+            settingAllows = settingAllows,
+        )
+        return if (shouldInteract) {
+            ResolvedMediaFace(
+                faceIndex = pickedFaceIndex,
+                entry = entry,
+                isPickedFace = true,
+            )
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Evaluates whether a tap on [pickedFaceIndex] should focus an unfocused
+     * `firstClickInteract = false` Shared Media face instead of opening immediately or falling
+     * through to LSL touch. Gated on [settingAllows] and [permitsInteract] for the actor relation
+     * ([isOwner], [isGroupMember]).
+     */
+    fun shouldFocusSharedMediaOnFirstClick(
+        obj: SimObject,
+        pickedFaceIndex: Int,
+        mediaImpl: MediaImplState?,
+        settingAllows: Boolean = true,
+        isOwner: Boolean = false,
+        isGroupMember: Boolean = false,
+    ): ResolvedMediaFace? {
+        if (!settingAllows) return null
+        val entry = obj.mediaEntries.getOrNull(pickedFaceIndex) ?: return null
+        if (!permitsInteract(entry.permsInteract, isOwner, isGroupMember)) return null
+        val shouldInteract = firstClickShouldInteract(
+            focused = mediaImpl?.focused == true,
+            firstClickInteract = entry.firstClickInteract,
+            settingAllows = settingAllows,
+        )
+        return if (!shouldInteract) {
+            ResolvedMediaFace(
+                faceIndex = pickedFaceIndex,
+                entry = entry,
+                isPickedFace = true,
+            )
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Evaluates a two-tap Shared Media interaction on [pickedFaceIndex]:
+     * - When [mediaEnabled] is false, always returns [MediaTapDecision.Fallthrough].
+     * - When the face has no [MediaEntry] or [permitsInteract] denies the actor relation
+     *   ([isOwner], [isGroupMember]), returns [MediaTapDecision.Fallthrough].
+     * - When the face qualifies for immediate interaction (`firstClickInteract = true` or already
+     *   focused), returns [MediaTapDecision.OpenSheet].
+     * - Otherwise returns [MediaTapDecision.FocusFace].
+     */
+    fun evaluateMediaTap(
+        obj: SimObject,
+        pickedFaceIndex: Int,
+        mediaImpl: MediaImplState?,
+        mediaEnabled: Boolean,
+        isOwner: Boolean = false,
+        isGroupMember: Boolean = false,
+    ): MediaTapDecision {
+        if (!mediaEnabled) return MediaTapDecision.Fallthrough
+        val resolved = shouldOpenSharedMediaOnFirstClick(
+            obj = obj,
+            pickedFaceIndex = pickedFaceIndex,
+            mediaImpl = mediaImpl,
+            settingAllows = true,
+            isOwner = isOwner,
+            isGroupMember = isGroupMember,
+        )
+        if (resolved != null) return MediaTapDecision.OpenSheet(resolved)
+        val focusFace = shouldFocusSharedMediaOnFirstClick(
+            obj = obj,
+            pickedFaceIndex = pickedFaceIndex,
+            mediaImpl = mediaImpl,
+            settingAllows = true,
+            isOwner = isOwner,
+            isGroupMember = isGroupMember,
+        )
+        return if (focusFace != null) {
+            MediaTapDecision.FocusFace(focusFace.faceIndex, focusFace.entry)
+        } else {
+            MediaTapDecision.Fallthrough
+        }
+    }
 
     /** One media impl: the playback state of one (object, face). */
     data class MediaImplState(
@@ -364,6 +740,24 @@ object ObjectMediaPlayback {
 
     /** Mark this media face as focused after the first click on an unfocused face. */
     fun focus(state: MediaImplState): MediaImplState = if (state.focused) state else state.copy(focused = true)
+
+    /**
+     * Focus this media face and start loading its effective URL locally when the impl is
+     * [MediaPlaybackState.IDLE] or [MediaPlaybackState.STOPPED] and [entry] provides a non-blank
+     * [effectiveUrl]. Leaves impls already in [MediaPlaybackState.LOADING],
+     * [MediaPlaybackState.PLAYING], or [MediaPlaybackState.PAUSED] focused without disturbing
+     * playback.
+     */
+    fun focusAndLoad(state: MediaImplState, entry: MediaEntry?): MediaImplState {
+        val focused = focus(state)
+        if (focused.state != MediaPlaybackState.IDLE && focused.state != MediaPlaybackState.STOPPED) {
+            return focused
+        }
+        val url = entry?.let(::effectiveUrl)?.trim().orEmpty()
+        if (url.isEmpty()) return focused
+        val plugin = resolvePlugin(url, contentType = null)
+        return navigateTo(focused, url, plugin)
+    }
 
     /** Clear first-click focus on this media face. */
     fun unfocus(state: MediaImplState): MediaImplState = if (!state.focused) state else state.copy(focused = false)
