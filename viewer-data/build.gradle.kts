@@ -1,5 +1,5 @@
 import app.linkpoint.buildlogic.BenchmarkReportDirArgProvider
-import org.gradle.api.tasks.Sync
+import app.linkpoint.buildlogic.isImportBuild
 import java.time.Duration
 
 plugins {
@@ -11,19 +11,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val hasLocalTestSuites =
-    rootProject.layout.projectDirectory.dir("app/src/test").asFile.isDirectory ||
-        rootProject.layout.projectDirectory.dir("viewer-contracts/src/test").asFile.isDirectory ||
-        rootProject.layout.projectDirectory.dir("world/src/test").asFile.isDirectory ||
-        layout.projectDirectory.dir("src/test").asFile.isDirectory ||
-        rootProject.layout.projectDirectory.dir("media-audio/src/test").asFile.isDirectory ||
-        rootProject.layout.projectDirectory.dir("core/src/test").asFile.isDirectory ||
-        rootProject.layout.projectDirectory.dir("mockgrid").asFile.isDirectory
-val isImportBuild =
-    providers.gradleProperty("linkpoint.importBuild").orNull?.toBoolean() == true ||
-        !hasLocalTestSuites
+val isImportBuild = isImportBuild(project)
+val rootProjectDir = isolated.rootProject.projectDirectory
 val hasCoreTestFixtures =
-    !isImportBuild && rootProject.layout.projectDirectory.dir("core/src/testFixtures").asFile.isDirectory
+    !isImportBuild && rootProjectDir.dir("core/src/testFixtures").asFile.isDirectory
 val hasViewerDataTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
 val hasViewerDataBenchmarkTestSources =
@@ -37,8 +28,8 @@ android {
 }
 
 dependencies {
-    api(project(":core"))
-    api(project(":viewer-contracts"))
+    implementation(project(":core"))
+    implementation(project(":viewer-contracts"))
     implementation(libs.androidx.core)
     implementation(libs.androidx.tracing)
     implementation(libs.androidx.webkit)

@@ -46,6 +46,8 @@ data class MemoryBudgetProfile(
     val meshRawCacheBytes: Long,
     val meshDecodedCacheBytes: Long,
     val meshDecodedCacheEntries: Int,
+    val meshPhysicsCacheBytes: Long = MeshFetcher.DEFAULT_MAX_PHYSICS_MESH_CACHE_BYTES,
+    val meshPhysicsCacheEntries: Int = MeshFetcher.DEFAULT_MAX_PHYSICS_MESH_ENTRIES,
     val materialCacheBytes: Long,
     val sculptCacheBytes: Long,
     val animCacheBytes: Long,
@@ -55,11 +57,18 @@ data class MemoryBudgetProfile(
     // JVM heap audio PCM & UI image caches
     val soundPcmCacheBytes: Long,
     val coilMemoryCacheBytes: Long,
+    val mapTileCacheBytes: Long = DEFAULT_MAP_TILE_CACHE_BYTES,
     val localTextureCacheBytes: Long = LocalTextureRegistry.DEFAULT_MAX_TOTAL_BYTES,
     // JVM heap shared render resource pools
     val sharedTexturePoolBytes: Long,
     val sharedGeometryPoolBytes: Long,
     val sharedRiggedGeometryPoolBytes: Long,
+    val splitSpecularPackCacheBytes: Long = RenderMemoryBudget.DEFAULT_MAX_SPLIT_SPECULAR_PACK_BYTES,
+    val splitSpecularPackCacheEntries: Int = RenderMemoryBudget.DEFAULT_MAX_SPLIT_SPECULAR_PACK_ENTRIES,
+    val splitTransmissionThicknessPackCacheBytes: Long =
+        RenderMemoryBudget.DEFAULT_MAX_SPLIT_TRANSMISSION_THICKNESS_PACK_BYTES,
+    val splitTransmissionThicknessPackCacheEntries: Int =
+        RenderMemoryBudget.DEFAULT_MAX_SPLIT_TRANSMISSION_THICKNESS_PACK_ENTRIES,
     // Off-heap direct native staging/scratch pools
     val textureStagingPoolBytes: Long,
     val textureStagingSlabBytes: Int,
@@ -67,6 +76,12 @@ data class MemoryBudgetProfile(
     val geometryScratchSlabBytes: Int,
     // GPU / unified-RAM texture, material & geometry caches
     val gpuTextureBudgetBytes: Long,
+    val gpuSplitSpecularCacheBytes: Long = RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_BYTES,
+    val gpuSplitSpecularCacheEntries: Int = RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_ENTRIES,
+    val gpuSplitTransmissionThicknessCacheBytes: Long =
+        RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_BYTES,
+    val gpuSplitTransmissionThicknessCacheEntries: Int =
+        RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_ENTRIES,
     val gpuPrimCacheBytes: Long,
     val gpuPrimCacheEntries: Int,
     val gpuFoliageCacheBytes: Long,
@@ -88,7 +103,7 @@ data class MemoryBudgetProfile(
         get() = legacyMaterialCacheEntries.toLong() * ESTIMATED_LEGACY_MATERIAL_ENTRY_BYTES
 
     /**
-     * Sum of all 16 independent JVM-heap-resident caches.
+     * Sum of all 20 independent JVM-heap-resident caches.
      *
      * Note: [sharedRiggedGeometryPoolBytes] is a sub-cap enforced within [sharedGeometryPoolBytes]
      * (`SharedRenderResourcePool.geometryLru`), so it is not double-counted.
@@ -99,6 +114,7 @@ data class MemoryBudgetProfile(
             textureStagedRawBytes +
             meshRawCacheBytes +
             meshDecodedCacheBytes +
+            meshPhysicsCacheBytes +
             materialCacheBytes +
             sculptCacheBytes +
             animCacheBytes +
@@ -107,9 +123,12 @@ data class MemoryBudgetProfile(
             soundRawCacheBytes +
             soundPcmCacheBytes +
             coilMemoryCacheBytes +
+            mapTileCacheBytes +
             localTextureCacheBytes +
             sharedTexturePoolBytes +
-            sharedGeometryPoolBytes
+            sharedGeometryPoolBytes +
+            splitSpecularPackCacheBytes +
+            splitTransmissionThicknessPackCacheBytes
 
     /** Sum of off-heap native direct-buffer staging pools. */
     val totalNativeStagingPoolBytes: Long
@@ -133,6 +152,7 @@ data class MemoryBudgetProfile(
         const val DEFAULT_VRAM_BUDGET_MB: Int = 256
         const val DEFAULT_SOUND_PCM_CACHE_BYTES: Long = 24L * MIB
         const val DEFAULT_COIL_MEMORY_CACHE_BYTES: Long = 32L * MIB
+        const val DEFAULT_MAP_TILE_CACHE_BYTES: Long = 16L * MIB
         const val CONSTRAINED_HEAP_TARGET_PERCENT: Long = 52L
         const val ESTIMATED_LEGACY_MATERIAL_ENTRY_BYTES: Long = 512L
         private const val MIN_SUBSYSTEM_CACHE_BYTES: Long = 512L * 1024L
@@ -193,6 +213,7 @@ data class MemoryBudgetProfile(
                     isLowRamDevice = isLowRamDevice,
                     maxJavaHeapBytes = safeHeapBytes,
                 ),
+                deviceTier = deviceTier,
             ).toLong()
 
             val isConstrainedTier = deviceTier == DeviceTier.CONSTRAINED
@@ -224,6 +245,8 @@ data class MemoryBudgetProfile(
                     meshRawCacheBytes = MeshFetcher.DEFAULT_MAX_RAW_MESH_CACHE_BYTES,
                     meshDecodedCacheBytes = MeshFetcher.DEFAULT_MAX_DECODED_MESH_CACHE_BYTES,
                     meshDecodedCacheEntries = MeshFetcher.DEFAULT_MAX_DECODED_MESH_ENTRIES,
+                    meshPhysicsCacheBytes = MeshFetcher.DEFAULT_MAX_PHYSICS_MESH_CACHE_BYTES,
+                    meshPhysicsCacheEntries = MeshFetcher.DEFAULT_MAX_PHYSICS_MESH_ENTRIES,
                     materialCacheBytes = MaterialFetcher.DEFAULT_MAX_MATERIAL_CACHE_BYTES,
                     sculptCacheBytes = SculptFetcher.DEFAULT_MAX_SCULPT_CACHE_BYTES,
                     animCacheBytes = AnimFetcher.DEFAULT_MAX_ANIM_CACHE_BYTES,
@@ -232,15 +255,28 @@ data class MemoryBudgetProfile(
                     soundRawCacheBytes = SoundFetcher.DEFAULT_MAX_CACHE_BYTES,
                     soundPcmCacheBytes = DEFAULT_SOUND_PCM_CACHE_BYTES,
                     coilMemoryCacheBytes = DEFAULT_COIL_MEMORY_CACHE_BYTES,
+                    mapTileCacheBytes = DEFAULT_MAP_TILE_CACHE_BYTES,
                     localTextureCacheBytes = LocalTextureRegistry.DEFAULT_MAX_TOTAL_BYTES,
                     sharedTexturePoolBytes = sharedTexBytes,
                     sharedGeometryPoolBytes = sharedGeomBytes,
                     sharedRiggedGeometryPoolBytes = sharedRiggedBytes,
+                    splitSpecularPackCacheBytes = RenderMemoryBudget.DEFAULT_MAX_SPLIT_SPECULAR_PACK_BYTES,
+                    splitSpecularPackCacheEntries = RenderMemoryBudget.DEFAULT_MAX_SPLIT_SPECULAR_PACK_ENTRIES,
+                    splitTransmissionThicknessPackCacheBytes =
+                    RenderMemoryBudget.DEFAULT_MAX_SPLIT_TRANSMISSION_THICKNESS_PACK_BYTES,
+                    splitTransmissionThicknessPackCacheEntries =
+                    RenderMemoryBudget.DEFAULT_MAX_SPLIT_TRANSMISSION_THICKNESS_PACK_ENTRIES,
                     textureStagingPoolBytes = RenderMemoryBudget.DEFAULT_TEXTURE_STAGING_POOL_BYTES,
                     textureStagingSlabBytes = RenderMemoryBudget.DEFAULT_TEXTURE_STAGING_SLAB_BYTES,
                     geometryScratchPoolBytes = RenderMemoryBudget.DEFAULT_GEOMETRY_SCRATCH_POOL_BYTES,
                     geometryScratchSlabBytes = RenderMemoryBudget.DEFAULT_GEOMETRY_SCRATCH_SLAB_BYTES,
                     gpuTextureBudgetBytes = effVramMb * MIB,
+                    gpuSplitSpecularCacheBytes = RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_BYTES,
+                    gpuSplitSpecularCacheEntries = RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_ENTRIES,
+                    gpuSplitTransmissionThicknessCacheBytes =
+                    RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_BYTES,
+                    gpuSplitTransmissionThicknessCacheEntries =
+                    RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_ENTRIES,
                     gpuPrimCacheBytes = RenderMemoryBudget.DEFAULT_MAX_PRIM_BYTES,
                     gpuPrimCacheEntries = RenderMemoryBudget.DEFAULT_MAX_PRIM_ENTRIES,
                     gpuFoliageCacheBytes = RenderMemoryBudget.DEFAULT_MAX_FOLIAGE_BYTES,
@@ -295,10 +331,14 @@ data class MemoryBudgetProfile(
             val textureMip = heapShare(3L, TextureFetcher.DEFAULT_MAX_MIP_CACHE_BYTES)
             val textureStagedRaw = heapShare(3L, TextureFetcher.DEFAULT_MAX_STAGED_RAW_BYTES)
             val meshRaw = heapShare(5L, MeshFetcher.DEFAULT_MAX_RAW_MESH_CACHE_BYTES)
-            val meshDecoded = heapShare(10L, MeshFetcher.DEFAULT_MAX_DECODED_MESH_CACHE_BYTES)
+            val meshDecoded = heapShare(9L, MeshFetcher.DEFAULT_MAX_DECODED_MESH_CACHE_BYTES)
             val meshDecodedEntries = (MeshFetcher.DEFAULT_MAX_DECODED_MESH_ENTRIES * heapRatio)
                 .toInt()
                 .coerceIn(24, MeshFetcher.DEFAULT_MAX_DECODED_MESH_ENTRIES)
+            val meshPhysics = heapShare(1L, MeshFetcher.DEFAULT_MAX_PHYSICS_MESH_CACHE_BYTES)
+            val meshPhysicsEntries = (MeshFetcher.DEFAULT_MAX_PHYSICS_MESH_ENTRIES * heapRatio)
+                .toInt()
+                .coerceIn(8, MeshFetcher.DEFAULT_MAX_PHYSICS_MESH_ENTRIES)
             val material = heapShare(2L, MaterialFetcher.DEFAULT_MAX_MATERIAL_CACHE_BYTES)
             val sculpt = heapShare(2L, SculptFetcher.DEFAULT_MAX_SCULPT_CACHE_BYTES)
             val anim = heapShare(4L, AnimFetcher.DEFAULT_MAX_ANIM_CACHE_BYTES)
@@ -311,9 +351,10 @@ data class MemoryBudgetProfile(
                 (legacyMaterialBudgetBytes / ESTIMATED_LEGACY_MATERIAL_ENTRY_BYTES).toInt(),
             ).coerceIn(64, LegacyMaterialFetcher.DEFAULT_MAX_CACHE_ENTRIES)
             val backgroundPendingWrite = heapShare(5L, BackgroundAssetCacheEngine.MAX_PENDING_WRITE_BYTES)
-            val soundRaw = heapShare(7L, SoundFetcher.DEFAULT_MAX_CACHE_BYTES)
-            val soundPcm = heapShare(7L, DEFAULT_SOUND_PCM_CACHE_BYTES)
-            val coilMem = heapShare(7L, DEFAULT_COIL_MEMORY_CACHE_BYTES)
+            val soundRaw = heapShare(6L, SoundFetcher.DEFAULT_MAX_CACHE_BYTES)
+            val soundPcm = heapShare(6L, DEFAULT_SOUND_PCM_CACHE_BYTES)
+            val coilMem = heapShare(6L, DEFAULT_COIL_MEMORY_CACHE_BYTES)
+            val mapTiles = heapShare(3L, DEFAULT_MAP_TILE_CACHE_BYTES)
             val localTextureMaxCap = if (isConstrainedTier || isConstrainedPhysicalRam || safeHeapBytes < HIGH_END_HEAP_THRESHOLD_BYTES) {
                 LocalTextureRegistry.CONSTRAINED_MAX_TOTAL_BYTES
             } else {
@@ -323,8 +364,20 @@ data class MemoryBudgetProfile(
 
             val vramScale = (effVramMb.toDouble() / DEFAULT_VRAM_BUDGET_MB.toDouble()).coerceIn(0.25, 1.0)
             val minSharedFloorBytes = if (effectiveHeapBytes < 256L * MIB) 8L * MIB else 16L * MIB
-            val maxSharedTex = heapShare(17L, RenderMemoryBudget.DEFAULT_MAX_TEXTURE_POOL_BYTES)
-            val maxSharedGeom = heapShare(15L, RenderMemoryBudget.DEFAULT_MAX_GEOMETRY_POOL_BYTES)
+            val maxSharedTex = heapShare(15L, RenderMemoryBudget.DEFAULT_MAX_TEXTURE_POOL_BYTES)
+            val maxSharedGeom = heapShare(14L, RenderMemoryBudget.DEFAULT_MAX_GEOMETRY_POOL_BYTES)
+            val splitSpecularPackBytes = heapShare(2L, RenderMemoryBudget.DEFAULT_MAX_SPLIT_SPECULAR_PACK_BYTES)
+            val splitSpecularPackEntries = (RenderMemoryBudget.DEFAULT_MAX_SPLIT_SPECULAR_PACK_ENTRIES * heapRatio)
+                .toInt()
+                .coerceIn(4, RenderMemoryBudget.DEFAULT_MAX_SPLIT_SPECULAR_PACK_ENTRIES)
+            val splitTransmissionThicknessPackBytes = heapShare(
+                1L,
+                RenderMemoryBudget.DEFAULT_MAX_SPLIT_TRANSMISSION_THICKNESS_PACK_BYTES,
+            )
+            val splitTransmissionThicknessPackEntries =
+                (RenderMemoryBudget.DEFAULT_MAX_SPLIT_TRANSMISSION_THICKNESS_PACK_ENTRIES * heapRatio)
+                    .toInt()
+                    .coerceIn(4, RenderMemoryBudget.DEFAULT_MAX_SPLIT_TRANSMISSION_THICKNESS_PACK_ENTRIES)
             val sharedTexBytes = minOf(
                 maxSharedTex,
                 maxOf(minOf(minSharedFloorBytes, maxSharedTex), (maxSharedTex.toDouble() * vramScale).toLong()),
@@ -355,9 +408,24 @@ data class MemoryBudgetProfile(
                 geometryScratchBytes,
             ).toInt()
 
-            val gpuTextureBytes = (effVramMb * MIB * deviceRamRatio)
+            val gpuTextureScale = if (isConstrainedTier) unifiedScale else deviceRamRatio
+            val gpuTextureBytes = (effVramMb * MIB * gpuTextureScale)
                 .toLong()
                 .coerceIn(32L * MIB, effVramMb * MIB)
+            val gpuSplitSpecularBytes = (RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_BYTES * unifiedScale)
+                .toLong()
+                .coerceIn(2L * MIB, RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_BYTES)
+            val gpuSplitSpecularEntries = (RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_ENTRIES * unifiedScale)
+                .toInt()
+                .coerceIn(4, RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_SPECULAR_ENTRIES)
+            val gpuSplitTransmissionThicknessBytes =
+                (RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_BYTES * unifiedScale)
+                    .toLong()
+                    .coerceIn(1L * MIB, RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_BYTES)
+            val gpuSplitTransmissionThicknessEntries =
+                (RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_ENTRIES * unifiedScale)
+                    .toInt()
+                    .coerceIn(4, RenderMemoryBudget.DEFAULT_MAX_GPU_SPLIT_TRANSMISSION_THICKNESS_ENTRIES)
             val gpuPrimBytes = (RenderMemoryBudget.DEFAULT_MAX_PRIM_BYTES * unifiedScale)
                 .toLong()
                 .coerceIn(2L * MIB, RenderMemoryBudget.DEFAULT_MAX_PRIM_BYTES)
@@ -414,6 +482,8 @@ data class MemoryBudgetProfile(
                 meshRawCacheBytes = meshRaw,
                 meshDecodedCacheBytes = meshDecoded,
                 meshDecodedCacheEntries = meshDecodedEntries,
+                meshPhysicsCacheBytes = meshPhysics,
+                meshPhysicsCacheEntries = meshPhysicsEntries,
                 materialCacheBytes = material,
                 sculptCacheBytes = sculpt,
                 animCacheBytes = anim,
@@ -422,15 +492,24 @@ data class MemoryBudgetProfile(
                 soundRawCacheBytes = soundRaw,
                 soundPcmCacheBytes = soundPcm,
                 coilMemoryCacheBytes = coilMem,
+                mapTileCacheBytes = mapTiles,
                 localTextureCacheBytes = localTextures,
                 sharedTexturePoolBytes = sharedTexBytes,
                 sharedGeometryPoolBytes = sharedGeomBytes,
                 sharedRiggedGeometryPoolBytes = sharedRiggedBytes,
+                splitSpecularPackCacheBytes = splitSpecularPackBytes,
+                splitSpecularPackCacheEntries = splitSpecularPackEntries,
+                splitTransmissionThicknessPackCacheBytes = splitTransmissionThicknessPackBytes,
+                splitTransmissionThicknessPackCacheEntries = splitTransmissionThicknessPackEntries,
                 textureStagingPoolBytes = textureStagingBytes,
                 textureStagingSlabBytes = textureStagingSlabBytes,
                 geometryScratchPoolBytes = geometryScratchBytes,
                 geometryScratchSlabBytes = geometryScratchSlabBytes,
                 gpuTextureBudgetBytes = gpuTextureBytes,
+                gpuSplitSpecularCacheBytes = gpuSplitSpecularBytes,
+                gpuSplitSpecularCacheEntries = gpuSplitSpecularEntries,
+                gpuSplitTransmissionThicknessCacheBytes = gpuSplitTransmissionThicknessBytes,
+                gpuSplitTransmissionThicknessCacheEntries = gpuSplitTransmissionThicknessEntries,
                 gpuPrimCacheBytes = gpuPrimBytes,
                 gpuPrimCacheEntries = gpuPrimEntries,
                 gpuFoliageCacheBytes = gpuFoliageBytes,
