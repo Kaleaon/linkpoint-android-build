@@ -21,8 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusWeak
 import androidx.compose.material.icons.filled.ControlCamera
-import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,13 +35,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +47,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.linkpoint.core.model.ConnectionState
 import app.linkpoint.core.model.ScriptControlState
@@ -55,13 +55,16 @@ import app.linkpoint.core.scene.CameraMode
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.ViewerHost
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
+import app.linkpoint.viewer.theme.hudRecessedOverlayColors
 import app.linkpoint.viewer.ui.components.HapticEffect
 import app.linkpoint.viewer.ui.components.LinkpointHaptics
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedHudChip
 import app.linkpoint.viewer.ui.components.ThemedHudIconButton
+import app.linkpoint.viewer.ui.components.audioCustomAccessibilityAction
 import app.linkpoint.viewer.ui.components.rememberHapticPerformer
 import app.linkpoint.viewer.world.HudOption
 import app.linkpoint.viewer.world.WorldRenderEngine
@@ -87,6 +90,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
     onHudEditLayoutModeChange: (Boolean) -> Unit,
     onHudScalePercentChange: (Int) -> Unit,
     isNarrowActionStack: Boolean,
+    maxClusterWidthDp: Dp = Dp.Unspecified,
     actionChipMinHeight: Dp,
     actionSpacing: Dp = LocalLinkpointLook.current.densityTokens.listSpacing,
     isSeated: Boolean,
@@ -123,6 +127,15 @@ internal fun BoxScope.WorldCamFlyActionCluster(
     val hostWindowView = LocalView.current
     val performHaptic = rememberHapticPerformer()
     val resolvedActionChipMinHeight = actionChipMinHeight.coerceAtLeast(HUD_MIN_TOUCH_TARGET)
+    val actionHorizontalAlignment = if (bottomSlots.isOneHandedActive) {
+        bottomSlots.physicalCamFlyHorizontalAlignment
+    } else {
+        bottomSlots.camFlyHorizontalAlignment
+    }
+    val wideWornHudRowMinWidth = resolvedActionChipMinHeight * 4f + HUD_MIN_TOUCH_TARGET * 2f + actionSpacing * 5f
+    val useCompactActionRows = isNarrowActionStack ||
+        bottomSlots.isOneHandedActive ||
+        (maxClusterWidthDp.isSpecified && maxClusterWidthDp < wideWornHudRowMinWidth)
     val hudIconButtonSize = Modifier
         .size(resolvedActionChipMinHeight)
         .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = HUD_MIN_TOUCH_TARGET)
@@ -134,21 +147,22 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                 Modifier
                     .align(bottomSlots.camFlyAlignment)
                     .padding(
-                        start = 12.dp + extraHudPadH,
+                        start = LocalLinkpointDensity.current.screenPadding + extraHudPadH,
                         end = if (bottomSlots.camFlyHorizontalAlignment == Alignment.End) {
-                            maxOf(12.dp + extraHudPadH, trailingDrawerClearance)
+                            maxOf(LocalLinkpointDensity.current.screenPadding + extraHudPadH, trailingDrawerClearance)
                         } else {
-                            12.dp + extraHudPadH
+                            LocalLinkpointDensity.current.screenPadding + extraHudPadH
                         },
-                        top = 12.dp,
+                        top = LocalLinkpointDensity.current.cardPadding,
                         bottom = hudBottomClearance,
                     )
             }
             )
-            .onSizeChanged { onSizeChanged(it.width, it.height) }
-            .alpha(if (chatMiniFeedExpanded) 0.3f else 1f),
-        horizontalAlignment = bottomSlots.camFlyHorizontalAlignment,
-        verticalArrangement = Arrangement.spacedBy(actionSpacing),
+            .onSizeChanged { onSizeChanged(it.width, it.height) },
+        horizontalAlignment = actionHorizontalAlignment,
+        verticalArrangement = Arrangement.spacedBy(
+            minOf(actionSpacing, LocalLinkpointLook.current.densityTokens.sectionSpacing),
+        ),
     ) {
         if (displayedHud != null && rlvaCanShowHud) {
             AnimatedVisibility(
@@ -167,6 +181,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                             renderer.nudgeHudOffset(0f, HUD_PAN_STEP)
                         },
                         enabled = inputEnabled,
+                        recessed = chatMiniFeedExpanded,
                         modifier = hudIconButtonSize.testTag("world_hud_pan_up"),
                     ) {
                         Icon(
@@ -184,6 +199,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                                 renderer.nudgeHudOffset(HUD_PAN_STEP, 0f)
                             },
                             enabled = inputEnabled,
+                            recessed = chatMiniFeedExpanded,
                             modifier = hudIconButtonSize.testTag("world_hud_pan_left"),
                         ) {
                             Icon(
@@ -197,6 +213,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                                 renderer.nudgeHudOffset(0f, -HUD_PAN_STEP)
                             },
                             enabled = inputEnabled,
+                            recessed = chatMiniFeedExpanded,
                             modifier = hudIconButtonSize.testTag("world_hud_pan_down"),
                         ) {
                             Icon(
@@ -210,6 +227,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                                 renderer.nudgeHudOffset(-HUD_PAN_STEP, 0f)
                             },
                             enabled = inputEnabled,
+                            recessed = chatMiniFeedExpanded,
                             modifier = hudIconButtonSize.testTag("world_hud_pan_right"),
                         ) {
                             Icon(
@@ -228,6 +246,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                     },
                     enabled = inputEnabled,
                     active = hudPanExpanded || hudEditLayoutMode,
+                    recessed = chatMiniFeedExpanded,
                     modifier = hudIconButtonSize.testTag("world_hud_pan_toggle"),
                 ) {
                     Icon(
@@ -243,6 +262,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                         onHudScalePercentChange((renderer.hudScaleFactor * 100f).roundToInt())
                     },
                     enabled = inputEnabled,
+                    recessed = chatMiniFeedExpanded,
                     modifier = hudIconButtonSize.testTag("world_hud_scale_down"),
                 ) {
                     Icon(LinkpointIcons.Action.Decrease, contentDescription = stringResource(R.string.world_hud_scale_decrease_cd))
@@ -255,6 +275,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                         onHudScalePercentChange((renderer.hudScaleFactor * 100f).roundToInt())
                     },
                     enabled = inputEnabled,
+                    recessed = chatMiniFeedExpanded,
                     modifier = hudIconButtonSize.testTag("world_hud_scale_up"),
                 ) {
                     Icon(LinkpointIcons.Action.Add, contentDescription = stringResource(R.string.world_hud_scale_increase_cd))
@@ -267,6 +288,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                         onHudScalePercentChange((renderer.hudScaleFactor * 100f).roundToInt())
                     },
                     enabled = inputEnabled,
+                    recessed = chatMiniFeedExpanded,
                     modifier = hudIconButtonSize.testTag("world_hud_reset_layout"),
                 ) {
                     Icon(Icons.Filled.CenterFocusWeak, contentDescription = stringResource(R.string.world_hud_scale_reset_cd))
@@ -285,26 +307,28 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                     ThemedHudChip(
                         label = stringResource(R.string.world_hud_lower_offset_chip),
                         onClick = onToggle,
-                        icon = Icons.Filled.ViewInAr,
+                        icon = LinkpointIcons.World.Object3d,
                         selected = hudLowerOffsetActive,
                         enabled = inputEnabled,
                         contentDescription = lowerOffsetCd,
                         stateDescription = lowerOffsetState,
+                        recessed = chatMiniFeedExpanded,
+                        allowHairlineTab = false,
                         modifier = Modifier
                             .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = resolvedActionChipMinHeight)
                             .testTag("world_hud_lower_offset_toggle"),
                     )
                 }
             }
-            if (isNarrowActionStack) {
-                // On narrow phones (< 430dp), collapse worn-HUD scale/pan buttons behind Adjust HUD until active.
+            if (useCompactActionRows) {
+                // On narrow phones (< 430dp) or one-handed mode, collapse worn-HUD scale/pan buttons behind Adjust HUD until active.
                 AnimatedVisibility(
                     visible = hudEditLayoutMode,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
                     Column(
-                        horizontalAlignment = bottomSlots.camFlyHorizontalAlignment,
+                        horizontalAlignment = actionHorizontalAlignment,
                         verticalArrangement = Arrangement.spacedBy(actionSpacing),
                     ) {
                         Row(
@@ -334,6 +358,8 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                         icon = LinkpointIcons.Action.MoveObject,
                         selected = hudEditLayoutMode,
                         enabled = inputEnabled,
+                        recessed = chatMiniFeedExpanded,
+                        allowHairlineTab = false,
                         modifier = Modifier
                             .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = resolvedActionChipMinHeight)
                             .testTag("world_hud_adjust_toggle"),
@@ -351,6 +377,8 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                         icon = LinkpointIcons.Action.MoveObject,
                         selected = hudEditLayoutMode,
                         enabled = inputEnabled,
+                        recessed = chatMiniFeedExpanded,
+                        allowHairlineTab = false,
                         modifier = Modifier
                             .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = resolvedActionChipMinHeight)
                             .testTag("world_hud_adjust_toggle"),
@@ -389,6 +417,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                         testTag = "world_fly_up",
                         minHeight = actionChipMinHeight,
                         enabled = inputEnabled,
+                        recessed = chatMiniFeedExpanded,
                     )
                     VerticalMovementButton(
                         label = downLabel,
@@ -398,6 +427,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                         testTag = "world_fly_down",
                         minHeight = actionChipMinHeight,
                         enabled = inputEnabled,
+                        recessed = chatMiniFeedExpanded,
                     )
                 }
             }
@@ -418,6 +448,17 @@ internal fun BoxScope.WorldCamFlyActionCluster(
 
         val renderCamChip: @Composable () -> Unit = {
             val toggleInlineStripLabel = stringResource(R.string.world_cam_toggle_inline_strip_action)
+            val toggleInlineStripAction = if (inputEnabled && onToggleInlineCamGfxOverlay != null) {
+                audioCustomAccessibilityAction(
+                    label = toggleInlineStripLabel,
+                    hapticEffect = HapticEffect.CHIP_TAP,
+                ) {
+                    onToggleInlineCamGfxOverlay()
+                    true
+                }
+            } else {
+                null
+            }
             ThemedHudChip(
                 label = stringResource(R.string.world_world_cam),
                 onClick = onToggleCameraControls,
@@ -425,18 +466,14 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                 selected = camControlsExpanded || inlineCamGfxOverlayVisible || isCameraDecoupled || abs(localHoverHeight) > 0.004f,
                 enabled = inputEnabled,
                 playInteractionSound = false,
+                recessed = chatMiniFeedExpanded,
+                allowHairlineTab = false,
                 modifier = Modifier
                     .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = actionChipMinHeight)
                     .then(
-                        if (inputEnabled && onToggleInlineCamGfxOverlay != null) {
+                        if (toggleInlineStripAction != null) {
                             Modifier.semantics {
-                                customActions = listOf(
-                                    CustomAccessibilityAction(toggleInlineStripLabel) {
-                                        performHaptic(HapticEffect.CHIP_TAP)
-                                        onToggleInlineCamGfxOverlay()
-                                        true
-                                    },
-                                )
+                                customActions = listOf(toggleInlineStripAction)
                             }
                         } else {
                             Modifier
@@ -472,6 +509,8 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                 selected = false,
                 enabled = inputEnabled && sitEnabled,
                 stateDescription = if (sitRlvaLocked) sitLockedState else null,
+                recessed = chatMiniFeedExpanded,
+                allowHairlineTab = false,
                 modifier = Modifier
                     .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = actionChipMinHeight)
                     .testTag("world_sit_ground_chip"),
@@ -512,6 +551,8 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                     enabled = inputEnabled && flyEnabled,
                     contentDescription = flyContentDescription,
                     stateDescription = if (flyRlvaLocked) flyLockedState else null,
+                    recessed = chatMiniFeedExpanded,
+                    allowHairlineTab = false,
                     modifier = Modifier
                         .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = actionChipMinHeight)
                         .testTag("world_fly_chip"),
@@ -528,6 +569,8 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                 onClick = onOpenHudMenu,
                 selected = visibleHudIds.isNotEmpty(),
                 enabled = inputEnabled,
+                recessed = chatMiniFeedExpanded,
+                allowHairlineTab = false,
                 modifier = Modifier
                     .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = resolvedActionChipMinHeight)
                     .testTag("world_hud_button"),
@@ -550,6 +593,7 @@ internal fun BoxScope.WorldCamFlyActionCluster(
                     },
                     enabled = inputEnabled,
                     active = postureExpanded,
+                    recessed = chatMiniFeedExpanded,
                     modifier = Modifier
                         .size(resolvedActionChipMinHeight)
                         .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = HUD_MIN_TOUCH_TARGET)
@@ -571,8 +615,8 @@ internal fun BoxScope.WorldCamFlyActionCluster(
             }
         }
 
-        if (isNarrowActionStack) {
-            // Stack bottom-end action chips into compact rows on narrow phones (< 430dp).
+        if (useCompactActionRows) {
+            // Stack bottom-end action chips into compact rows on narrow phones (< 430dp) or one-handed mode.
             val showSitChip = !isGroundSitting && !isFlying
             val showSitRow = showSitChip && (isSeated || postureExpanded)
             val showHudChip = wornHuds.isNotEmpty() || detachedSessionHuds.isNotEmpty()
@@ -623,7 +667,10 @@ internal fun VerticalMovementButton(
     enabled: Boolean = true,
     shape: Shape? = null,
     maxLines: Int = Int.MAX_VALUE,
+    recessed: Boolean = false,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val look = LocalLinkpointLook.current
     val performHaptic = rememberHapticPerformer()
     val isPressed by interactionSource.collectIsPressedAsState()
     var pressStartedAtMs by remember { mutableLongStateOf(0L) }
@@ -639,6 +686,7 @@ internal fun VerticalMovementButton(
         }
     }
     val effectiveMinHeight = minHeight.coerceAtLeast(HUD_MIN_TOUCH_TARGET)
+    val recessedColors = if (recessed) cs.hudRecessedOverlayColors(look) else null
     ThemedButton(
         onClick = {
             val started = pressStartedAtMs
@@ -652,7 +700,19 @@ internal fun VerticalMovementButton(
         enabled = enabled,
         interactionSource = interactionSource,
         shape = shape,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        colors = recessedColors?.let {
+            ButtonDefaults.filledTonalButtonColors(
+                containerColor = it.surface,
+                contentColor = it.content,
+            )
+        },
+        border = recessedColors?.let {
+            look.borderStroke(
+                color = it.border,
+                width = look.hudOverlayBorderWidth,
+            )
+        },
+        contentPadding = PaddingValues(horizontal = LocalLinkpointDensity.current.menuItemHorizontalPadding, vertical = LocalLinkpointDensity.current.rowVerticalPadding),
         modifier = Modifier
             .defaultMinSize(minWidth = HUD_MIN_TOUCH_TARGET, minHeight = effectiveMinHeight)
             .semantics { contentDescription = label }

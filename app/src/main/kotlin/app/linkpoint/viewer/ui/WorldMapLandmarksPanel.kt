@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +36,7 @@ import app.linkpoint.core.tools.MapTiles
 import app.linkpoint.core.tools.ResolvedLandmark
 import app.linkpoint.viewer.R
 import app.linkpoint.viewer.theme.LinkpointIcons
+import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.RegionHealthBadge
@@ -47,10 +46,12 @@ import app.linkpoint.viewer.ui.components.ThemedChip
 import app.linkpoint.viewer.ui.components.ThemedDividerStyle
 import app.linkpoint.viewer.ui.components.ThemedDropdownMenu
 import app.linkpoint.viewer.ui.components.ThemedDropdownMenuItem
+import app.linkpoint.viewer.ui.components.ThemedFlowActionRow
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedTextField
+import app.linkpoint.viewer.ui.components.rememberThemedControlStateTokens
 import java.util.Locale
 import java.util.UUID
 
@@ -63,11 +64,13 @@ internal object WorldMapLandmarksLogic {
         inv: InventoryState,
         locale: Locale = Locale.getDefault(),
     ): List<ResolvedLandmark> {
-        val favIds = favorites.map { it.id }.toHashSet()
-        val combined = LinkedHashMap<UUID, ResolvedLandmark>()
-        for (item in favorites + allLandmarks) {
-            if (item.id in combined) continue
-            val resolvedTarget = inv.resolveItem(item)
+        val combined = LinkedHashMap<UUID, ResolvedLandmark>(favorites.size + allLandmarks.size)
+        fun addItem(
+            item: InventoryItem,
+            isFavorite: Boolean,
+        ) {
+            if (item.id in combined) return
+            val resolvedTarget = inv.resolveLandmarkItem(item)
             val assetId = resolvedTarget.assetId ?: item.assetId
             val existing = resolved[item.id] ?: resolved[resolvedTarget.id]
             combined[item.id] = if (existing != null) {
@@ -76,7 +79,7 @@ internal object WorldMapLandmarksLogic {
                     assetId = assetId ?: existing.assetId,
                     name = item.name,
                     description = item.description,
-                    isFavorite = item.id in favIds,
+                    isFavorite = isFavorite,
                 )
             } else {
                 ResolvedLandmark(
@@ -84,10 +87,16 @@ internal object WorldMapLandmarksLogic {
                     assetId = assetId,
                     name = item.name,
                     description = item.description,
-                    isFavorite = item.id in favIds,
+                    isFavorite = isFavorite,
                     status = ResolvedLandmark.Status.PENDING,
                 )
             }
+        }
+        for (item in favorites) {
+            addItem(item, isFavorite = true)
+        }
+        for (item in allLandmarks) {
+            addItem(item, isFavorite = false)
         }
         return combined.values.sortedWith(
             compareByDescending<ResolvedLandmark> { it.isFavorite }
@@ -154,10 +163,10 @@ internal fun WorldMapLandmarksPanel(
             .testTag("world_map_landmarks_panel"),
         shape = MaterialTheme.shapes.small,
         containerColor = cs.surfaceContainer,
-        border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant.copy(alpha = 0.7f)),
+        border = LocalLinkpointLook.current.borderStroke(color = cs.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(LocalLinkpointDensity.current.listSpacing),
             verticalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
         ) {
             Row(
@@ -188,9 +197,9 @@ internal fun WorldMapLandmarksPanel(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+            ThemedFlowActionRow(
+                horizontalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                verticalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
             ) {
                 ThemedChip(
                     selected = !favoritesOnly,
@@ -213,7 +222,7 @@ internal fun WorldMapLandmarksPanel(
                         text = stringResource(R.string.world_map_landmarks_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp).testTag("world_map_landmarks_empty"),
+                        modifier = Modifier.padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding).testTag("world_map_landmarks_empty"),
                     )
                 }
 
@@ -222,18 +231,20 @@ internal fun WorldMapLandmarksPanel(
                         text = stringResource(R.string.world_map_landmarks_empty_filtered, filterQuery),
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                        modifier = Modifier.padding(vertical = LocalLinkpointDensity.current.menuItemVerticalPadding),
                     )
                 }
 
                 else -> {
-                    Column(
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .heightIn(max = 260.dp),
                     ) {
-                        filtered.forEachIndexed { idx, lm ->
+                        itemsIndexed(
+                            items = filtered,
+                            key = { _, lm -> lm.itemId },
+                        ) { idx, lm ->
                             val subtitle = when (lm.status) {
                                 ResolvedLandmark.Status.RESOLVED -> {
                                     val regionLabel = lm.regionName?.takeIf { it.isNotBlank() }
@@ -306,9 +317,10 @@ internal fun WorldMapLandmarksPanel(
                                         testTag = "world_map_landmark_health_${lm.itemId}",
                                     )
                                 }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.listSpacing),
+                                ThemedFlowActionRow(
+                                    horizontalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                                    verticalSpacing = LocalLinkpointLook.current.densityTokens.listSpacing,
+                                    itemVerticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     ThemedButton(
                                         enabled = lm.status == ResolvedLandmark.Status.RESOLVED && lm.gridX != null && lm.gridY != null,
@@ -335,7 +347,6 @@ internal fun WorldMapLandmarksPanel(
                                     }
                                     if (onShareSlurl != null || onEditLandmark != null || onDeleteLandmark != null) {
                                         var menuExpanded by remember(lm.itemId) { mutableStateOf(false) }
-                                        val canMutate = canMutateLandmark(lm)
                                         Box {
                                             ThemedIconButton(
                                                 onClick = { menuExpanded = true },
@@ -356,6 +367,11 @@ internal fun WorldMapLandmarksPanel(
                                                 expanded = menuExpanded,
                                                 onDismissRequest = { menuExpanded = false },
                                             ) {
+                                                val canMutate = if (menuExpanded && (onEditLandmark != null || onDeleteLandmark != null)) {
+                                                    canMutateLandmark(lm)
+                                                } else {
+                                                    false
+                                                }
                                                 if (onShareSlurl != null) {
                                                     ThemedDropdownMenuItem(
                                                         text = {
@@ -363,7 +379,7 @@ internal fun WorldMapLandmarksPanel(
                                                         },
                                                         leadingIcon = {
                                                             Icon(
-                                                                imageVector = Icons.Filled.QrCode2,
+                                                                imageVector = LinkpointIcons.Action.QrCode,
                                                                 contentDescription = null,
                                                                 modifier = Modifier.size(18.dp),
                                                             )
@@ -396,18 +412,19 @@ internal fun WorldMapLandmarksPanel(
                                                     )
                                                 }
                                                 if (onDeleteLandmark != null) {
+                                                    val stateTokens = rememberThemedControlStateTokens()
                                                     ThemedDropdownMenuItem(
                                                         text = {
                                                             Text(
                                                                 text = stringResource(R.string.world_places_action_delete),
-                                                                color = if (canMutate) cs.error else cs.onSurface.copy(alpha = 0.38f),
+                                                                color = if (canMutate) cs.error else stateTokens.destructiveDisabledContentColor,
                                                             )
                                                         },
                                                         leadingIcon = {
                                                             Icon(
                                                                 imageVector = LinkpointIcons.Action.Trash,
                                                                 contentDescription = null,
-                                                                tint = if (canMutate) cs.error else cs.onSurface.copy(alpha = 0.38f),
+                                                                tint = if (canMutate) cs.error else stateTokens.destructiveDisabledContentColor,
                                                                 modifier = Modifier.size(18.dp),
                                                             )
                                                         },
