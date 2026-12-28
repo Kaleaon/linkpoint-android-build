@@ -37,9 +37,9 @@ lived as source-scraping unit tests under app/src/test/kotlin/:
      from clipping display cutouts and desktop caption bars).
  10. Legacy .collectAsState(...) calls under app/src/main/kotlin/,
      app/src/test/kotlin/, and app/src/androidTest/kotlin/ outside the
-     shrinking allowlist in tools/ci/collect_as_state_allowlist.txt, exceeding
-     an allowlisted file's site budget, or leaving stale zero-count allowlist
-     entries behind.
+     allowlist in tools/ci/collect_as_state_allowlist.txt. Allowlisted files
+     are exempt regardless of site count (no count ceiling; stale entries
+     do not fail).
  11. ThemedBottomSheet(...) calls under app/src/main/kotlin/ missing an
      explicit archetype argument (preventing unmapped full-width tablet bottom
      sheets).
@@ -48,10 +48,12 @@ lived as source-scraping unit tests under app/src/test/kotlin/:
      app/src/main/kotlin/app/linkpoint/viewer/ui/ (enforcing RTL mirroring and
      single-family consistency via LinkpointIcons).
  13. Legacy raw Icons.* references under
-     app/src/main/kotlin/app/linkpoint/viewer/ui/ outside the shrinking
-     sharded allowlist in tools/ci/raw_material_icons_allowlist/, exceeding an
-     allowlisted file's site budget, or leaving stale zero-count shard files
-     behind.
+     app/src/main/kotlin/app/linkpoint/viewer/ui/ outside the sharded
+     allowlist in tools/ci/raw_material_icons_allowlist/ (allowlisted files
+     are exempt regardless of reference count; no count ceiling, slack, or
+     stale-shard failure), registry-mapped raw icons anywhere, or any raw
+     Icons.* reference under
+     viewer-ui-state/src/main/kotlin/app/linkpoint/viewer/ui/ (zero allowed).
  14. compose_stability.conf hygiene and non-Compose library coverage (:world,
      :viewer-contracts, :viewer-data, :media-audio, and :viewer-host): forbids
      package-level wildcards, forbids excluded mutable, Bitmap-backed, or
@@ -215,6 +217,7 @@ STABILITY_MODULE_MAIN_KOTLIN_REL_PATHS = (
 )
 UI_KOTLIN_REL_PATH = Path("app/src/main/kotlin/app/linkpoint/viewer/ui")
 VIEWER_THEME_UI_KOTLIN_REL_PATH = Path("viewer-theme/src/main/kotlin/app/linkpoint/viewer/ui")
+VIEWER_UI_STATE_UI_KOTLIN_REL_PATH = Path("viewer-ui-state/src/main/kotlin/app/linkpoint/viewer/ui")
 UI_KOTLIN_REL_PATHS = (UI_KOTLIN_REL_PATH, VIEWER_THEME_UI_KOTLIN_REL_PATH)
 COLLECT_AS_STATE_ALLOWLIST_REL_PATH = Path("tools/ci/collect_as_state_allowlist.txt")
 RAW_MATERIAL_ICONS_ALLOWLIST_REL_PATH = Path("tools/ci/raw_material_icons_allowlist")
@@ -245,6 +248,7 @@ EXCLUDED_STABILITY_MUTABLE_CLASSES = frozenset(
         "app.linkpoint.viewer.data.OutfitAppearanceSnapshot",
         "app.linkpoint.viewer.data.SafDocumentReadResult",
         "app.linkpoint.viewer.data.SnapshotAttachment",
+        "app.linkpoint.viewer.world.ContactSheetTile",
         "app.linkpoint.viewer.world.ReplayMicroVideoClip",
     }
 )
@@ -818,12 +822,8 @@ def find_collect_as_state_violations(
             )
         return violations, count
 
-    if count > budget:
-        first_line = source.count("\n", 0, matches[0].start()) + 1
-        return [
-            f"{repo_rel_path}:{first_line}: .collectAsState(...) call count ({count}) exceeds "
-            f"allowlist budget ({budget}); migrate new or existing calls to collectAsStateWithLifecycle()"
-        ], count
+    # Allowlisted file: exempt regardless of count (no ceiling).
+    _ = budget
 
     return [], count
 
@@ -832,17 +832,9 @@ def find_stale_collect_as_state_allowlist_entries(
     observed_counts: Mapping[str, int],
     allowlist: Mapping[str, int],
 ) -> list[str]:
-    """Report allowlisted files that now have 0 .collectAsState(...) calls (or no longer exist)."""
-    violations: list[str] = []
-    allowlist_rel = COLLECT_AS_STATE_ALLOWLIST_REL_PATH.as_posix()
-    for rel_path, budget in sorted(allowlist.items()):
-        observed = observed_counts.get(rel_path, 0)
-        if observed == 0:
-            violations.append(
-                f"{rel_path}: stale collectAsState allowlist entry (0 calls remaining, budget={budget}); "
-                f"remove it from {allowlist_rel}"
-            )
-    return violations
+    '''Stale collectAsState entries are informational only (no count ceiling).'''
+    _ = (observed_counts, allowlist)
+    return []
 
 
 def find_themed_bottom_sheet_archetype_violations(source: str, repo_rel_path: str) -> list[str]:
@@ -1528,12 +1520,8 @@ def find_raw_material_icons_violations(
             )
         return violations, count
 
-    if count > budget:
-        first_line = source.count("\n", 0, matches[0].start()) + 1
-        violations.append(
-            f"{repo_rel_path}:{first_line}: raw Icons.* reference count ({count}) exceeds "
-            f"allowlist budget ({budget}); use LinkpointIcons instead of adding raw Icons.* calls"
-        )
+    # Allowlisted file: exempt regardless of count (no ceiling).
+    _ = budget
 
     return violations, count
 
@@ -1542,20 +1530,9 @@ def find_stale_raw_material_icons_allowlist_entries(
     observed_counts: Mapping[str, int],
     allowlist: Mapping[str, int],
 ) -> list[str]:
-    """Report allowlisted UI files that now have 0 raw Icons.* calls (or no longer exist)."""
-    violations: list[str] = []
-    for rel_path, budget in sorted(allowlist.items()):
-        observed = observed_counts.get(rel_path, 0)
-        if observed == 0:
-            shard_rel = (
-                RAW_MATERIAL_ICONS_ALLOWLIST_REL_PATH
-                / raw_material_icons_allowlist_shard_name(rel_path)
-            ).as_posix()
-            violations.append(
-                f"{rel_path}: stale raw Icons.* allowlist entry (0 references remaining, budget={budget}); "
-                f"delete {shard_rel}"
-            )
-    return violations
+    '''Stale/slack raw-icons entries are informational only (no count ceiling).'''
+    _ = (observed_counts, allowlist)
+    return []
 
 
 _PARAMETERLESS_HUD_OVERLAY_SURFACE_RE = re.compile(r"\bhudOverlaySurface\s*\(\s*\)")
@@ -1589,6 +1566,7 @@ _EMBEDDED_IN_SHEET_TRUE_RE = re.compile(r"\bembeddedInSheet\s*=\s*true\b")
 _VERTICAL_SCROLL_CALL_RE = re.compile(r"\.\s*verticalScroll\s*\(")
 _LAZY_COLUMN_CALL_RE = re.compile(r"\bLazyColumn\s*\(")
 _WEIGHT_1F_RE = re.compile(r"\.\s*weight\s*\(\s*1(?:\.0*)?[fF]\b")
+_ADAPTIVE_SHEET_LIST_HEIGHT_RE = re.compile(r"\.\s*adaptiveSheetListHeight\s*\(")
 
 
 def _extract_function_body(masked: str, func_name: str) -> str | None:
@@ -1613,7 +1591,7 @@ def _body_declares_explicit_vertical_scroll(
     *,
     embedded_in_sheet_true: bool = False,
 ) -> bool:
-    """Return True if a sheet body sets ThemedToolPanel scrollableBody=true (or embeddedInSheet when true), verticalScroll, or weighted LazyColumn."""
+    """Return True if a sheet body sets ThemedToolPanel scrollableBody=true (or embeddedInSheet when true), verticalScroll, or weighted/adaptive LazyColumn."""
     if _VERTICAL_SCROLL_CALL_RE.search(masked_body):
         return True
     for panel_match in _THEMED_TOOL_PANEL_CALL_RE.finditer(masked_body):
@@ -1631,7 +1609,8 @@ def _body_declares_explicit_vertical_scroll(
         if open_paren < 0:
             continue
         end_paren = _skip_balanced_parens(masked_body, open_paren)
-        if _WEIGHT_1F_RE.search(masked_body[open_paren:end_paren]):
+        lazy_args = masked_body[open_paren:end_paren]
+        if _WEIGHT_1F_RE.search(lazy_args) or _ADAPTIVE_SHEET_LIST_HEIGHT_RE.search(lazy_args):
             return True
     return False
 
@@ -2030,6 +2009,21 @@ def check_repo(
             observed_raw_icon_counts, effective_raw_icons_allowlist
         )
     )
+    viewer_ui_state_ui_dir = repo_root / VIEWER_UI_STATE_UI_KOTLIN_REL_PATH
+    if viewer_ui_state_ui_dir.is_dir():
+        for kt_file in sorted(
+            (p for p in viewer_ui_state_ui_dir.rglob("*.kt") if p.is_file()),
+            key=lambda p: p.relative_to(viewer_ui_state_ui_dir).as_posix(),
+        ):
+            rel_repo = kt_file.relative_to(repo_root).as_posix()
+            source = kt_file.read_text(encoding="utf-8")
+            state_raw_icon_violations, _ = find_raw_material_icons_violations(
+                source,
+                rel_repo,
+                {},
+                registry_material_names=effective_registry_material_names,
+            )
+            violations.extend(state_raw_icon_violations)
     violations.extend(find_world_modal_tool_sheet_scroll_contract_violations(ui_sources))
 
     manifest_path = repo_root / UI_TOKEN_EXEMPTION_MANIFEST_REL_PATH

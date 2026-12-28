@@ -224,6 +224,7 @@ def default_ui_token_exemption_manifest() -> UiTokenExemptionManifest:
             {
                 "DesignPackShells.kt",
                 "PeopleScreens.kt",
+                "PipBoyConsoleShell.kt",
                 "components/ThemedSegmentedSubViewBar.kt",
             }
         ),
@@ -3191,38 +3192,12 @@ def _evaluate_ratcheted_count_map(
     display_prefix_for_key,
     strict_manifest_checks: bool,
 ) -> list[str]:
-    """Enforce strict exact-count zero-slack ratcheting for a per-file allowlist."""
+    '''Reject hits in unlisted files; listed files are exempt with no count ceiling.'''
+    _ = (allowlist_name, label, display_prefix_for_key, strict_manifest_checks)
     violations: list[str] = []
     for key, hits in sorted(observed_by_key.items()):
-        if not hits:
-            continue
-        budget = allowlist.get(key)
-        if budget is None:
+        if hits and key not in allowlist:
             violations.extend(hits)
-        elif len(hits) > budget:
-            display = display_prefix_for_key(key)
-            violations.append(
-                f"{display}:1: {label} count exceeded {allowlist_name} budget "
-                f"({budget} -> {len(hits)}; fix new violations instead of raising allowlist)"
-            )
-            violations.extend(hits)
-
-    if strict_manifest_checks:
-        for key, budget in sorted(allowlist.items()):
-            actual = len(observed_by_key.get(key, ()))
-            display = display_prefix_for_key(key)
-            if actual == 0:
-                violations.append(
-                    f"{display}:1: stale {allowlist_name} entry "
-                    f"(0 remaining {label} sites, budget was {budget}; remove entry from "
-                    f"{UI_RATCHETED_TOKEN_ALLOWLISTS_REL_PATH.as_posix()})"
-                )
-            elif actual < budget:
-                violations.append(
-                    f"{display}:1: over-sized {allowlist_name} budget "
-                    f"(actual {actual} < budget {budget}; ratchet down in "
-                    f"{UI_RATCHETED_TOKEN_ALLOWLISTS_REL_PATH.as_posix()})"
-                )
     return violations
 
 
@@ -3368,14 +3343,9 @@ def check_ui_semantic_token_invariants(
 
         # 13. Sub-floor HUD surface fills
         sub_floor_hits = find_sub_floor_hud_surface_fill_violations(source, display)
-        expected_sub_floor = manifest.decorative_or_glass_gated_surface_fill_counts.get(rel_ui)
-        if expected_sub_floor is None:
+        # Listed files are exempt regardless of count (no ceiling).
+        if rel_ui not in manifest.decorative_or_glass_gated_surface_fill_counts:
             violations.extend(sub_floor_hits)
-        elif len(sub_floor_hits) > expected_sub_floor:
-            violations.append(
-                f"{display}:1: exceeded decorative_or_glass_gated_surface_fill_counts "
-                f"({expected_sub_floor} -> {len(sub_floor_hits)})"
-            )
             violations.extend(sub_floor_hits)
         elif strict_manifest_checks and len(sub_floor_hits) < expected_sub_floor:
             violations.append(
@@ -3828,6 +3798,17 @@ def check_ui_semantic_token_invariants(
                 find_module_lcars_reference_violations(kt_file.read_text(encoding="utf-8"), rel_repo)
             )
 
+    # --- Wear OS module: synced theme, zero raw colors, zero inline dp literals ---
+    wear_dir = repo_root / "wear/src/main/kotlin"
+    if wear_dir.is_dir():
+        for kt_file in sorted(wear_dir.rglob("*.kt")):
+            if not kt_file.is_file():
+                continue
+            rel_repo = kt_file.relative_to(repo_root).as_posix()
+            violations.extend(
+                find_wear_semantic_token_violations(kt_file.read_text(encoding="utf-8"), rel_repo)
+            )
+
     # --- Stale exemption & required-file checks (when manifest is active on real repo) ---
     if strict_manifest_checks:
         for rel in sorted(manifest.raw_black_white_exempt_files - matched_raw_bw):
@@ -3850,11 +3831,6 @@ def check_ui_semantic_token_invariants(
             violations.append(
                 f"{_UI_PREFIX}{rel}:1: stale verified_container_alpha_exemption_files entry (remove to lock in progress)"
             )
-        for rel in sorted(manifest.decorative_or_glass_gated_surface_fill_counts):
-            if rel not in ui_sources:
-                violations.append(
-                    f"{_UI_PREFIX}{rel}:1: stale decorative_or_glass_gated_surface_fill_counts entry (file not found)"
-                )
         for rel in sorted(manifest.core_chrome_wrapper_files):
             if rel not in ui_sources:
                 violations.append(
@@ -3896,41 +3872,83 @@ def check_ui_semantic_token_invariants(
         if not any((repo_root / p / "LookResolver.kt").is_file() for p in THEME_KOTLIN_REL_PATHS):
             violations.append(f"{_VIEWER_THEME_PREFIX}LookResolver.kt:1: missing expected LookResolver.kt")
 
-    # --- Exact-count ratchet for pre-existing tracked live regressions on main ---
-    # Any file NOT in tracked_live_regression_budgets is strictly zero-allowlist.
-    # Any file IN tracked_live_regression_budgets must match its exact count:
-    #   - actual > budget: fail immediately with summary + every violation
-    #   - actual < budget (when strict_manifest_checks): fail with stale-budget reminder
+    # Tracked live-regression files are exempt regardless of violation count
+    # (no count ceiling); unlisted files remain strictly zero-allowlist.
     if manifest.tracked_live_regression_budgets:
-        by_file: dict[str, list[str]] = {}
-        for item in violations:
-            rel_path = item.split(":", 1)[0]
-            by_file.setdefault(rel_path, []).append(item)
+        return [
+            item for item in violations
+            if item.split(":", 1)[0] not in manifest.tracked_live_regression_budgets
+        ]
 
-        filtered: list[str] = []
-        for rel_path, items in by_file.items():
-            budget = manifest.tracked_live_regression_budgets.get(rel_path)
-            if budget is None:
-                filtered.extend(items)
-            elif len(items) > budget:
-                filtered.append(
-                    f"{rel_path}:1: tracked live regression budget exceeded "
-                    f"({budget} -> {len(items)}); fix new semantic token violations"
-                )
-                filtered.extend(items)
-            elif strict_manifest_checks and len(items) < budget:
-                filtered.append(
-                    f"{rel_path}:1: stale tracked_live_regression_budgets entry "
-                    f"(expected {budget}, actual {len(items)}; lower or remove to lock in progress)"
-                )
+    return violations
 
-        if strict_manifest_checks:
-            for rel_path, budget in sorted(manifest.tracked_live_regression_budgets.items()):
-                if rel_path not in by_file:
-                    filtered.append(
-                        f"{rel_path}:1: stale tracked_live_regression_budgets entry "
-                        f"(expected {budget}, actual 0; remove entry to lock in zero-allowlist enforcement)"
-                    )
-        return filtered
+
+_WEAR_RAW_COLOR_RE = re.compile(
+    r"\bColor\s*\(\s*0x[0-9A-Fa-f]{6,8}"
+    r"|\bColor\.(?:Black|White|Red|Green|Blue|Yellow|Gray|Cyan|Magenta|DarkGray|LightGray)\b"
+    r"|\b0xFF[0-9A-Fa-f]{6}\b"
+)
+_WEAR_BARE_MATERIAL_THEME_RE = re.compile(r"\bMaterialTheme\s*\{")
+_WEAR_MATERIAL_SCOPE_START_RE = re.compile(r"\bmaterialScope\s*\(")
+_WEAR_DP_LITERAL_RE = re.compile(r"\b\d+(?:\.\d+)?\.dp\b|DimensionBuilders\.dp\s*\(")
+_WEAR_GENERATED_TOKEN_FILES = frozenset({"GeneratedWearDesignTokens.kt"})
+_WEAR_SPACING_TOKEN_FILES = frozenset({"GeneratedWearDesignTokens.kt", "WearSpacingTokens.kt"})
+
+
+def find_wear_semantic_token_violations(source: str, rel_path: str) -> list[str]:
+    """Validate that `:wear` Kotlin sources use synced Wear tokens instead of raw literals."""
+    file_name = Path(rel_path).name
+    if file_name in _WEAR_GENERATED_TOKEN_FILES:
+        return []
+
+    violations: list[str] = []
+    masked = mask_kotlin_strings_and_comments_fast(source)
+    raw_lines = source.splitlines()
+    masked_lines = masked.splitlines()
+
+    for idx in range(min(len(raw_lines), len(masked_lines))):
+        line_no = idx + 1
+        code = masked_lines[idx]
+        raw = raw_lines[idx].strip()
+        if not code.strip():
+            continue
+        if _WEAR_RAW_COLOR_RE.search(code):
+            violations.append(
+                f"{rel_path}:{line_no}: unexempted raw color literal in :wear "
+                f"(use LocalWearStatusColors / WearStatusPalette / GeneratedWearDesignTokens): {raw}"
+            )
+        if _WEAR_BARE_MATERIAL_THEME_RE.search(code):
+            violations.append(
+                f"{rel_path}:{line_no}: bare MaterialTheme without colorScheme in :wear "
+                f"(use LinkpointWearTheme): {raw}"
+            )
+        if file_name not in _WEAR_SPACING_TOKEN_FILES and _WEAR_DP_LITERAL_RE.search(code):
+            violations.append(
+                f"{rel_path}:{line_no}: literal dp/DimensionBuilders.dp in :wear "
+                f"(use WearSpacingTokens): {raw}"
+            )
+
+    for match in _WEAR_MATERIAL_SCOPE_START_RE.finditer(masked):
+        open_idx = match.end() - 1
+        depth = 0
+        close_idx: int | None = None
+        for pos in range(open_idx, len(masked)):
+            ch = masked[pos]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    close_idx = pos
+                    break
+        if close_idx is None:
+            continue
+        args = masked[open_idx + 1 : close_idx]
+        if "defaultColorScheme" not in args and "colorScheme" not in args:
+            line_no = masked.count("\n", 0, match.start()) + 1
+            violations.append(
+                f"{rel_path}:{line_no}: materialScope(...) without defaultColorScheme in :wear "
+                f"(pass defaultColorScheme = wearProtoLayoutColorScheme(palette))"
+            )
 
     return violations

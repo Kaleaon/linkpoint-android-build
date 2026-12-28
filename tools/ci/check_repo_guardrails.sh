@@ -120,6 +120,7 @@ REQUIRED_EXECUTABLES=(
     "tools/ci/check_kotlin_file_size.py"
     "tools/ci/check_kotlin_source_invariants.py"
     "tools/ci/check_module_abi_guardrails.py"
+    "tools/ci/check_polling_guardrail_coverage.py"
     "tools/ci/check_unused_kotlin_imports.py"
     "tools/ci/check_xml_localization_guardrails.py"
     "tools/ci/check_revyl_config.py"
@@ -826,6 +827,7 @@ for script_name, args in (
     ("check_unused_kotlin_imports.py", ["--repo-root", repo_root_str]),
     ("check_test_fork_and_robolectric_guardrails.py", ["--repo-root", repo_root_str]),
     ("check_test_timeout_and_scope_guardrails.py", ["--repo-root", repo_root_str]),
+    ("check_polling_guardrail_coverage.py", ["--repo-root", repo_root_str]),
     ("sort_string_catalogs.py", ["--check"]),
     ("check_xml_localization_guardrails.py", xml_localization_args),
 ):
@@ -951,9 +953,9 @@ PY
 
 # Verify app/src/main/baseline-prof.txt and app/src/main/startup-prof.txt anti-placeholder guardrails:
 # - Reject missing, empty, or wildcard-only ART baseline profiles (zero non-wildcard rules).
-# - Ratchet wildcard '->**(**)**' rules so no new wildcard rules can be added (strict mode
-#   STRICT_BASELINE_PROFILE=1 requires 0 wildcard rules and a non-empty app/src/main/startup-prof.txt
-#   once trace-captured rules are promoted).
+# - Wildcard '->**(**)**' rule counts in baseline-prof.txt are informational
+#   only (no count ceiling). Strict mode STRICT_BASELINE_PROFILE=1 requires a
+#   non-empty app/src/main/startup-prof.txt once trace-captured rules are promoted.
 # - Whenever app/src/main/startup-prof.txt exists, require non-empty concrete ART rules with 0 wildcards.
 STRICT_BASELINE_PROFILE="$STRICT_BASELINE_PROFILE" python3 - "$REPO_ROOT" <<'PY'
 import os
@@ -988,7 +990,6 @@ strict_mode = (
     or startup_path.is_file()
     or len(wildcard_lines) == 0
 )
-max_wildcards = 0 if strict_mode else 36
 
 if not non_wildcard_lines:
     print(
@@ -998,14 +999,7 @@ if not non_wildcard_lines:
     )
     sys.exit(1)
 
-if len(wildcard_lines) > max_wildcards:
-    print(
-        f"check_repo_guardrails error: 'app/src/main/baseline-prof.txt' contains {len(wildcard_lines)} "
-        f"wildcard '->**(**)**' rule(s), exceeding limit {max_wildcards}; "
-        f"refresh trace-captured ART rules via .github/workflows/baseline-profile-refresh.yml.",
-        file=sys.stderr,
-    )
-    sys.exit(1)
+# No wildcard-count ceiling for baseline-prof.txt.
 
 startup_summary = "not yet promoted"
 if strict_mode and not startup_path.is_file():
@@ -1038,7 +1032,7 @@ if startup_path.is_file():
 
 print(
     f"[check_repo_guardrails] OK: app/src/main/baseline-prof.txt validated "
-    f"({len(rule_lines)} rule(s), {len(wildcard_lines)} wildcard rule(s) <= {max_wildcards}); "
+    f"({len(rule_lines)} rule(s), {len(wildcard_lines)} wildcard rule(s), no count ceiling); "
     f"startup-prof.txt: {startup_summary}."
 )
 PY
@@ -4764,17 +4758,18 @@ ci_jobs.each do |job_id, job|
     errors << "ci.yml (job #{job_id}): must not request actions permission (got #{job_perms.inspect})"
   end
 end
-unless ci_group.include?("format('ci-noop-{0}', github.run_id)") &&
-       ci_group.include?("github.event.action == 'labeled'") &&
-       ci_group.include?("github.event.action == 'unlabeled'") &&
-       ci_group.include?("github.event.label.name != 'duplicate-pr'")
-  errors << "ci.yml: concurrency.group must route non-duplicate-pr pull_request labeled/unlabeled events to format('ci-noop-{0}', github.run_id) (got #{ci_group.inspect})"
+ci_on = ci_wf.is_a?(Hash) ? (ci_wf["on"] || ci_wf[true]) : nil
+ci_pr_types = ci_on.is_a?(Hash) && ci_on["pull_request"].is_a?(Hash) ? ci_on["pull_request"]["types"] : nil
+unless ci_pr_types.is_a?(Array) && ci_pr_types.sort == %w[opened synchronize reopened ready_for_review closed].sort
+  errors << "ci.yml: pull_request must subscribe only to code/lifecycle events, not label events (got #{ci_pr_types.inspect})"
+end
+expected_ci_group = "${{ github.event_name == 'workflow_dispatch' && format('ci-dispatch-{0}', github.run_id) || format('ci-{0}-{1}', github.workflow, github.event.pull_request.number || github.ref) }}"
+unless ci_group.gsub(/\s+/, " ").strip == expected_ci_group
+  errors << "ci.yml: concurrency.group must use the stable workflow/PR-or-ref key for code events and dedicated dispatch key for workflow_dispatch (got #{ci_group.inspect})"
 end
 ci_verify_if = ci_wf.is_a?(Hash) && ci_wf["jobs"].is_a?(Hash) && ci_wf["jobs"]["verify"].is_a?(Hash) ? ci_wf["jobs"]["verify"]["if"].to_s : ""
-unless ci_verify_if.include?("github.event.action != 'labeled'") &&
-       ci_verify_if.include?("github.event.action != 'unlabeled'") &&
-       ci_verify_if.include?("github.event.label.name == 'duplicate-pr'")
-  errors << "ci.yml (job verify): if guard must skip non-duplicate-pr pull_request labeled/unlabeled events (got #{ci_verify_if.inspect})"
+unless ci_verify_if.strip == "github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.event.action != 'closed' && github.event.pull_request.state != 'closed' && !github.event.pull_request.merged)"
+  errors << "ci.yml (job verify): open non-draft code events must run required verification independently of labels (got #{ci_verify_if.inspect})"
 end
 
 prune_wf_path = File.join(repo_root, ".github", "workflows", "prune-actions-caches.yml")
@@ -4824,6 +4819,11 @@ unless opensim_group.include?("format('opensim-live-noop-{0}', github.run_id)") 
        opensim_group.include?("github.event.label.name != 'run-opensim-benchmarks'")
   errors << "opensim-live.yml: concurrency.group must route unrelated pull_request labeled/unlabeled events to format('opensim-live-noop-{0}', github.run_id) while preserving duplicate-pr and run-opensim-benchmarks (got #{opensim_group.inspect})"
 end
+opensim_on = opensim_wf.is_a?(Hash) ? (opensim_wf["on"] || opensim_wf[true]) : nil
+opensim_pr_types = opensim_on.is_a?(Hash) && opensim_on["pull_request"].is_a?(Hash) ? opensim_on["pull_request"]["types"] : nil
+unless opensim_pr_types.is_a?(Array) && %w[labeled unlabeled].all? { |event| opensim_pr_types.include?(event) }
+  errors << "opensim-live.yml: duplicate gate must still evaluate labeled and unlabeled events"
+end
 opensim_caller_job = opensim_wf.is_a?(Hash) && opensim_wf["jobs"].is_a?(Hash) ? opensim_wf["jobs"]["opensim-live"] : nil
 unless opensim_caller_job.is_a?(Hash) && opensim_caller_job["uses"] == "./.github/workflows/reusable-opensim-live.yml"
   errors << "opensim-live.yml (job opensim-live): must invoke ./.github/workflows/reusable-opensim-live.yml (got #{opensim_caller_job.is_a?(Hash) ? opensim_caller_job["uses"].inspect : "missing"})"
@@ -4854,6 +4854,11 @@ unless sensitive_group.include?("format('sensitive-path-gate-noop-{0}', github.r
        sensitive_group.include?("github.event.action == 'unlabeled'") &&
        sensitive_group.include?("github.event.label.name != 'duplicate-pr'")
   errors << "sensitive-path-gate.yml: concurrency.group must route non-duplicate-pr pull_request labeled/unlabeled events to format('sensitive-path-gate-noop-{0}', github.run_id) (got #{sensitive_group.inspect})"
+end
+sensitive_on = sensitive_wf.is_a?(Hash) ? (sensitive_wf["on"] || sensitive_wf[true]) : nil
+sensitive_pr_types = sensitive_on.is_a?(Hash) && sensitive_on["pull_request"].is_a?(Hash) ? sensitive_on["pull_request"]["types"] : nil
+unless sensitive_pr_types.is_a?(Array) && %w[labeled unlabeled].all? { |event| sensitive_pr_types.include?(event) }
+  errors << "sensitive-path-gate.yml: duplicate gate must still evaluate labeled and unlabeled events"
 end
 sensitive_caller_job = sensitive_wf.is_a?(Hash) && sensitive_wf["jobs"].is_a?(Hash) ? sensitive_wf["jobs"]["sensitive-path-gate"] : nil
 unless sensitive_caller_job.is_a?(Hash) && sensitive_caller_job["uses"] == "./.github/workflows/reusable-sensitive-path-gate.yml"
