@@ -23,12 +23,6 @@ kotlin {
     }
 }
 
-dependencies {
-    compileOnly("com.android.tools.build:gradle-api:${libs.versions.agp.get()}")
-    compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
-    compileOnly("com.diffplug.spotless:spotless-plugin-gradle:${libs.versions.spotless.get()}")
-}
-
 val repoRootDir = layout.projectDirectory.dir("..")
 val hasLocalTestSuites =
     listOf(
@@ -38,6 +32,8 @@ val hasLocalTestSuites =
         "viewer-data/src/test",
         "media-audio/src/test",
         "viewer-host/src/test",
+        "viewer-theme/src/test",
+        "viewer-ui-state/src/test",
         "wear-contract/src/test",
         "core/src/test",
         "mockgrid",
@@ -45,6 +41,16 @@ val hasLocalTestSuites =
 val isImportBuild =
     providers.gradleProperty("linkpoint.importBuild").orNull?.toBoolean() == true ||
         !hasLocalTestSuites
+val hasUnitTestSources =
+    !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
+
+dependencies {
+    compileOnly("com.android.tools.build:gradle-api:${libs.versions.agp.get()}")
+    compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
+    compileOnly("com.diffplug.spotless:spotless-plugin-gradle:${libs.versions.spotless.get()}")
+}
+
+
 val enableSpotless =
     !isImportBuild &&
         providers
