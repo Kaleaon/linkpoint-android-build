@@ -22,6 +22,8 @@ plugins {
 }
 
 val hasWearUnitTestSources = layout.projectDirectory.dir("src/test").asFile.isDirectory
+val hasCoreTestFixtures =
+    isolated.rootProject.projectDirectory.dir("core/src/testFixtures").asFile.isDirectory
 
 
 android {

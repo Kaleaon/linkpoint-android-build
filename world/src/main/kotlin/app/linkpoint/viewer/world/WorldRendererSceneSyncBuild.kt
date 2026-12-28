@@ -573,6 +573,15 @@ private fun WorldRendererSceneSyncDelegate.prepareStaticInstanceCandidate(
                         packedTransform = staticPackedEntry?.outputTransform,
                     )
                     val liveStaticExtPbr = peekResidentExtendedPbrTextures(staticExtPlan)
+                    val staticOrmSel = resolveOrmRepackForFace(
+                        pbr = pbr,
+                        wantsExtendedPbr = staticExtPlan.hasAnyId,
+                        mrId = mrId,
+                        occlusionId = occlusionId,
+                        mrTex = liveMrTex,
+                        occlusionTex = liveOcclusionTex,
+                        secondaryTargetDim = secondaryTargetMaxDimension,
+                    )
                     val liveTransmissionTex = if (transmissionId != null) {
                         gpuTextures.peekResident(transmissionId, TextureColorSpace.LINEAR, allowCompactRgb565 = false)
                     } else {
@@ -626,10 +635,10 @@ private fun WorldRendererSceneSyncDelegate.prepareStaticInstanceCandidate(
                         pbr = pbr,
                         hud = false,
                         normalTex = liveNormalTex,
-                        mrTex = liveMrTex,
+                        mrTex = staticOrmSel.mrTexture,
                         emissiveTex = liveEmissiveTex,
                         legacyMaterial = legacyMat,
-                        occlusionTex = liveOcclusionTex,
+                        occlusionTex = staticOrmSel.occlusionTexture,
                         specularTextureOverride = staticSpecSel.texture?.texture,
                         specularRequiresSrgbOverride = staticSpecSel.texture?.requiresShaderSrgbDecode,
                         specularKhrOverride = if (staticSpecSel.texture != null) staticSpecSel.transform else null,
@@ -858,9 +867,19 @@ internal fun WorldRendererSceneSyncDelegate.buildDrawnImpl(
         var skinningSlice: AvatarSkinningAtlas.SliceHandle<SkinningBuffer>? = null
         var skinningBufferOffset = 0
         val skinningBuffer = if (allowSkinningAndMorphs) {
-            if (isRiggedAttachment && !isAnimesh && ownerAvatarLocalId != null && riggedSkin != null) {
-                val acquired = avatarRenderer.acquireAttachmentSkinningSlice(
-                    avatarLocalId = ownerAvatarLocalId,
+            val poolKey = AvatarSkinningAtlas.resolvePoolKey(
+                isAvatar = o.isAvatar,
+                isRiggedAttachment = isRiggedAttachment,
+                isAnimesh = isAnimesh,
+                objectLocalId = o.localId,
+                ownerAvatarLocalId = ownerAvatarLocalId,
+                animeshRootLocalId = animeshRootLocalId,
+                hasSkin = riggedSkin != null,
+            )
+            if (poolKey != null && riggedSkin != null) {
+                val acquired = avatarRenderer.acquireSkinningSlice(
+                    ownerKind = poolKey.kind,
+                    ownerLocalId = poolKey.ownerLocalId,
                     skin = riggedSkin,
                     activeJointIndices = activeJointIndices,
                     boneCount = boneCount,
