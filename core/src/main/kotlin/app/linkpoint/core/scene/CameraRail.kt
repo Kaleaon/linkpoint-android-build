@@ -1,7 +1,5 @@
 package app.linkpoint.core.scene
 
-import java.util.UUID
-import kotlin.math.PI
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +13,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.util.UUID
+import kotlin.math.PI
 
 /** Easing curve applied to normalized [CameraRail] playback progress `t in [0, 1]`. */
 enum class CameraRailEasing(val label: String) {
