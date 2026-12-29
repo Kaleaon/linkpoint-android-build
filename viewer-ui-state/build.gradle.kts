@@ -14,9 +14,15 @@ val hasCoreTestFixtures =
     !isImportBuild && isolated.rootProject.projectDirectory.dir("core/src/testFixtures").asFile.isDirectory
 val hasViewerUiStateTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
+val hasViewerUiStateTestFixtures =
+    !isImportBuild && layout.projectDirectory.dir("src/testFixtures").asFile.isDirectory
 
 android {
     namespace = "app.linkpoint.viewer.uistate"
+
+    testFixtures {
+        enable = hasViewerUiStateTestFixtures
+    }
 }
 
 // Align transitive AndroidX artifacts pulled by compose-bom / viewer-host to the
@@ -52,4 +58,7 @@ dependencies {
     implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    if (hasViewerUiStateTestFixtures) {
+        testFixturesImplementation(project(":viewer-data"))
+    }
 }
