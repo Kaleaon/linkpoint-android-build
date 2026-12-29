@@ -71,7 +71,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -1107,6 +1106,7 @@ fun ThemedToolPanel(
                     collapseToggleTestTag = collapseToggleTestTag,
                     leadingHeaderContent = leadingHeaderContent,
                     headerActions = effectiveHeaderActions,
+                    maxMeasure = maxMeasure,
                 )
             }
         }
@@ -1439,6 +1439,7 @@ internal fun PanelChromeHeader(
     topStripHeightOverride: Dp? = null,
     topStripTestTag: String? = null,
     leadingHeaderContent: (@Composable () -> Unit)? = null,
+    maxMeasure: Dp? = null,
 ) {
     val isCollapsible = collapsible && onToggleExpanded != null
     val toggleLabel = if (isCollapsible) {
@@ -1500,22 +1501,20 @@ internal fun PanelChromeHeader(
         style.subtitlePlacement == PanelSubtitlePlacement.IN_HEADER ||
             (isCollapsible && !showDividerAndBelowSubtitle && style.subtitlePlacement == PanelSubtitlePlacement.BELOW_HEADER)
         )
+    val clampedMaxMeasure = maxMeasure?.takeIf { it != Dp.Unspecified && it > 0.dp }
+    val measureModifier = clampedMaxMeasure?.let { Modifier.widthIn(max = it) } ?: Modifier
     val reportHeaderHeight = LocalPanelSpineHeaderHeightReporter.current
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .then(headerBgModifier)
-            .then(
-                if (reportHeaderHeight != null) {
-                    Modifier.onSizeChanged { size -> reportHeaderHeight(size.height) }
-                } else {
-                    Modifier
-                },
-            ),
+            .then(if (reportHeaderHeight != null) Modifier.onSizeChanged { reportHeaderHeight(it.height) } else Modifier),
+        contentAlignment = Alignment.TopCenter,
     ) {
         val effectiveFontScale = currentEffectiveFontScale()
+        val effectiveHeaderWidth = clampedMaxMeasure?.let { maxWidth.coerceAtMost(it) } ?: maxWidth
         val useCompactTwoRowHeader = shouldUseCompactTwoRowPanelHeader(
-            maxWidth = maxWidth,
+            maxWidth = effectiveHeaderWidth,
             hasHeaderActions = headerActions != null,
             fontScale = effectiveFontScale,
         )
@@ -1528,23 +1527,11 @@ internal fun PanelChromeHeader(
                     accentColor = style.leadingBadgeColor,
                 )
             }
-            val horizontalBleed = if (hasFocusableHeaderPadding) {
-                AccessibleControlsDefaults.FOCUSABLE_HEADER_HORIZONTAL_PADDING
-            } else {
-                0.dp
-            }
+            val horizontalBleed = if (hasFocusableHeaderPadding) AccessibleControlsDefaults.FOCUSABLE_HEADER_HORIZONTAL_PADDING else 0.dp
             val hasLeadingHeaderControl = leadingHeaderContent != null || style.leadingBadge != PanelLeadingBadge.NONE
             val hasTrailingHeaderControl = onClose != null || isCollapsible || (includeInlineActions && headerActions != null)
-            val startBleed = if (hasLeadingHeaderControl) {
-                horizontalBleed.coerceAtMost(style.headerSpacing)
-            } else {
-                horizontalBleed
-            }
-            val endBleed = if (hasTrailingHeaderControl) {
-                horizontalBleed.coerceAtMost(style.headerSpacing)
-            } else {
-                horizontalBleed
-            }
+            val startBleed = if (hasLeadingHeaderControl) horizontalBleed.coerceAtMost(style.headerSpacing) else horizontalBleed
+            val endBleed = if (hasTrailingHeaderControl) horizontalBleed.coerceAtMost(style.headerSpacing) else horizontalBleed
             val effectiveTitleModifier = if (startBleed > 0.dp || endBleed > 0.dp) {
                 Modifier
                     .bleedHeaderFocusPadding(startBleed = startBleed, endBleed = endBleed)
@@ -1610,9 +1597,7 @@ internal fun PanelChromeHeader(
         }
         if (useCompactTwoRowHeader && headerActions != null) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(style.headerPadding),
+                modifier = measureModifier.fillMaxWidth().testTag("tool_panel_chrome_header_content").padding(style.headerPadding),
                 verticalArrangement = if (style.headerSpacing > 0.dp) {
                     Arrangement.spacedBy(style.headerSpacing)
                 } else {
@@ -1647,8 +1632,9 @@ internal fun PanelChromeHeader(
             }
         } else {
             Row(
-                modifier = Modifier
+                modifier = measureModifier
                     .fillMaxWidth()
+                    .testTag("tool_panel_chrome_header_content")
                     .then(interactiveHeaderModifier)
                     .padding(style.headerPadding),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1662,15 +1648,18 @@ internal fun PanelChromeHeader(
         PanelDividerRule(style)
         if (!subtitle.isNullOrBlank() && style.subtitlePlacement == PanelSubtitlePlacement.BELOW_HEADER) {
             val formattedSubtitle = style.formatSubtitle(subtitle)
-            Text(
-                text = formattedSubtitle,
-                style = style.subtitleStyle,
-                color = style.subtitleColor,
-                modifier = Modifier
-                    .padding(style.subtitleBelowPadding)
-                    .then(if (subtitleTestTag != null) Modifier.testTag(subtitleTestTag) else Modifier)
-                    .then(if (formattedSubtitle != subtitle) Modifier.semantics { contentDescription = subtitle } else Modifier),
-            )
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    text = formattedSubtitle,
+                    style = style.subtitleStyle,
+                    color = style.subtitleColor,
+                    modifier = measureModifier
+                        .fillMaxWidth()
+                        .padding(style.subtitleBelowPadding)
+                        .then(if (subtitleTestTag != null) Modifier.testTag(subtitleTestTag) else Modifier)
+                        .then(if (formattedSubtitle != subtitle) Modifier.semantics { contentDescription = subtitle } else Modifier),
+                )
+            }
         }
     }
 }
@@ -1924,92 +1913,5 @@ fun ThemedSectionTitle(
 
             SectionTitleDividerKind.NONE -> Unit
         }
-    }
-}
-
-internal data class ArtDecoRuleHeaderColors(
-    val eyebrow: Color,
-    val subtitle: Color,
-)
-
-internal fun resolveArtDecoRuleHeaderColors(
-    colorScheme: ColorScheme,
-    surfaceBackground: Color,
-): ArtDecoRuleHeaderColors = ArtDecoRuleHeaderColors(
-    eyebrow = ColorContrast.ensureMinContrast(
-        fg = colorScheme.primary,
-        bg = surfaceBackground,
-        minRatio = ColorContrast.WCAG_AA_TEXT,
-    ),
-    subtitle = ColorContrast.ensureMinContrast(
-        fg = colorScheme.onSurfaceVariant,
-        bg = surfaceBackground,
-        minRatio = ColorContrast.WCAG_AA_TEXT,
-    ),
-)
-
-/** Art Deco double-rule header banner matching canonical RuleHead framing. */
-@Composable
-fun ThemedArtDecoRuleHeader(
-    eyebrow: String,
-    subtitle: String,
-    headerLetterSpacing: Float,
-    modifier: Modifier = Modifier,
-    surfaceBackground: Color = MaterialTheme.colorScheme.surface,
-) {
-    val cs = MaterialTheme.colorScheme
-    val density = LocalLinkpointDensity.current
-    val metallic = LocalLinkpoint.current.metallic
-    val eyebrowTracking = headerLetterSpacing.coerceAtMost(LayoutPacks.MAX_LABEL_SMALL_LETTER_SPACING).sp
-    val colors = resolveArtDecoRuleHeaderColors(
-        colorScheme = cs,
-        surfaceBackground = surfaceBackground,
-    )
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(density.microSpacing),
-    ) {
-        ArtDecoRuleHeaderDivider(
-            modifier = Modifier.testTag("art_deco_rule_header_top_divider"),
-            metallic = metallic,
-            fallbackAccent = cs.primary,
-            showSteppedTicks = true,
-            surfaceBackground = surfaceBackground,
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = density.screenPadding),
-            verticalArrangement = Arrangement.spacedBy(density.microSpacing),
-        ) {
-            Text(
-                text = eyebrow,
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = eyebrowTracking),
-                fontWeight = FontWeight.Bold,
-                color = colors.eyebrow,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("art_deco_rule_header_eyebrow"),
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = eyebrowTracking),
-                    color = colors.subtitle,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("art_deco_rule_header_subtitle"),
-                )
-            }
-        }
-        ThemedHorizontalDivider(
-            modifier = Modifier.testTag("art_deco_rule_header_bottom_divider"),
-            style = ThemedDividerStyle.SINGLE,
-        )
     }
 }
