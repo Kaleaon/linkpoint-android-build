@@ -252,6 +252,7 @@ fun VoiceControlsSheet(
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
     embeddedInSheet: Boolean = false,
+    embeddedInFloater: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -377,6 +378,7 @@ fun VoiceControlsSheet(
         onClose = onClose,
         scrollableBody = true,
         embeddedInSheet = embeddedInSheet,
+        embeddedInFloater = embeddedInFloater,
         modifier = modifier.testTag("voice_controls_sheet"),
     ) {
         VoiceSheetReconnectingAndMuteHeader(isConnected, audioSettings.masterMuted, host)
@@ -606,8 +608,8 @@ fun VoiceControlsSheet(
             routingState = audioRouting,
             headTrackingStatus = headTrackingStatus,
             headTrackedSpatialAudioEnabled = audioSettings.headTrackedSpatialAudio,
-            onSelectRoute = { deviceType ->
-                val _ = host.selectVoiceAudioRoute(deviceType)
+            onSelectRoute = { deviceType, endpointId ->
+                val _ = host.selectVoiceAudioRoute(deviceType, endpointId)
             },
             onRecenterHeadTracking = { host.recenterHeadTracking() },
         )
