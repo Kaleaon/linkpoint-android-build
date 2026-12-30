@@ -12,7 +12,7 @@ workflows.
   fixes here; this mirror is refreshed from Linkpoint-Android main by a
   sync script and would overwrite them.
 - **Provenance:** this tree was synced from Linkpoint-Android main at
-  commit `92ebbcf6e3e7cff63827c4cdcf41ab633e82610c`.
+  commit `614afdc43ce1a9abdf1d253d3c83ddbf7149a4d5`.
 - **Builds:** the only workflow, `.github/workflows/build.yml`, runs on
   every push to `main` (and on manual dispatch). It sets up JDK 17 and
   Android SDK 37 the same way Linkpoint-Android's publish workflow
@@ -96,7 +96,9 @@ a manual "Check for updates".
 
 ## Design authority
 
-`Kaleaon/linkpoint-design` is the single source of truth for layout
+Reviewed Android fixes override the shared defaults in `Kaleaon/linkpoint-design`.
+Use its `scripts/sync-android.mjs promote` to send Android improvements back,
+then `pull` and `check` against the committed Design revision. Both share layout
 geometry and Ktheme colour — no screen hardcodes what a token owns. The
 new-version design study (2026-11-25) that this repo executes is copied at
 `docs/NEW-VERSION-DESIGN.md`; its DECIDED list governs, its OPEN list is
@@ -167,7 +169,7 @@ Each Linkpoint model gets its own repository:
 
 - `Kaleaon/linkpoint-base` — shared Kotlin Multiplatform protocol core the
   native shells build on
-- `Kaleaon/linkpoint-design` — design authority (layout packs, Kthemes)
+- `Kaleaon/linkpoint-design` — shared design tokens (layout packs, Kthemes, Android overrides)
 - `Kaleaon/React-Linkpoint` — the React/TypeScript web companion and the
   origin of this repo's trunk
 - `Kaleaon/Linkpoint-Apple` — Linkpoint for Apple platforms (iOS + macOS
