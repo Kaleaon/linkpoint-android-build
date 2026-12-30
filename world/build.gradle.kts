@@ -27,9 +27,6 @@ val hasAnyWorldUnitTestSources = hasWorldTestSources || hasWorldBenchmarkTestSou
 android {
     namespace = "app.linkpoint.viewer.world"
 
-    testFixtures {
-        enable = hasWorldTestFixtures
-    }
 
 
 }
@@ -42,10 +39,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.filament.android)
     implementation(libs.arcore)
-    if (hasWorldTestFixtures) {
-        testFixturesImplementation(project(":core"))
-        testFixturesImplementation(project(":viewer-contracts"))
-        testFixturesImplementation(libs.kotlinx.coroutines.android)
-    }
 }
 

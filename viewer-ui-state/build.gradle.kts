@@ -20,9 +20,6 @@ val hasViewerUiStateTestFixtures =
 android {
     namespace = "app.linkpoint.viewer.uistate"
 
-    testFixtures {
-        enable = hasViewerUiStateTestFixtures
-    }
 }
 
 dependencies {
@@ -30,14 +27,9 @@ dependencies {
     api(project(":viewer-theme"))
     implementation(project(":core"))
     implementation(project(":viewer-data"))
-    implementation(project(":media-audio"))
-    implementation(project(":world"))
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.core)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
-    if (hasViewerUiStateTestFixtures) {
-        testFixturesImplementation(project(":viewer-data"))
-    }
 }
