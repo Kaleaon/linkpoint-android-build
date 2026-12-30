@@ -113,6 +113,10 @@ gradlePlugin {
             id = "linkpoint.android-library"
             implementationClass = "app.linkpoint.buildlogic.AndroidLibraryConventionPlugin"
         }
+        register("linkpointAndroidLibraryRobolectric") {
+            id = "linkpoint.android-library-robolectric"
+            implementationClass = "app.linkpoint.buildlogic.AndroidLibraryRobolectricConventionPlugin"
+        }
         register("linkpointAndroidComposeLibrary") {
             id = "linkpoint.android-compose-library"
             implementationClass = "app.linkpoint.buildlogic.AndroidComposeLibraryConventionPlugin"
