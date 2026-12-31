@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -37,9 +36,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.linkpoint.core.inventory.BrokenLinkReason
@@ -50,7 +47,6 @@ import app.linkpoint.core.model.InventoryFolder
 import app.linkpoint.core.model.InventoryItem
 import app.linkpoint.core.model.InventoryState
 import app.linkpoint.viewer.ViewerHost
-import app.linkpoint.viewer.data.EmptyFolderEntry
 import app.linkpoint.viewer.data.InventoryHygieneReport
 import app.linkpoint.viewer.data.InventoryHygieneScanner
 import app.linkpoint.viewer.host.ViewerResourceBridge
@@ -59,12 +55,10 @@ import app.linkpoint.viewer.theme.LocalLinkpointDensity
 import app.linkpoint.viewer.theme.LocalLinkpointLook
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
 import app.linkpoint.viewer.ui.components.LocalCompactChromeUnifiedScroll
-import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.StatusBadgeTone
 import app.linkpoint.viewer.ui.components.ThemedBottomSheet
 import app.linkpoint.viewer.ui.components.ThemedButton
 import app.linkpoint.viewer.ui.components.ThemedButtonVariant
-import app.linkpoint.viewer.ui.components.ThemedCard
 import app.linkpoint.viewer.ui.components.ThemedCheckbox
 import app.linkpoint.viewer.ui.components.ThemedDialog
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
@@ -74,7 +68,6 @@ import app.linkpoint.viewer.ui.components.ThemedSegmentedSelector
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.UiInteractionSound
-import app.linkpoint.viewer.ui.components.linkpointHeading
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.themedAudioToggleable
 import app.linkpoint.viewer.ui.crystal.CrystalLoader
@@ -1007,146 +1000,6 @@ internal fun HygieneFindingsBadge(
                 vertical = 2.dp,
             ),
         )
-    }
-}
-
-@Composable
-private fun HygieneCrawlBlockedCard(
-    isConnected: Boolean,
-    isCrawling: Boolean,
-    onScanRemainingFolders: () -> Unit,
-) {
-    val density = LocalLinkpointDensity.current
-
-    ThemedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("inventory_hygiene_empty_blocked_notice"),
-    ) {
-        val contentCs = MaterialTheme.colorScheme
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(density.listSpacing),
-        ) {
-            Text(
-                text = stringResource(UiComponentsR.string.inventory_hygiene_empty_crawl_blocked_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = contentCs.onSurface,
-                modifier = Modifier.linkpointHeading(),
-            )
-            Text(
-                text = stringResource(UiComponentsR.string.inventory_hygiene_empty_crawl_blocked_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = contentCs.onSurfaceVariant,
-            )
-            ThemedButton(
-                onClick = onScanRemainingFolders,
-                enabled = isConnected && !isCrawling,
-                variant = ThemedButtonVariant.OUTLINED,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("inventory_hygiene_empty_blocked_scan_btn"),
-            ) {
-                Text(stringResource(ViewerResourceBridge.stringResByName("link_manager_scan_remaining_folders", "Scan Remaining Folders")))
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyFolderHygieneRow(
-    entry: EmptyFolderEntry,
-    selected: Boolean,
-    onToggle: () -> Unit,
-) {
-    val density = LocalLinkpointDensity.current
-
-    ThemedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("inventory_hygiene_empty_row_${entry.folder.id}"),
-    ) {
-        val contentCs = MaterialTheme.colorScheme
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
-                .themedAudioToggleable(
-                    value = selected,
-                    role = Role.Checkbox,
-                    onValueChange = { onToggle() },
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
-        ) {
-            ThemedCheckbox(
-                checked = selected,
-                onCheckedChange = null,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = LocaleFormatters.isolateBidi(entry.folder.name),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = contentCs.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = LocaleFormatters.isolateBidi(entry.folderBreadcrumb),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentCs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (entry.nestedEmptyChildCount > 0) {
-                    Text(
-                        text = pluralStringResource(
-                            UiComponentsR.plurals.inventory_hygiene_nested_empty_children,
-                            entry.nestedEmptyChildCount,
-                            entry.nestedEmptyChildCount,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = contentCs.primary,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HygieneEmptyState(
-    message: String,
-    testTag: String,
-) {
-    val density = LocalLinkpointDensity.current
-
-    ThemedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag),
-    ) {
-        val contentCs = MaterialTheme.colorScheme
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(density.listSpacing),
-        ) {
-            Icon(
-                imageVector = LinkpointIcons.Status.CheckCircle,
-                contentDescription = null,
-                tint = contentCs.primary,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = contentCs.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-        }
     }
 }
 
