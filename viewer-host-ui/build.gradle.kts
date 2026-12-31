@@ -4,8 +4,9 @@ plugins {
     id("linkpoint.android-compose-library")
     alias(libs.plugins.android.library)
     // AGP 9 has built-in Kotlin support; do NOT apply org.jetbrains.kotlin.android.
-    alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
+    // linkpoint.android-compose-library applies org.jetbrains.kotlin.plugin.compose.
+    // Intentionally omits kotlin.serialization so host-bound Compose UI compiles without
+    // serialization IR overhead.
 }
 
 val isImportBuild = isImportBuild(project)
@@ -33,12 +34,9 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
-    implementation(libs.compose.icons.extended)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.annotation)
     implementation(libs.androidx.core)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
 }
