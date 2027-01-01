@@ -16,11 +16,16 @@ val hasCoreTestFixtures =
     !isImportBuild && rootProjectDir.dir("core/src/testFixtures").asFile.isDirectory
 val hasWorldTestFixtures =
     !isImportBuild && rootProjectDir.dir("world/src/testFixtures").asFile.isDirectory
+val hasViewerDataTestFixtures =
+    !isImportBuild && rootProjectDir.dir("viewer-data/src/testFixtures").asFile.isDirectory
+val hasViewerHostTestFixtures =
+    !isImportBuild && layout.projectDirectory.dir("src/testFixtures").asFile.isDirectory
 val hasViewerHostTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
 
 android {
     namespace = "app.linkpoint.viewer.host"
+
 }
 
 dependencies {

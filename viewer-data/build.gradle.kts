@@ -15,6 +15,8 @@ val isImportBuild = isImportBuild(project)
 val rootProjectDir = isolated.rootProject.projectDirectory
 val hasCoreTestFixtures =
     !isImportBuild && rootProjectDir.dir("core/src/testFixtures").asFile.isDirectory
+val hasViewerDataTestFixtures =
+    !isImportBuild && layout.projectDirectory.dir("src/testFixtures").asFile.isDirectory
 val hasViewerDataTestSources =
     !isImportBuild && layout.projectDirectory.dir("src/test").asFile.isDirectory
 val hasViewerDataBenchmarkTestSources =
@@ -23,6 +25,7 @@ val hasAnyViewerDataUnitTestSources = hasViewerDataTestSources || hasViewerDataB
 
 android {
     namespace = "app.linkpoint.viewer.data"
+
 
 
 }
