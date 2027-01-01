@@ -28,9 +28,6 @@ dependencies {
     implementation(project(":viewer-ui-state"))
     implementation(project(":viewer-ui-components"))
     implementation(project(":viewer-host-ui"))
-    implementation(project(":feature-build-studio"))
-    implementation(project(":feature-inventory"))
-    implementation(project(":feature-settings"))
     implementation(project(":core"))
     implementation(project(":world"))
     implementation(project(":viewer-data"))
@@ -49,7 +46,6 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation(libs.media3.exoplayer)
-    implementation(libs.media3.ui)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
 }

@@ -28,11 +28,8 @@ dependencies {
     implementation(project(":viewer-ui-state"))
     implementation(project(":viewer-ui-components"))
     implementation(project(":viewer-host-ui"))
-    implementation(project(":feature-build-studio"))
     implementation(project(":core"))
-    implementation(project(":world"))
     implementation(project(":viewer-data"))
-    implementation(project(":media-audio"))
     implementation(project(":viewer-host"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -42,6 +39,5 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.camerax.view)
     implementation(libs.kotlinx.coroutines.android)
 }
