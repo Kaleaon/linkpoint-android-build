@@ -251,17 +251,21 @@ internal fun WorldRendererSceneSyncDelegate.updateImpl(dt: Float, now: Long) {
             }
         }
         for (event in session.drainParcelVideoFrames()) {
-            val wasResident = gpuTextures.hasResidentMedia(event.mediaId)
-            if (gpuTextures.updateMediaFrame(
-                    event.mediaId,
-                    event.frame,
-                    event.backgroundColorArgb,
-                    event.clearFirst,
-                )
-            ) {
-                if (!wasResident || event.clearFirst) {
-                    val _ = changedParcelMediaIds.add(event.mediaId)
+            try {
+                val wasResident = gpuTextures.hasResidentMedia(event.mediaId)
+                if (gpuTextures.updateMediaFrame(
+                        event.mediaId,
+                        event.frame,
+                        event.backgroundColorArgb,
+                        event.clearFirst,
+                    )
+                ) {
+                    if (!wasResident || event.clearFirst) {
+                        val _ = changedParcelMediaIds.add(event.mediaId)
+                    }
                 }
+            } finally {
+                event.frame.release()
             }
         }
         if (changedParcelMediaIds.isNotEmpty()) {
@@ -318,10 +322,11 @@ internal fun WorldRendererSceneSyncDelegate.updateImpl(dt: Float, now: Long) {
         }
         val regionHandleForFrame = session.region.value?.handle ?: 0L
         val _ = regionFirstFrameGate.onRegionHandleObserved(regionHandleForFrame)
-        if (regionHandleForFrame != lastLightRegionHandle && lastLightRegionHandle != 0L) {
-            terrain.onRegionChanged()
-            neighborTrimCooldown.clear()
-            forceSync = true
+        val previousLightRegionHandle = lastLightRegionHandle
+        val _ = onRegionChangedBeforeSync(regionHandleForFrame)
+        if (regionHandleForFrame != previousLightRegionHandle && previousLightRegionHandle != 0L) {
+            frameTelemetry.resetWindow()
+            skipFrameStats.reset()
         }
         val effectiveLodFov = effectiveLodFovDegrees()
         if (fovLodSyncDebouncer.shouldTriggerSync(effectiveLodFov, now)) {
@@ -358,6 +363,15 @@ internal fun WorldRendererSceneSyncDelegate.updateImpl(dt: Float, now: Long) {
                     patchActiveMovingTransforms(now)
                 }
                 recomputeDrawnLoadMetrics()
+                lastDrawLoadCameraSignature = computeFilamentCameraDrawLoadSignature(
+                    camX = pose.eye.x,
+                    camY = pose.eye.y,
+                    camZ = pose.eye.z,
+                    targetX = pose.center.x,
+                    targetY = pose.center.y,
+                    targetZ = pose.center.z,
+                    fovDegrees = fovDegrees,
+                )
             } else {
                 if (!frozen) {
                     if (motionBatch.localIds.isNotEmpty()) {
@@ -369,6 +383,7 @@ internal fun WorldRendererSceneSyncDelegate.updateImpl(dt: Float, now: Long) {
                     refreshDrawnTexturesForUploads(uploadedInUpdate)
                 }
                 scheduleBackgroundCullingIfStale()
+                refreshVisibleDrawLoadOnNonSyncFrame(pose)
                 if (!currentBudget.predictivePreloadsAllowed) {
                     predictivePreloadCoordinator.clearAll()
                 } else if (now - predictivePreloadCoordinator.lastScheduleNanos >= PREDICTIVE_PRELOAD_SCHEDULE_INTERVAL_NS) {
@@ -1082,24 +1097,15 @@ private fun WorldRendererSceneSyncDelegate.scheduleBackgroundCullingIfStale() {
             baseFilter
         }
         val avatarQuality = resolveAvatarQualityPolicy()
-        bgPrepWorker.scheduleIfStale(
+        scheduleBackgroundCullingIfStale(
             cullingParams = cullingParams,
-            scene = session.scene,
             drawDistanceMeters = effectiveDrawDistanceMeters(),
             culler = frustumCuller,
             filter = filter,
             selfLocalId = selfLocalId,
             isMouselook = cameraRig.mode == CameraMode.MOUSELOOK,
-            waterHiddenLocalIds = emptySet(),
-            isAvatarJellyDolled = avatarRenderer::isJellyDolled,
-            derenderedIds = assetBlacklist.objectAndAvatarIds,
-            selfAvatarId = me,
-            blacklistVersion = blacklistVersion.get(),
             minScreenSizePx = WorldRenderOptimization.resolveScreenSizeCullMinPx(deviceTier, appliedThermalTier, effectiveBatterySaver),
             exemptLocalIds = selectedLocalIds,
-            priorVisibleLocalIds = lastVisibleCandidateIds,
-            meshDecodeVersion = meshes.decodeCompletionVersion,
-            isHeadRiggedMesh = meshes::peekIsHeadRigged,
             jellyDollStateVersion = avatarRenderer.jellyDollStateVersion,
             crowdBudget = SharedCrowdBudgetPolicy.resolve(
                 tierPolicy = RenderTierPolicy.forTier(deviceTier),
@@ -1113,16 +1119,49 @@ private fun WorldRendererSceneSyncDelegate.scheduleBackgroundCullingIfStale() {
                 batterySaverEnabled = effectiveBatterySaver,
                 budgetTier = currentBudget.tier,
             ),
-            friendAvatarIds = friendAvatarIds,
-            friendIdsVersion = friendIdsVersion.get(),
             maxAvatarDistanceMeters = avatarQuality.effectiveAvatarDrawDistanceMeters,
             maxAttachmentsPerAvatar = avatarQuality.maxAttachmentsPerAvatar,
-            isRiggedMesh = meshes::peekIsRigged,
             alwaysShowFriends = avatarRenderer.alwaysShowFriends,
-            retainMouselookSelfForReflections = secondaryPassVisibility.hasAnyReflectionOrProbeVolume,
             avatarOverrides = avatarRenderer.avatarOverrides,
             avatarOverridesVersion = avatarRenderer.avatarOverridesVersion,
+            retainMouselookSelfForReflections = secondaryPassVisibility.hasAnyReflectionOrProbeVolume,
         )
+    }
+}
+
+private fun WorldRendererSceneSyncDelegate.refreshVisibleDrawLoadOnNonSyncFrame(pose: CameraPose) {
+    with(host) {
+        if (destroyed) return
+        val culler = frustumCuller ?: return
+        val signature = computeFilamentCameraDrawLoadSignature(
+            camX = pose.eye.x,
+            camY = pose.eye.y,
+            camZ = pose.eye.z,
+            targetX = pose.center.x,
+            targetY = pose.center.y,
+            targetZ = pose.center.z,
+            fovDegrees = fovDegrees,
+        )
+        if (signature == lastDrawLoadCameraSignature && hasVisibleCandidateSnapshot) {
+            return
+        }
+        lastDrawLoadCameraSignature = signature
+        val drawnChanged = refreshVisibleCandidateIdsFromFrustum(
+            scene = session.scene,
+            residentIds = drawn.keys,
+            culler = culler,
+            outVisibleIds = lastVisibleCandidateIds,
+        )
+        val staticChanged = refreshVisibleCandidateIdsFromFrustum(
+            scene = session.scene,
+            residentIds = staticInstancePool.stickyPool.memberToBatch.keys,
+            culler = culler,
+            outVisibleIds = lastVisibleCandidateIds,
+        )
+        if (drawnChanged || staticChanged || !hasVisibleCandidateSnapshot) {
+            hasVisibleCandidateSnapshot = true
+            recomputeDrawnLoadMetrics()
+        }
     }
 }
 
@@ -1245,4 +1284,14 @@ internal fun WorldRenderer.applyAuroraAndGodRaysForAspect(
         sampleCount = godRaysSampleCount,
     )
     return auroraFrame
+}
+
+internal fun WorldRenderer.handleRegionChangeForFrame(regionHandleForFrame: Long) {
+    if (regionHandleForFrame != lastLightRegionHandle && lastLightRegionHandle != 0L) {
+        terrain.onRegionChanged()
+        neighborTrimCooldown.clear()
+        frameTelemetry.resetWindow()
+        skipFrameStats.reset()
+        forceSync = true
+    }
 }
