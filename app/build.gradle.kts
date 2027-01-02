@@ -547,7 +547,6 @@ android {
             enableSplit = false
         }
     }
-
     // alongside the Gradle (-Xmx5120m) and Kotlin (-Xmx6g) daemons. On <= 10 GiB
     // alone (6.81 GiB container cgroup peak with swap thrashing). Default to 1
     // worker fork on memory-constrained hosts (evaluated at execution time so
