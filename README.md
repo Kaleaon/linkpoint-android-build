@@ -12,7 +12,7 @@ workflows.
   fixes here; this mirror is refreshed from Linkpoint-Android main by a
   sync script and would overwrite them.
 - **Provenance:** this tree was synced from Linkpoint-Android main at
-  commit `d45c9e02bc3e55ed7efaeca17b099c6f39bfccd5`.
+  commit `fb24e5b5ea080e7bb2ed6d77fec20feca9183a79`.
 - **Builds:** the only workflow, `.github/workflows/build.yml`, runs on
   every push to `main` (and on manual dispatch). It sets up JDK 17 and
   Android SDK 37 the same way Linkpoint-Android's publish workflow
@@ -62,8 +62,6 @@ served by the sibling `Kaleaon/Linkpoint-Flip` client instead.
   `VoiceSignalingRequest` caps (no Vivox); grids/regions without a voice
   server configured simply have no voice
 - **Wear OS** — a companion module (`wear/`, with `wear-contract/`)
-- **Firebase** — Auth and Firestore backend services (see
-  `docs/FIREBASE.md`)
 - **64-bit** throughout; no project C++ — modern viewer features are
   implemented fresh in Kotlin from the official viewer / Firestorm /
   Alchemy / Kokua as specs
@@ -151,7 +149,7 @@ materials/       Filament material sources (.mat)
 test-vectors/    shared test vectors
 build-logic/     Gradle convention plugins and build tasks
 tools/           CI guardrails, slim import-build/tests-only branch exporter, OpenSim harness, J2K fixture generator
-docs/            provenance, the new-version design, Firebase, slim import-build guide, the imported README
+docs/            provenance, the new-version design, slim import-build guide, the imported README
 ```
 
 For external workspace importers or lean app-only builds, see

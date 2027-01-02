@@ -91,6 +91,7 @@ import app.linkpoint.viewer.ui.components.resolveSharpBevelFrameInset
 import app.linkpoint.viewer.ui.components.stargateTacticalColors
 import app.linkpoint.viewer.ui.components.themedLiquidGlass
 import app.linkpoint.viewer.ui.components.usesRetroBevelChrome
+import app.linkpoint.viewer.ui.components.usesSkeuomorphTactileBevel
 
 /**
  * 40dp bottom desktop taskbar containing:
@@ -154,6 +155,7 @@ internal fun DesktopTaskbar(
     val isSwissGrid = isSwissGridLayout(state.layout)
     val showFullBleedSwissDivider = isSwissGrid && !isFloatingDock && !showFullBleedFrostedDivider
     val isOrbitalHud = state.layout.navChrome == NavChrome.ORBITAL_HUD
+    val isPipBoy = taskbarChrome.showPipBoyTelemetryRule
     val showLcarsSweep = taskbarChrome.showElbowBar
     val lcarsLeadingCapWidth = if (showLcarsSweep && leadingContent == null && !isFrutigerAero && !isWin95Classic) {
         (taskbarChrome.elbowWidth * 0.67f)
@@ -226,7 +228,7 @@ internal fun DesktopTaskbar(
         orbitalAccentBorderColor != null ->
             state.look.borderStroke(orbitalAccentBorderColor, width = chromeRuleWidth)
 
-        isGloss || useFrostedGlass || showLcarsSweep || isArtDeco || isCyberpunk || isStargateCommand || showFullBleedSwissDivider || isPressEditorial ->
+        isGloss || useFrostedGlass || showLcarsSweep || isArtDeco || isCyberpunk || isStargateCommand || isPipBoy || showFullBleedSwissDivider || isPressEditorial ->
             null
 
         else ->
@@ -331,6 +333,7 @@ internal fun DesktopTaskbar(
         border = barBorder,
         shadowElevation = if (porcelainOwnsFill) 0.dp else taskbarShadowElevation,
         applySurfaceTreatment = !isFloatingDock && !useFrostedGlass && !porcelainOwnsFill,
+        allowBorderlessInWireframe = isPipBoy,
         modifier = outerDockModifier,
         surfaceModifier = taskbarSurfaceModifier,
         backdropColor = if (porcelainOwnsFill) barContainerColor else null,
@@ -352,6 +355,7 @@ internal fun DesktopTaskbar(
                     stargateDividerColor = stargateColors?.divider,
                     isArtDeco = isArtDeco,
                     isCyberpunk = isCyberpunk,
+                    isPipBoy = isPipBoy,
                     showFullBleedFrostedDivider = showFullBleedFrostedDivider,
                     showFullBleedSwissDivider = showFullBleedSwissDivider,
                     isPressEditorial = isPressEditorial,
@@ -473,7 +477,7 @@ internal fun DesktopTaskbar(
 
                         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                         val useFlatWireframeOverflowChrome = look.usesFlatWireframeOverflowChrome()
-                        val skipEdgeFadeMask = useFlatWireframeOverflowChrome || look.usesRetroBevelChrome()
+                        val skipEdgeFadeMask = useFlatWireframeOverflowChrome || look.usesRetroBevelChrome() || look.usesSkeuomorphTactileBevel()
                         val overflowRuleWidth = resolveShellRuleWidth(look.controlBorderWidth)
                         val overflowDividerColor = resolveFlatWireframeOverflowDividerColor(look, cs, barContainerColor)
                         val overflowChevronTint = resolveAdaptiveNavOverflowChevronTint(
@@ -569,6 +573,8 @@ internal fun DesktopTaskbar(
                             overflowRuleWidth = overflowRuleWidth,
                             overflowChevronTint = overflowChevronTint,
                             barContainerColor = barContainerColor,
+                            taskbarLabelTextTransform = taskbarLabelTextTransform,
+                            taskbarLabelLetterSpacing = taskbarLabelLetterSpacing,
                             taskbarChrome = taskbarChrome,
                             look = look,
                         )
@@ -656,6 +662,8 @@ private fun DesktopTaskbarDockButtonsStrip(
     overflowRuleWidth: Dp,
     overflowChevronTint: Color,
     barContainerColor: Color,
+    taskbarLabelTextTransform: DesktopTextTransform,
+    taskbarLabelLetterSpacing: TextUnit,
     taskbarChrome: ResolvedDesktopTaskbarChrome,
     look: ResolvedLook,
 ) {
@@ -694,7 +702,7 @@ private fun DesktopTaskbarDockButtonsStrip(
                 Text(
                     text = LookResolver.applyDesktopTextTransform(
                         stringResource(btn.id.labelRes),
-                        taskbarChrome.labelTextTransform,
+                        taskbarLabelTextTransform,
                     ),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = if (taskbarChrome.useMonospaceDockLabels) {
@@ -705,6 +713,7 @@ private fun DesktopTaskbarDockButtonsStrip(
                         fontSize = metadataFontSize(10.sp),
                         lineHeight = metadataLineHeight(10.sp, 14.sp),
                     ),
+                    letterSpacing = taskbarLabelLetterSpacing,
                     fontWeight = if (taskbarChrome.useMonospaceDockLabels) {
                         if (btn.active) FontWeight.Bold else FontWeight.Medium
                     } else if (btn.active) {

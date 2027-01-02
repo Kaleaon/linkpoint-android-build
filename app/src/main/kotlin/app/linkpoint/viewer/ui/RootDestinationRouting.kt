@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.key
@@ -203,6 +202,8 @@ internal fun RootSplitCockpitContent(
         bookFallbackPrimaryWeight = 0.5f,
         bookFallbackSecondaryWeight = 0.5f,
         wideHorizontalSecondaryWidthDp = effectiveWideHorizontalSecondaryWidthDp,
+        onPrimaryFocusChanged = { primaryPaneHasFocus = it },
+        onSecondaryFocusChanged = { secondaryPaneHasFocus = it },
         primaryContent = { paneModifier ->
             val primaryOverlay = LocalShellOverlayInsets.current
             var primaryCoveredSafeAreaSides: WindowInsetsSides? = null
@@ -253,7 +254,6 @@ internal fun RootSplitCockpitContent(
                             measuredWorldPaneBounds = null
                         }
                     }
-                    .onFocusChanged { primaryPaneHasFocus = it.hasFocus }
                     .then(
                         if (primaryCoveredSafeAreaInsets != null) {
                             Modifier.consumeWindowInsets(primaryCoveredSafeAreaInsets)
@@ -278,7 +278,6 @@ internal fun RootSplitCockpitContent(
             Box(
                 modifier = paneModifier
                     .testTag("world_split_secondary_pane")
-                    .onFocusChanged { secondaryPaneHasFocus = it.hasFocus }
                     .padding(secondaryOverlayPadding)
                     .safeAreaChromePadding(secondarySafeAreaEdges),
             ) {
@@ -341,7 +340,11 @@ internal fun shouldShowShellParcelAudioBar(
     voiceState: VoiceSessionState,
     voicePttActive: Boolean,
     parcelVideoState: ParcelVideoPlaybackState = ParcelVideoPlaybackState(),
+    suppressWorldFloatingOverlays: Boolean = false,
 ): Boolean {
+    if (destination == NavDestination.WORLD && suppressWorldFloatingOverlays) {
+        return false
+    }
     if (!ParcelAudioBarLogic.shouldShowParcelAudioBar(imeVisible, availableHeightDp, audioState, parcelVideoState)) {
         return false
     }
@@ -358,6 +361,7 @@ internal fun ShellBodyWithOverlayInsets(
     shellHeight: Dp,
     splitMode: SplitCockpitMode = SplitCockpitMode.NONE,
     isSplitCockpitOpen: Boolean = false,
+    suppressWorldFloatingOverlays: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val imeVisible = rememberImeVisible()
@@ -380,6 +384,7 @@ internal fun ShellBodyWithOverlayInsets(
         voiceState = voiceState,
         voicePttActive = voicePttActive,
         parcelVideoState = parcelVideoState,
+        suppressWorldFloatingOverlays = suppressWorldFloatingOverlays,
     )
     popOutVideoUrl?.let { url ->
         ParcelVideoPlayerDialog(

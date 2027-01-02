@@ -112,13 +112,14 @@ internal fun resolveChatComposerBarShape(
 }
 
 /**
- * Resolves the input field [Shape] for [Composer]. Keeps [RectangleShape] for Pip-Boy's sharp
- * terminal prompt frame and inherits `look.inputShape` for all other layout packs.
+ * Resolves the explicit [Shape] override for [Composer]'s multi-line `ThemedTextField`. Keeps
+ * [RectangleShape] for Pip-Boy's sharp terminal prompt frame and returns `null` for all other
+ * layout packs so `resolveThemedTextFieldShape` selects `look.multilineInputShape` for the
+ * `maxLines = 4` composer.
  */
 internal fun resolveChatComposerInputShape(
     isPipBoy: Boolean,
-    lookInputShape: Shape,
-): Shape = if (isPipBoy) RectangleShape else lookInputShape
+): Shape? = if (isPipBoy) RectangleShape else null
 
 /**
  * Shows the flush top divider only when [Composer] has neither an explicit surface border nor a
@@ -476,6 +477,7 @@ internal fun Composer(
                                 icon = if (isListening) LinkpointIcons.Media.Stop else LinkpointIcons.Media.VoiceMic,
                                 iconTint = if (isListening) contentCs.error else contentCs.onSurfaceVariant,
                                 stateDescription = dictateStateLabel,
+                                // ui-audio-quiet: voice dictation trigger avoids polluting microphone capture
                                 playInteractionSound = false,
                                 onClick = {
                                     if (isListening) {
@@ -593,7 +595,6 @@ internal fun Composer(
                             },
                             shape = resolveChatComposerInputShape(
                                 isPipBoy = isPipBoy,
-                                lookInputShape = look.inputShape,
                             ),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(
