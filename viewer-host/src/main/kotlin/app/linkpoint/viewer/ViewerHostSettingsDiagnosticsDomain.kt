@@ -605,8 +605,13 @@ internal class ViewerHostSettingsDiagnosticsDomainImpl(
     override fun onActivityStarted() {
         with(host) {
             lifecycleTracker.onActivityStarted()
+            val hadMediaPromotion = backgroundMediaPromotionState().pending
+            if (hadMediaPromotion) {
+                clearBackgroundMediaPromotion()
+            }
             if (
                 backgroundTelecomPromotionPending ||
+                hadMediaPromotion ||
                 isLiveVoiceSession(
                     voiceState = session.voice.state.value,
                     voiceContinuityActive = session.voice.voiceContinuityActive.value,
@@ -824,6 +829,8 @@ internal class ViewerHostSettingsDiagnosticsDomainImpl(
             val canonicalScope = prefs.resolveGridScope(gridScope)
             if (cancelPendingTriggers) {
                 automationRuleEngine.onGridSwitched()
+                automationBannerStateFlow.value = null
+                mcpController.clearUndoSnapshots()
             }
             val reloadedRoutines = prefs.loadCustomRoutines(canonicalScope)
             customRoutinesState.value = reloadedRoutines
@@ -959,6 +966,7 @@ internal class ViewerHostSettingsDiagnosticsDomainImpl(
                 customTheme.value = null
             }
             layoutPackController.updatePalette(resolved)
+            ViewerHostBridge.pushPresenceWidgetUpdate(app)
             val _ = WearPresencePublisher.publishPaletteUpdate(app)
         }
     }
@@ -988,6 +996,8 @@ internal class ViewerHostSettingsDiagnosticsDomainImpl(
         with(host) {
             prefs.colorVisionModeKey = key
             colorVisionModeKey.value = key
+            ViewerHostBridge.pushPresenceWidgetUpdate(app)
+            val _ = WearPresencePublisher.publishPaletteUpdate(app)
         }
     }
 
