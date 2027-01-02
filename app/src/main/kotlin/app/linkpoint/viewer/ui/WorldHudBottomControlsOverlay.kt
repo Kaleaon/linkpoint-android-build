@@ -610,15 +610,9 @@ internal fun WorldScreenState.WorldHudBottomControlsOverlay(
             // Voice live captions are hosted in their own unified VOICE_CAPTIONS 2D HUD cluster slot.
             val liveCaptionState by host.voiceLiveCaptions.state.collectAsStateWithLifecycle()
             val liveVoiceState by host.session.voice.state.collectAsStateWithLifecycle()
-            val showLiveCaptionsOverlay = shouldShowLiveCaptionsOverlay(
-                supported = liveCaptionState.supported,
-                enabled = liveCaptionState.enabled,
-                voiceConnected = liveVoiceState == app.linkpoint.core.voice.VoiceSessionState.CONNECTED,
-                hasTranscript = liveCaptionState.hasTranscript,
-                zenMode = zenMode,
-                camControlsExpanded = camControlsExpanded,
-                hud2dEditLayoutMode = hud2dEditLayoutMode,
-                activeToolPresentationMode = activeTool.presentationMode,
+            val showLiveCaptionsOverlay = shouldShowLiveCaptionsOverlayFor(
+                liveCaptionState = liveCaptionState,
+                liveVoiceState = liveVoiceState,
             )
             val showLiveCaptionsPlaceholder = !showLiveCaptionsOverlay && shouldShowLiveCaptionsPlaceholder(
                 supported = liveCaptionState.supported,
@@ -811,10 +805,9 @@ internal fun WorldScreenState.WorldHudBottomControlsOverlay(
                                 },
                                 compactLayout = isCompactChatBar,
                                 barMinHeight = chatBarMinHeight,
+                                hudScale = chatBarScale,
                                 feedExpanded = chatMiniFeedExpanded,
-                                onFeedExpandedChange = { expanded ->
-                                    applyOverlayState(currentOverlayState().setChatMiniFeedExpanded(expanded))
-                                },
+                                onFeedExpandedChange = { applyOverlayState(currentOverlayState().setChatMiniFeedExpanded(it)) },
                                 onInputBarHeightChanged = { chatInputBarHeightPxState.intValue = it },
                                 onOpenCommandPaletteVoice = {
                                     commandPaletteStartVoice = true

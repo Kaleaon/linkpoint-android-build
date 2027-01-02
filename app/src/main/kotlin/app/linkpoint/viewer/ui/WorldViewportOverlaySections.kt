@@ -142,6 +142,9 @@ internal fun WorldScreenState.WorldStandardHudOverlayHost(
             Hud2dSnapGridOverlay(
                 layoutSettings = hudOverlayLayout,
                 activeDragGuide = active2dDragGuide,
+                gridColumns = hudOverlayLayout.gridColumns,
+                gridRows = hudOverlayLayout.gridRows,
+                showInteriorGridLines = hudOverlayLayout.snapToGrid,
                 trailingDrawerClearanceDp = base.trailingDrawerClearance,
                 imeBottomInsetDp = base.unconsumedHudImeBottomInsetDp,
                 sideToolbarStartClearanceDp = base.sideToolbarReserves.leftReservedWidthDp,
@@ -525,15 +528,9 @@ private fun WorldScreenState.rememberWorldHudBaseMetrics(
         !camControlsExpanded
     val liveCaptionState by host.voiceLiveCaptions.state.collectAsStateWithLifecycle()
     val liveVoiceState by host.session.voice.state.collectAsStateWithLifecycle()
-    val showLiveCaptionsOverlay = shouldShowLiveCaptionsOverlay(
-        supported = liveCaptionState.supported,
-        enabled = liveCaptionState.enabled,
-        voiceConnected = liveVoiceState == app.linkpoint.core.voice.VoiceSessionState.CONNECTED,
-        hasTranscript = liveCaptionState.hasTranscript,
-        zenMode = zenMode,
-        camControlsExpanded = camControlsExpanded,
-        hud2dEditLayoutMode = hud2dEditLayoutMode,
-        activeToolPresentationMode = activeTool.presentationMode,
+    val showLiveCaptionsOverlay = shouldShowLiveCaptionsOverlayFor(
+        liveCaptionState = liveCaptionState,
+        liveVoiceState = liveVoiceState,
     )
     val showLiveCaptionsPlaceholder = !showLiveCaptionsOverlay && shouldShowLiveCaptionsPlaceholder(
         supported = liveCaptionState.supported,
@@ -614,6 +611,7 @@ private fun WorldScreenState.rememberWorldHudBaseMetrics(
         actionChipMinHeight = computeScaledTouchTargetDp(scale = hudOverlayLayout.actionClusterScale),
         actionSpacing = computeScaledHudSpacingDp(baseSpacing = 6.dp, scale = hudOverlayLayout.actionClusterScale),
         chatBarMinHeight = chatBarMinHeight,
+        chatBarScale = hudOverlayLayout.chatBarScale,
         effectiveOneHandedMode = effectiveOneHandedMode,
         bottomSlots = bottomSlots,
         pick = pick,
@@ -1172,6 +1170,7 @@ private fun WorldScreenState.rememberWorldHudLayoutMetrics(
         actionSpacing = base.actionSpacing,
         chatBarMaxWidth = base.chatBarMaxWidth,
         chatBarMinHeight = base.chatBarMinHeight,
+        chatBarScale = base.chatBarScale,
         minimapScale = hudOverlayLayout.minimapScale,
         bottomSlots = base.bottomSlots,
         pick = base.pick,
