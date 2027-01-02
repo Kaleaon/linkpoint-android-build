@@ -60,7 +60,6 @@ import app.linkpoint.viewer.ui.components.AdaptiveActionButtonGroup
 import app.linkpoint.viewer.ui.components.AdaptiveContentActionRow
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
 import app.linkpoint.viewer.ui.components.HapticEffect
-import app.linkpoint.viewer.ui.components.LocalModalTransitionCloseAudio
 import app.linkpoint.viewer.ui.components.SegmentedMeter
 import app.linkpoint.viewer.ui.components.StatusBadgeTone
 import app.linkpoint.viewer.ui.components.ThemedBottomSheet
@@ -69,6 +68,7 @@ import app.linkpoint.viewer.ui.components.ThemedButtonVariant
 import app.linkpoint.viewer.ui.components.ThemedHorizontalDivider
 import app.linkpoint.viewer.ui.components.ThemedIconButton
 import app.linkpoint.viewer.ui.components.ThemedInlineStatusBanner
+import app.linkpoint.viewer.ui.components.ThemedSectionTitle
 import app.linkpoint.viewer.ui.components.ThemedSurface
 import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
@@ -570,51 +570,20 @@ fun TryOnDiffBottomSheet(
 
     ThemedBottomSheet(
         onDismissRequest = onDismiss,
-        paneTitleText = stringResource(FeatureInventoryR.string.try_on_diff_sheet_title),
+        title = stringResource(FeatureInventoryR.string.try_on_diff_sheet_title),
+        closeTestTag = "try_on_diff_close_button",
+        closeContentDescription = stringResource(FeatureInventoryR.string.try_on_diff_close_cd),
+        scrollableBody = false,
         compactHeightScrollAdaptive = false,
         archetype = AdaptiveSheetArchetype.CONTENT_READER,
     ) {
         val contentCs = MaterialTheme.colorScheme
-        val emitModalCloseAudio = LocalModalTransitionCloseAudio.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = LocalLinkpointDensity.current.sectionSpacing)
                 .testTag("try_on_diff_sheet"),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LocalLinkpointDensity.current.sectionSpacing, vertical = LocalLinkpointDensity.current.compactSpacing),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.compactSpacing),
-            ) {
-                Text(
-                    text = stringResource(FeatureInventoryR.string.try_on_diff_sheet_title),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = contentCs.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                ThemedIconButton(
-                    onClick = {
-                        emitModalCloseAudio?.invoke()
-                        onDismiss()
-                    },
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("try_on_diff_close_button"),
-                    playInteractionSound = false,
-                ) {
-                    Icon(
-                        imageVector = LinkpointIcons.Action.Close,
-                        contentDescription = stringResource(FeatureInventoryR.string.try_on_diff_close_cd),
-                        tint = contentCs.onSurfaceVariant,
-                    )
-                }
-            }
-
-            ThemedHorizontalDivider()
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -649,10 +618,8 @@ fun TryOnDiffBottomSheet(
                 // Section 1: Displaced Attachments
                 if (state.diff.attachmentDiffs.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(densityTokens.listSpacing)) {
-                        Text(
-                            text = stringResource(FeatureInventoryR.string.try_on_diff_attachments_section_title),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = contentCs.onSurfaceVariant,
+                        ThemedSectionTitle(
+                            title = stringResource(FeatureInventoryR.string.try_on_diff_attachments_section_title),
                         )
                         ThemedSurface(
                             role = ThemedSurfaceRole.TILE,
@@ -679,10 +646,8 @@ fun TryOnDiffBottomSheet(
                 // Section 2: Wearable & Alpha Layers
                 if (state.diff.wearableDiffs.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(densityTokens.listSpacing)) {
-                        Text(
-                            text = stringResource(FeatureInventoryR.string.try_on_diff_wearables_section_title),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = contentCs.onSurfaceVariant,
+                        ThemedSectionTitle(
+                            title = stringResource(FeatureInventoryR.string.try_on_diff_wearables_section_title),
                         )
                         ThemedSurface(
                             role = ThemedSurfaceRole.TILE,
@@ -961,7 +926,6 @@ private fun TryOnComplexityImpactSection(
     maxAvatarComplexity: Int,
     numberFormat: NumberFormat,
 ) {
-    val cs = MaterialTheme.colorScheme
     val densityTokens = LocalLinkpointLook.current.densityTokens
     val baselineText = complexity.baselineArc?.let { numberFormat.format(it) } ?: "—"
     val currentText = complexity.currentArc?.let { numberFormat.format(it) } ?: "—"
@@ -975,10 +939,8 @@ private fun TryOnComplexityImpactSection(
     val ceiling = maxAvatarComplexity.takeIf { it > 0 } ?: AvatarComplexity.DEFAULT_MAX_COMPLEXITY
 
     Column(verticalArrangement = Arrangement.spacedBy(densityTokens.listSpacing)) {
-        Text(
-            text = stringResource(FeatureInventoryR.string.try_on_complexity_section_title),
-            style = MaterialTheme.typography.labelMedium,
-            color = cs.onSurfaceVariant,
+        ThemedSectionTitle(
+            title = stringResource(FeatureInventoryR.string.try_on_complexity_section_title),
         )
         ThemedSurface(
             role = ThemedSurfaceRole.TILE,

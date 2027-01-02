@@ -62,6 +62,7 @@ import app.linkpoint.viewer.ui.components.AdaptiveCardButtonAction
 import app.linkpoint.viewer.ui.components.AdaptiveSheetArchetype
 import app.linkpoint.viewer.ui.components.LinkpointLoadingLayout
 import app.linkpoint.viewer.ui.components.LinkpointLoadingState
+import app.linkpoint.viewer.ui.components.LocaleFormatters
 import app.linkpoint.viewer.ui.components.ScopedSoundPreviewEffect
 import app.linkpoint.viewer.ui.components.ThemedBottomSheet
 import app.linkpoint.viewer.ui.components.ThemedButton
@@ -75,6 +76,7 @@ import app.linkpoint.viewer.ui.components.ThemedSurfaceRole
 import app.linkpoint.viewer.ui.components.linkpointAssertiveAlert
 import app.linkpoint.viewer.ui.components.linkpointPoliteStatus
 import app.linkpoint.viewer.ui.components.themedAudioClickable
+import app.linkpoint.viewer.ui.components.viewerStringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -116,22 +118,48 @@ data class LocalAnimTransportUiState(
 
 val ANIM_PREVIEW_SPEED_STEPS: List<Float> = listOf(0.25f, 0.5f, 1.0f, 1.5f, 2.0f)
 
-fun formatAnimationSeconds(seconds: Float): String = if (seconds.isFinite() && seconds >= 0f) {
-    String.format(Locale.US, "%.1fs", seconds)
+fun formatAnimationSeconds(
+    seconds: Float,
+    secondsTemplate: String = "%1\$ss",
+    locale: Locale = LocaleFormatters.defaultLocale(),
+): String = if (seconds.isFinite() && seconds >= 0f) {
+    LocaleFormatters.formatDurationSeconds(
+        seconds = seconds,
+        decimals = 1,
+        template = secondsTemplate,
+        locale = locale,
+    )
 } else {
     "—"
 }
 
-fun formatAnimationSpeedLabel(rate: Float): String = when (rate) {
-    0.25f -> "0.25x"
-    0.5f -> "0.5x"
-    1.0f -> "1.0x"
-    1.5f -> "1.5x"
-    2.0f -> "2.0x"
-    else -> String.format(Locale.US, "%.2gx", rate)
+fun formatAnimationSpeedLabel(
+    rate: Float,
+    multiplierTemplate: String = "%1\$s×",
+    locale: Locale = LocaleFormatters.defaultLocale(),
+): String {
+    val formattedRate = LocaleFormatters.formatTrimmedDecimal(
+        value = rate.toDouble(),
+        maxDecimals = 2,
+        locale = locale,
+    )
+    return LocaleFormatters.isolateLtr(
+        LocaleFormatters.format(multiplierTemplate, formattedRate, locale = locale),
+        locale = locale,
+    )
 }
 
-fun animationSpeedTestTag(rate: Float): String = "inventory_preview_anim_speed_${formatAnimationSpeedLabel(rate).replace('.', '_')}"
+fun animationSpeedTestTag(rate: Float): String {
+    val token = when (rate) {
+        0.25f -> "0_25x"
+        0.5f -> "0_5x"
+        1.0f -> "1_0x"
+        1.5f -> "1_5x"
+        2.0f -> "2_0x"
+        else -> "${rate.toString().replace('.', '_')}x"
+    }
+    return "inventory_preview_anim_speed_$token"
+}
 
 enum class PreviewPlaybackNotice {
     NONE,
@@ -511,8 +539,9 @@ fun InventoryMediaPreviewSheet(
     )
 
     val metadataSubtitle = remember(inv, resolved, kind, soundLoadState, animLoadState, context) {
+        val secondsTemplate = context.getString(FeatureInventoryR.string.world_gesture_editor_wait_seconds_template)
         val formattedAnimDuration = if (kind == InventoryMediaPreviewKind.ANIMATION && animDurationSec > 0f) {
-            formatAnimationSeconds(animDurationSec)
+            formatAnimationSeconds(animDurationSec, secondsTemplate = secondsTemplate)
         } else {
             null
         }
@@ -543,8 +572,13 @@ fun InventoryMediaPreviewSheet(
             stopAllPreviews(sendWorldAnimStop = isConnected)
             onDismiss()
         },
-        sheetState = sheetState,
+        title = item.name,
+        titleTestTag = "inventory_preview_title",
+        subtitle = metadataSubtitle,
+        subtitleTestTag = "inventory_preview_subtitle",
         paneTitleText = sheetPaneTitle,
+        leadingHeaderContent = { InventoryMediaPreviewHeaderIcon(kind = kind) },
+        sheetState = sheetState,
         scrollableBody = true,
         modifier = Modifier.testTag("inventory_media_preview_sheet"),
         archetype = AdaptiveSheetArchetype.CONTENT_READER,
@@ -712,6 +746,28 @@ fun InventoryMediaPreviewSheet(
     }
 }
 
+@Composable
+private fun InventoryMediaPreviewHeaderIcon(kind: InventoryMediaPreviewKind) {
+    ThemedSurface(
+        role = ThemedSurfaceRole.TILE,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.size(40.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (kind == InventoryMediaPreviewKind.SOUND) {
+                    LinkpointIcons.Media.VolumeOn
+                } else {
+                    LinkpointIcons.Avatar.Animation
+                },
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
 fun buildPreviewMetadataSubtitle(
     typeLabel: String,
     permissionSummary: String?,
@@ -764,59 +820,7 @@ fun InventoryMediaPreviewSheetContent(
             .fillMaxWidth()
             .padding(bottom = LocalLinkpointDensity.current.sectionSpacing),
     ) {
-        // 1. Header Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = LocalLinkpointDensity.current.sectionSpacing, vertical = LocalLinkpointDensity.current.cardPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(LocalLinkpointLook.current.densityTokens.sectionSpacing),
-        ) {
-            ThemedSurface(
-                role = ThemedSurfaceRole.TILE,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (kind == InventoryMediaPreviewKind.SOUND) {
-                            LinkpointIcons.Media.VolumeOn
-                        } else {
-                            LinkpointIcons.Avatar.Animation
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("inventory_preview_title"),
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("inventory_preview_subtitle"),
-                )
-            }
-        }
-
-        // 2. Subtle Horizontal Divider
-        ThemedHorizontalDivider(
-            modifier = Modifier.padding(horizontal = LocalLinkpointDensity.current.sectionSpacing),
-            style = ThemedDividerStyle.SUBTLE,
-        )
-
-        // 3. Loading / Error / Playback Status Row (fixed minimum height to prevent vertical layout shift)
+        // 1. Loading / Error / Playback Status Row (fixed minimum height to prevent vertical layout shift)
         val isAssetLoading = (kind == InventoryMediaPreviewKind.SOUND && soundLoadState is SoundAssetLoadState.Loading) ||
             (kind == InventoryMediaPreviewKind.ANIMATION && animLoadState is AnimAssetLoadState.Loading)
         val isAssetFailed = (kind == InventoryMediaPreviewKind.SOUND && soundLoadState is SoundAssetLoadState.Failed) ||
@@ -1166,16 +1170,17 @@ private fun AnimationMetadataCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalLinkpointDensity.current
+    val secondsTemplate = stringResource(FeatureInventoryR.string.world_gesture_editor_wait_seconds_template)
     val safeDur = anim.safeDuration()
-    val durationText = if (safeDur > 0f) formatAnimationSeconds(safeDur) else "—"
+    val durationText = if (safeDur > 0f) formatAnimationSeconds(safeDur, secondsTemplate = secondsTemplate) else "—"
     val loopText = if (anim.loop) {
         if (safeDur > 0f) {
             val inPt = if (anim.loopInPoint.isFinite()) anim.loopInPoint.coerceIn(0f, safeDur) else 0f
             val outPt = if (anim.loopOutPoint.isFinite()) anim.loopOutPoint.coerceIn(inPt, safeDur) else safeDur
             stringResource(
                 FeatureInventoryR.string.inventory_preview_anim_loop_yes_range,
-                formatAnimationSeconds(inPt),
-                formatAnimationSeconds(outPt),
+                formatAnimationSeconds(inPt, secondsTemplate = secondsTemplate),
+                formatAnimationSeconds(outPt, secondsTemplate = secondsTemplate),
             )
         } else {
             stringResource(FeatureInventoryR.string.inventory_preview_anim_loop_yes)
@@ -1223,13 +1228,13 @@ private fun AnimationMetadataCard(
             ) {
                 AnimationMetadataCell(
                     label = stringResource(FeatureInventoryR.string.inventory_preview_anim_ease_in),
-                    value = formatAnimationSeconds(anim.easeInDuration),
+                    value = formatAnimationSeconds(anim.easeInDuration, secondsTemplate = secondsTemplate),
                     valueTag = "inventory_preview_anim_ease_in",
                     modifier = Modifier.weight(1f),
                 )
                 AnimationMetadataCell(
                     label = stringResource(FeatureInventoryR.string.inventory_preview_anim_ease_out),
-                    value = formatAnimationSeconds(anim.easeOutDuration),
+                    value = formatAnimationSeconds(anim.easeOutDuration, secondsTemplate = secondsTemplate),
                     valueTag = "inventory_preview_anim_ease_out",
                     modifier = Modifier.weight(1f),
                 )
@@ -1285,6 +1290,8 @@ private fun AnimationLocalTransportCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalLinkpointDensity.current
+    val secondsTemplate = stringResource(FeatureInventoryR.string.world_gesture_editor_wait_seconds_template)
+    val multiplierTemplate = viewerStringResource("settings_controls_unit_multiplier", "%1\$s×")
     val sliderMax = transport.durationSec.coerceAtLeast(0.01f)
     val sliderValue = transport.elapsedSec.coerceIn(0f, sliderMax)
     val scrubberCd = stringResource(FeatureInventoryR.string.inventory_preview_anim_scrubber_cd)
@@ -1332,7 +1339,7 @@ private fun AnimationLocalTransportCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = formatAnimationSeconds(transport.elapsedSec),
+                    text = formatAnimationSeconds(transport.elapsedSec, secondsTemplate = secondsTemplate),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -1340,7 +1347,11 @@ private fun AnimationLocalTransportCard(
                         .testTag("inventory_preview_anim_elapsed"),
                 )
                 Text(
-                    text = if (transport.durationSec > 0f) formatAnimationSeconds(transport.durationSec) else "—",
+                    text = if (transport.durationSec > 0f) {
+                        formatAnimationSeconds(transport.durationSec, secondsTemplate = secondsTemplate)
+                    } else {
+                        "—"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("inventory_preview_anim_total"),
@@ -1382,7 +1393,7 @@ private fun AnimationLocalTransportCard(
                         .testTag("inventory_preview_anim_loop_toggle"),
                 )
                 for (rate in ANIM_PREVIEW_SPEED_STEPS) {
-                    val speedLabel = formatAnimationSpeedLabel(rate)
+                    val speedLabel = formatAnimationSpeedLabel(rate, multiplierTemplate = multiplierTemplate)
                     ThemedChip(
                         label = speedLabel,
                         onClick = { onSelectPlaybackRate(rate) },
